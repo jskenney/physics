@@ -57,7 +57,7 @@ test.beforeEach(async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  await page.goto('./');
+  await page.goto('./#/sandbox');
   await page.waitForFunction(() => !!window.__workshop);
   (page as unknown as { errors: string[] }).errors = errors;
 });

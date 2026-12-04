@@ -575,6 +575,34 @@ playing it teaches us.
 - **Not yet done from the Milestone 1 list:** none of the core items. Sound,
   themes and the three complexity levels remain in Milestones 2 and 3 as planned.
 
+**Milestone 2 (puzzle game)**
+
+- **World 1 differs in detail from the table in §9.** In Adventure everything
+  the player draws is a moving object (nothing floats), so each puzzle was
+  rebuilt around what can actually be propped, leaned or dropped. Titles and
+  ideas are the same; the recorded solutions are the ones in
+  `src/levels/world1.ts`, and each puzzle has two that the tests replay.
+- **Hills end in a small step down.** A plank lying on a ledge makes a lip the
+  ball cannot climb, so slopes finish with a low shelf: the ball drops onto
+  whatever the player rests there.
+- **Slippery things stay slippery.** The engine's usual friction blend made
+  ice grip a wooden ball. Now the more slippery surface wins when one of the
+  two is ice-like.
+- **Two goal types so far:** touch a star, and stay calmly inside a zone for a
+  moment. Both are judged from the real simulation every physics step.
+- **Unlocking:** the first puzzle is open; solving one opens the next two.
+- **Achievements are all countable things** (puzzles solved, fewest drawings,
+  fastest run, solved without hints, things drawn). None judge creativity.
+- **Complexity levels are a first version.** Little Inventor shows four tools
+  with larger buttons, always tidies shapes and hides stepping, speed and line
+  options. Master Inventor adds each material's numbers and a step counter.
+  Numeric property sliders and measuring overlays come with Milestone 3.
+- **Sound is knocks, a pop for each drawing, and chimes for stars and solved
+  puzzles.** The crayon scratch while drawing is not in yet.
+- **The address bar is the navigation** (`#/map`, `#/level/w1-03`,
+  `#/sandbox`...), so Back works and pages can be bookmarked. Still no Preact.
+- **The sandbox and each puzzle keep separate pages**, each saved on its own.
+
 ## 13. Risks
 
 | Risk | Mitigation |

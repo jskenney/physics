@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+import { sketchOf, WORLD1 } from '../src/levels/world1';
+import { ACHIEVEMENTS, award, emptyProgress, isUnlocked, nextUp, parsePrefs, parseProgress, recordSolve } from '../src/save/progress';
+import { parseRoute } from '../src/ui/screens';
+
+const order = ['a', 'b', 'c', 'd', 'e'];
+const solve = (p = emptyProgress(), id = 'a', over = {}) => recordSolve(p, id, { pieces: 2, time: 5, hinted: false, ...over });
+
+describe('unlocking', () => {
+  it('opens only the first level to begin with', () => {
+    expect(order.map((id) => isUnlocked(order, emptyProgress(), id))).toEqual([true, false, false, false, false]);
+    expect(nextUp(order, emptyProgress())).toBe('a');
+  });
+  it('finishing a level opens the next two, so one can be skipped', () => {
+    const p = solve();
+    expect(order.map((id) => isUnlocked(order, p, id))).toEqual([true, true, true, false, false]);
+    const q = solve(p, 'c');
+    expect(order.map((id) => isUnlocked(order, q, id))).toEqual([true, true, true, true, true]);
+    expect(nextUp(order, q)).toBe('b');
+  });
+  it('has nothing next when everything is solved, and unknown levels are never open', () => {
+    const all = order.reduce((p, id) => solve(p, id), emptyProgress());
+    expect(nextUp(order, all)).toBeNull();
+    expect(isUnlocked(order, all, 'zzz')).toBe(false);
+  });
+});
+
+describe('records', () => {
+  it('keeps the best of each measure and counts solves', () => {
+    let p = solve(emptyProgress(), 'a', { pieces: 3, time: 8 });
+    p = solve(p, 'a', { pieces: 1, time: 9 });
+    p = solve(p, 'a', { pieces: 4, time: 2 });
+    expect(p.levels.a).toEqual({ solved: 3, bestPieces: 1, bestTime: 2 });
+  });
+  it('notes a level as unaided only when solved without a hint, and never un-notes it', () => {
+    let p = solve(emptyProgress(), 'a', { hinted: true });
+    expect(p.unaided).toEqual([]);
+    p = solve(p, 'a');
+    p = solve(p, 'a', { hinted: true });
+    expect(p.unaided).toEqual(['a']);
+  });
+  it('does not change the progress it was given', () => {
+    const p = emptyProgress();
+    solve(p);
+    expect(p).toEqual(emptyProgress());
+  });
+});
+
+describe('saved data', () => {
+  it('round-trips', () => {
+    const p = award(solve(), order, 123).progress;
+    expect(parseProgress(JSON.stringify(p))).toEqual(p);
+  });
+  it('survives junk', () => {
+    for (const junk of [null, '', 'not json', '42', '[]', '{"levels":7}', '{"levels":{"a":null,"b":{"solved":"x"}},"unaided":["q",3],"drawn":-4}']) {
+      expect(parseProgress(junk)).toEqual(emptyProgress());
+    }
+    expect(parsePrefs('{"sound":"loud","complexity":"wizard"}')).toEqual({ sound: true, complexity: 'explorer' });
+    expect(parsePrefs('{"sound":false,"complexity":"little"}')).toEqual({ sound: false, complexity: 'little' });
+  });
+});
+
+describe('achievements', () => {
+  const ids = (p: ReturnType<typeof emptyProgress>) => award(p, order, 1).fresh.map((a) => a.id);
+  it('gives nothing for nothing', () => {
+    expect(ids(emptyProgress())).toEqual([]);
+  });
+  it('are each earned by the thing they describe', () => {
+    expect(ids(solve())).toEqual(['first-mark']);
+    expect(ids(solve(emptyProgress(), 'a', { pieces: 1 }))).toContain('less-is-more');
+    expect(ids(solve(emptyProgress(), 'a', { time: 2.9 }))).toContain('quick-thinker');
+    expect(ids(solve(emptyProgress(), 'a', { time: 3 }))).not.toContain('quick-thinker');
+    expect(ids({ ...emptyProgress(), drawn: 49 })).toEqual([]);
+    expect(ids({ ...emptyProgress(), drawn: 50 })).toEqual(['tinkerer']);
+    const three = ['a', 'b', 'c'].reduce((p, id) => solve(p, id), emptyProgress());
+    expect(ids(three)).toContain('my-own-way');
+    const hinted = ['a', 'b', 'c'].reduce((p, id) => solve(p, id, { hinted: true }), emptyProgress());
+    expect(ids(hinted)).not.toContain('my-own-way');
+    const all = order.reduce((p, id) => solve(p, id), emptyProgress());
+    expect(ids(all)).toEqual(expect.arrayContaining(['halfway', 'meadow-master']));
+  });
+  it('are granted once', () => {
+    const first = award(solve(), order, 1);
+    expect(award(first.progress, order, 2).fresh).toEqual([]);
+    expect(first.progress.achievements['first-mark']).toBe(1);
+  });
+  it('have unique ids and say how to earn them', () => {
+    expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(ACHIEVEMENTS.length);
+    for (const a of ACHIEVEMENTS) expect(a.how.length).toBeGreaterThan(10);
+  });
+});
+
+describe('routes and hints', () => {
+  it('reads the address', () => {
+    expect(parseRoute('')).toEqual({ name: 'menu' });
+    expect(parseRoute('#/')).toEqual({ name: 'menu' });
+    expect(parseRoute('#/map')).toEqual({ name: 'map' });
+    expect(parseRoute('#/level/w1-03')).toEqual({ name: 'level', id: 'w1-03' });
+    expect(parseRoute('#/level')).toEqual({ name: 'menu' });
+    expect(parseRoute('#/whatever')).toEqual({ name: 'menu' });
+  });
+  it('every level has a hint in words and a sketch of every piece of its worked example', () => {
+    for (const level of WORLD1) {
+      expect(level.hint.length).toBeGreaterThan(20);
+      const pieces = level.solutions[0]!.bodies();
+      const sketch = sketchOf(pieces);
+      expect(sketch.length).toBeGreaterThanOrEqual(pieces.length);
+      for (const s of sketch) expect(s.points.length).toBeGreaterThanOrEqual(2);
+    }
+  });
+});

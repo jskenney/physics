@@ -1,15 +1,22 @@
+import { Sound } from './audio/sound';
 import { defaultSettings, type ToolId } from './core/settings';
 import { Store } from './core/store';
 import { Camera } from './input/camera';
 import { InputManager } from './input/input';
 import { EXAMPLES } from './levels/examples';
+import type { LevelDef } from './levels/kit';
+import { sketchOf, WORLD1 } from './levels/world1';
+import { allMaterials } from './materials/registry';
+import { Evaluator } from './objectives/evaluator';
 import { createPlanckWorld } from './physics/planck';
 import { previewColorFor, Renderer, type Poof } from './render/renderer';
+import { award, emptyProgress, isUnlocked, parsePrefs, parseProgress, recordSolve } from './save/progress';
 import { exportScene, importScene, Storage } from './save/storage';
 import { bodyBounds, duplicateBodies, removeBodies, unionBounds, updateBodies } from './scene/edit';
-import type { SceneDoc } from './scene/schema';
-import { Simulation } from './sim/simulation';
+import { validateScene, type BodyDef, type SceneDoc, type Vec } from './scene/schema';
+import { Simulation, STEP } from './sim/simulation';
 import { createTools, type ToolContext } from './tools/tools';
+import { buildScreens, parseRoute } from './ui/screens';
 import { buildUi, type UiActions } from './ui/ui';
 
 const TOOL_KEYS: Record<string, ToolId> = {
@@ -17,15 +24,48 @@ const TOOL_KEYS: Record<string, ToolId> = {
   Digit1: 'crayon', Digit2: 'line', Digit3: 'rect', Digit4: 'circle', Digit5: 'polygon', Digit6: 'select', Digit7: 'eraser',
 };
 
+const LEVELS = WORLD1;
+const ORDER = LEVELS.map((l) => l.id);
+const LITTLE_TOOLS: ToolId[] = ['crayon', 'circle', 'select', 'eraser'];
+const ALL_TOOLS: ToolId[] = ['crayon', 'line', 'rect', 'circle', 'polygon', 'select', 'eraser'];
+
+/** One visit to a puzzle. */
+interface Session {
+  level: LevelDef;
+  /** 0 none, 1 words, 2 sketch, 3 worked example. */
+  hintStep: number;
+  celebrated: boolean;
+  ghost: { points: Vec[]; closed: boolean }[];
+}
+
 export function startApp(root: HTMLElement) {
   const storage = new Storage();
   const settings = defaultSettings();
   const store = new Store(storage.loadAuto() ?? EXAMPLES[0]!.build());
   const sim = new Simulation(store.doc, createPlanckWorld);
   const camera = new Camera();
+  const sound = new Sound();
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let poofs: Poof[] = [];
   let saveTimer = 0;
+  let progress = parseProgress(storage.get('progress'));
+  let prefs = parsePrefs(storage.get('prefs'));
+  sound.enabled = prefs.sound;
+  /** The puzzle on the page, or null when the page is the sandbox. */
+  let session: Session | null = null;
+  let judge = new Evaluator(store.doc.goals, store.doc);
+  /** What the sandbox was set to draw, kept while a puzzle borrows the settings. */
+  let sandboxPick = { kind: settings.kind, material: settings.material };
+
+  const saveProgress = () => storage.set('progress', JSON.stringify(progress));
+  const allowedTools = (): ToolId[] => (session?.level.rules.tools ?? ALL_TOOLS).filter((t) => prefs.complexity !== 'little' || LITTLE_TOOLS.includes(t));
+  const allowedMaterials = (): string[] => session?.level.rules.materials ?? allMaterials().map((m) => m.id);
+
+  function grant() {
+    const out = award(progress, ORDER, Date.now());
+    progress = out.progress;
+    return out.fresh.map((a) => a.title);
+  }
 
   const userBodies = (doc: SceneDoc) => doc.bodies.filter((b) => !b.locked);
 
@@ -128,6 +168,72 @@ export function startApp(root: HTMLElement) {
       );
     },
     scenes: () => storage.list(),
+    hint() {
+      if (!session) return;
+      session.hintStep = Math.max(session.hintStep, 1);
+      showHint();
+    },
+    hintMore() {
+      if (!session || session.hintStep >= 3) return;
+      session.hintStep++;
+      const answer = session.level.solutions[0]!.bodies();
+      if (session.hintStep === 2) session.ghost = sketchOf(answer);
+      else {
+        // The worked example is an ordinary edit: Undo brings the player's own drawings back.
+        session.ghost = [];
+        sim.reset();
+        store.select([]);
+        store.commit({ ...store.doc, bodies: [...store.doc.bodies.filter((b) => b.locked), ...answer] });
+      }
+      showHint();
+    },
+    replay() {
+      sim.reset();
+      sim.playing = true;
+      refresh();
+    },
+  };
+
+  function showHint() {
+    if (!session) return;
+    const step = session.hintStep;
+    ui.showHint(
+      step <= 1
+        ? { text: session.level.hint, more: 'Show me a sketch' }
+        : step === 2
+          ? { text: `${session.level.hint} The dashed blue lines show one way to do it. There are others!`, more: 'Build it for me' }
+          : { text: 'One way to do it is on the page. Press Play to watch it work. Undo brings your own drawings back.', more: null },
+    );
+  }
+
+  function celebrate() {
+    if (!session || session.celebrated) return;
+    session.celebrated = true;
+    const level = session.level;
+    const pieces = userBodies(store.doc).length;
+    const time = judge.finishedAt ?? sim.time;
+    progress = recordSolve(progress, level.id, { pieces, time, hinted: session.hintStep > 0 });
+    const fresh = grant();
+    saveProgress();
+    sound.win();
+    const next = LEVELS[LEVELS.indexOf(level) + 1];
+    ui.hideHint();
+    ui.showWin({ title: level.title, pieces, time, fresh, next: next ? `#/level/${next.id}` : null });
+  }
+
+  sim.onStep = () => {
+    judge.step((id) => sim.state(id), STEP, sim.time);
+    for (const id of judge.justDone) {
+      sound.star();
+      const z = store.doc.goals.find((g) => g.id === id)?.zone;
+      if (z && !reducedMotion) poofs.push({ at: z.shape === 'circle' ? [z.x, z.y] : [(z.minX + z.maxX) / 2, (z.minY + z.maxY) / 2], born: performance.now() });
+    }
+    if (judge.complete) celebrate();
+  };
+  sim.onReset = () => {
+    judge.reset();
+    if (session) session.celebrated = false;
+    ui.hideWin();
   };
 
   const ui = buildUi(root, actions);
@@ -143,7 +249,13 @@ export function startApp(root: HTMLElement) {
     poof(at) {
       if (!reducedMotion) poofs.push({ at, born: performance.now() });
     },
-    placed() {},
+    placed() {
+      sound.place();
+      progress = { ...progress, drawn: progress.drawn + 1 };
+      const fresh = grant();
+      if (fresh.length) ui.toast(`New in your notebook: ${fresh.join(', ')}`);
+      saveProgress();
+    },
   };
   const tools = createTools(toolCtx);
   input.tool = tools[settings.tool];
@@ -193,16 +305,131 @@ export function startApp(root: HTMLElement) {
       selectionCount: sel.length,
       userBodies: userBodies(store.doc).length,
       storageAvailable: storage.available,
+      level: session ? { number: session.level.number, title: session.level.title, goal: session.level.goal } : null,
+      tools: allowedTools(),
+      materials: allowedMaterials(),
+      complexity: prefs.complexity,
+      steps: sim.steps,
     });
   }
 
   function saveNow() {
     clearTimeout(saveTimer);
     saveTimer = 0;
-    storage.saveAuto(store.doc);
+    if (session) storage.set(`level:${session.level.id}`, JSON.stringify(userBodies(store.doc)));
+    else storage.saveAuto(store.doc);
   }
 
+  /** What the player had built in a puzzle last time, if it still fits the puzzle. */
+  function savedPieces(level: LevelDef, base: SceneDoc): BodyDef[] {
+    try {
+      const raw = JSON.parse(storage.get(`level:${level.id}`) ?? '[]') as BodyDef[];
+      const taken = new Set(base.bodies.map((b) => b.id));
+      const mine = raw.filter((b) => b && !b.locked && !taken.has(b.id) && b.kind === 'dynamic' && level.rules.materials.includes(b.material));
+      validateScene({ ...base, bodies: [...base.bodies, ...mine] });
+      return mine;
+    } catch {
+      return [];
+    }
+  }
+
+  function leavePage() {
+    tools[settings.tool].cancel();
+    sim.playing = false;
+    saveNow();
+    ui.hideHint();
+    ui.hideWin();
+    if (ui.dialog.open) ui.dialog.close();
+  }
+
+  function fitTools() {
+    if (prefs.complexity === 'little') {
+      settings.tidy = true;
+      settings.snap = false;
+    }
+    if (!allowedTools().includes(settings.tool)) actions.setTool('crayon');
+    if (!allowedMaterials().includes(settings.material)) settings.material = allowedMaterials()[0]!;
+  }
+
+  function enterLevel(level: LevelDef) {
+    leavePage();
+    if (!session) sandboxPick = { kind: settings.kind, material: settings.material };
+    const base = level.scene();
+    session = { level, hintStep: 0, celebrated: false, ghost: [] };
+    sim.reset();
+    store.load({ ...base, bodies: [...base.bodies, ...savedPieces(level, base)] });
+    settings.kind = 'dynamic';
+    fitTools();
+    fit();
+    refresh();
+  }
+
+  function enterSandbox() {
+    if (session) {
+      leavePage();
+      session = null;
+      sim.reset();
+      store.load(storage.loadAuto() ?? EXAMPLES[0]!.build());
+      settings.kind = sandboxPick.kind;
+      settings.material = sandboxPick.material;
+    }
+    fitTools();
+    fit();
+    refresh();
+  }
+
+  const screens = buildScreens(
+    ui.screen,
+    () => ({ progress, prefs, levels: LEVELS, storageAvailable: storage.available }),
+    {
+      setSound(on) {
+        prefs = { ...prefs, sound: on };
+        sound.enabled = on;
+        storage.set('prefs', JSON.stringify(prefs));
+        if (on) sound.place();
+      },
+      setComplexity(c) {
+        prefs = { ...prefs, complexity: c };
+        storage.set('prefs', JSON.stringify(prefs));
+        fitTools();
+        refresh();
+      },
+      eraseProgress() {
+        progress = { ...emptyProgress(), drawn: 0 };
+        saveProgress();
+        for (const id of ORDER) storage.set(`level:${id}`, '[]');
+      },
+    },
+  );
+
+  function route() {
+    const r = parseRoute(location.hash);
+    if (r.name === 'level') {
+      const level = LEVELS.find((l) => l.id === r.id);
+      if (!level || !isUnlocked(ORDER, progress, level.id)) return location.replace('#/map');
+      screens.hide();
+      enterLevel(level);
+      ui.canvas.focus({ preventScroll: true });
+    } else if (r.name === 'sandbox') {
+      screens.hide();
+      enterSandbox();
+      ui.canvas.focus({ preventScroll: true });
+    } else {
+      leavePage();
+      refresh();
+      screens.show(r);
+    }
+  }
+  window.addEventListener('hashchange', route);
+  const unlock = () => sound.unlock();
+  window.addEventListener('pointerdown', unlock, { capture: true });
+  window.addEventListener('keydown', unlock, { capture: true });
+
+  let bodyCount = store.doc.bodies.length;
   store.subscribe((doc, reason) => {
+    if (reason === 'load') judge = new Evaluator(doc.goals, doc);
+    if (reason === 'commit' && doc.bodies.length < bodyCount) sound.erase();
+    bodyCount = doc.bodies.length;
     sim.setScene(doc);
     refresh();
     if (reason !== 'preview') {
@@ -217,7 +444,7 @@ export function startApp(root: HTMLElement) {
 
   window.addEventListener('keydown', (e) => {
     const t = e.target;
-    if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement || ui.dialog.open) return;
+    if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement || ui.dialog.open || screens.open) return;
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.code === 'KeyZ') e.shiftKey ? store.redo() : store.undo();
     else if (mod && e.code === 'KeyY') store.redo();
@@ -236,13 +463,17 @@ export function startApp(root: HTMLElement) {
     } else if (e.code === 'Enter') tools[settings.tool].confirm?.();
     else if (e.code === 'KeyR') actions.reset();
     else if (e.code === 'Period') actions.step();
-    else if (e.code === 'KeyG') actions.toggle('snap');
-    else if (TOOL_KEYS[e.code]) actions.setTool(TOOL_KEYS[e.code]!);
+    else if (e.code === 'KeyG') {
+      if (prefs.complexity !== 'little') actions.toggle('snap');
+    }
+    else if (TOOL_KEYS[e.code]) {
+      if (allowedTools().includes(TOOL_KEYS[e.code]!)) actions.setTool(TOOL_KEYS[e.code]!);
+    }
     else return;
     e.preventDefault();
   });
   window.addEventListener('keyup', (e) => {
-    if (e.code !== 'Space' || ui.dialog.open) return;
+    if (e.code !== 'Space' || ui.dialog.open || screens.open) return;
     const t = e.target;
     if (t instanceof HTMLButtonElement || t instanceof HTMLInputElement || t instanceof HTMLSelectElement) return;
     if (!input.spacePanned) actions.playPause();
@@ -250,7 +481,7 @@ export function startApp(root: HTMLElement) {
 
   new ResizeObserver(() => renderer.resize()).observe(ui.canvas);
   renderer.resize();
-  fit();
+  route();
   ui.canvas.style.cursor = tools[settings.tool].cursor;
 
   let last = performance.now();
@@ -270,12 +501,16 @@ export function startApp(root: HTMLElement) {
       showHandles: settings.tool === 'select' && !sim.live,
       poofs,
       now,
+      goals: store.doc.goals.map((goal) => ({ goal, done: judge.progress.get(goal.id)?.done ?? false, fraction: judge.progress.get(goal.id)?.fraction ?? 0 })),
+      ghost: session?.ghost ?? [],
+      still: reducedMotion,
     });
+    if (sim.playing) sound.knock(sim.takeImpact(), now);
     if (sim.live !== wasLive) {
       wasLive = sim.live;
       refresh();
     }
-    ui.clock.textContent = `${sim.time.toFixed(1)} s`;
+    ui.clock.textContent = prefs.complexity === 'master' ? `${sim.time.toFixed(1)} s · step ${sim.steps}` : `${sim.time.toFixed(1)} s`;
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
@@ -283,5 +518,5 @@ export function startApp(root: HTMLElement) {
   if (!storage.available) ui.toast('This browser is blocking storage, so your page will not be kept. Use Scenes → Save to a file.');
 
   // Handle for automated browser tests.
-  return { camera, sim, store, settings, actions };
+  return { camera, sim, store, settings, actions, sound, judge: () => judge, progress: () => progress, prefs: () => prefs };
 }

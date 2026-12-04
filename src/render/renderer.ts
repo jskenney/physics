@@ -3,7 +3,7 @@ import { seeded } from '../core/rng';
 import type { Camera } from '../input/camera';
 import { getMaterial } from '../materials/registry';
 import { selectionBounds } from '../scene/edit';
-import type { BodyDef, Pose, SceneDoc, ShapeDef, Vec } from '../scene/schema';
+import type { BodyDef, GoalDef, Pose, SceneDoc, ShapeDef, Vec } from '../scene/schema';
 import { selectionHandles, type Overlay } from '../tools/tools';
 import { paintSprite, type Sprite } from './crayon';
 
@@ -26,6 +26,17 @@ export interface Frame {
   showHandles: boolean;
   poofs: Poof[];
   now: number;
+  /** Level goals to show, with how far along each is. */
+  goals?: GoalView[];
+  /** A hint: faint outlines of one way to do it. */
+  ghost?: { points: Vec[]; closed: boolean }[];
+  still?: boolean;
+}
+
+export interface GoalView {
+  goal: GoalDef;
+  done: boolean;
+  fraction: number;
 }
 
 function paperTile(): HTMLCanvasElement {
@@ -135,6 +146,7 @@ export class Renderer {
       ctx.restore();
     }
 
+    this.drawGoals(f);
     this.drawOverlays(f);
     ctx.restore();
 
@@ -164,6 +176,59 @@ export class Renderer {
       ctx.moveTo(0, sy);
       ctx.lineTo(cam.width, sy);
       ctx.stroke();
+    }
+  }
+
+  /** Stars, target zones and hint sketches, in world coordinates. */
+  private drawGoals(f: Frame): void {
+    const { ctx } = this;
+    const px = 1 / this.camera.zoom;
+    for (const g of f.ghost ?? []) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(47, 111, 179, 0.75)';
+      ctx.lineWidth = 3 * px;
+      ctx.setLineDash([9 * px, 7 * px]);
+      ctx.beginPath();
+      g.points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      if (g.closed) ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+    }
+    for (const { goal, done, fraction } of f.goals ?? []) {
+      const z = goal.zone;
+      ctx.save();
+      if (goal.type === 'reach' && z.shape === 'circle') {
+        const bob = done || f.still ? 0 : Math.sin(f.now / 420 + z.x) * 0.05;
+        const R = z.r * 0.95;
+        ctx.translate(z.x, z.y + bob);
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const a = Math.PI / 2 + (i * Math.PI) / 5;
+          const r = i % 2 ? R * 0.46 : R;
+          ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.globalAlpha = done ? 0.35 : 1;
+        ctx.fillStyle = done ? '#fff6cf' : '#f4c531';
+        ctx.strokeStyle = '#8a6410';
+        ctx.lineWidth = 2.5 * px;
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        const b = z.shape === 'circle' ? { minX: z.x - z.r, maxX: z.x + z.r, minY: z.y - z.r, maxY: z.y + z.r } : z;
+        const w = b.maxX - b.minX;
+        ctx.fillStyle = done ? 'rgba(95, 165, 90, 0.4)' : 'rgba(244, 197, 49, 0.16)';
+        ctx.fillRect(b.minX, b.minY, w, b.maxY - b.minY);
+        if (!done && fraction > 0) {
+          ctx.fillStyle = 'rgba(95, 165, 90, 0.45)';
+          ctx.fillRect(b.minX, b.minY, w * fraction, b.maxY - b.minY);
+        }
+        ctx.strokeStyle = done ? '#3f7a3a' : '#8a6410';
+        ctx.lineWidth = 2.5 * px;
+        ctx.setLineDash([8 * px, 6 * px]);
+        ctx.strokeRect(b.minX, b.minY, w, b.maxY - b.minY);
+      }
+      ctx.restore();
     }
   }
 

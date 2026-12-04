@@ -1,6 +1,7 @@
 import { CRAYON_COLORS, THICKNESSES, type Settings, type ToolId } from '../core/settings';
 import { EXAMPLES } from '../levels/examples';
-import { allMaterials } from '../materials/registry';
+import { allMaterials, getMaterial } from '../materials/registry';
+import type { Complexity } from '../save/progress';
 import type { SavedScene } from '../save/storage';
 import type { BodyKind } from '../scene/schema';
 import { icon } from './icons';
@@ -30,6 +31,9 @@ export interface UiActions {
   exportScene(): void;
   importScene(file: File): void;
   scenes(): SavedScene[];
+  hint(): void;
+  hintMore(): void;
+  replay(): void;
 }
 
 export interface UiState {
@@ -43,6 +47,28 @@ export interface UiState {
   selectionCount: number;
   userBodies: number;
   storageAvailable: boolean;
+  /** The puzzle being played, or null in the sandbox. */
+  level: { number: number; title: string; goal: string } | null;
+  /** Tools and materials on offer right now. */
+  tools: ToolId[];
+  materials: string[];
+  complexity: Complexity;
+  steps: number;
+}
+
+export interface HintView {
+  text: string;
+  /** What the "more help" button says, or null when there is no more to give. */
+  more: string | null;
+}
+
+export interface WinView {
+  title: string;
+  pieces: number;
+  time: number;
+  fresh: string[];
+  /** Where "Next puzzle" goes, or null after the last one. */
+  next: string | null;
 }
 
 const TOOLS: { id: ToolId; label: string; key: string }[] = [
@@ -64,11 +90,14 @@ const KINDS: { id: BodyKind; label: string; icon: string; tip: string }[] = [
 export function buildUi(root: HTMLElement, act: UiActions) {
   root.innerHTML = `
     <header class="bar top">
-      <h1>Physics Workshop</h1>
+      <a class="btn" id="back" href="#/" title="Leave this page (your work is kept)">‹ <span id="back-label">Menu</span></a>
+      <h1 id="title">Sandbox</h1>
       <button type="button" class="btn" data-act="scenes" title="Open, save and example scenes">${icon('scenes', 20)}<span>Scenes</span></button>
       <span class="chip" id="mode">Building</span>
+      <span class="goal" id="goal" hidden></span>
       <span class="spacer"></span>
       <span class="note" id="tip"></span>
+      <button type="button" class="btn" data-act="hint" id="hint-button" title="Stuck? Hints are free" hidden>? <span>Hint</span></button>
     </header>
     <div class="stage">
       <canvas id="world" aria-label="Drawing page" tabindex="0"></canvas>
@@ -90,6 +119,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
           <div class="group grid2" role="group" aria-label="Material">
             ${allMaterials().map((m) => `<button type="button" class="opt" data-material="${m.id}" aria-pressed="false"><i class="swatch" style="background:${m.fill};border-color:${m.ink}"></i><span>${m.label}</span></button>`).join('')}
           </div>
+          <p class="note" id="values" hidden></p>
           <h3>Colour</h3>
           <div class="group colors" role="group" aria-label="Colour">
             <button type="button" class="dot auto" data-color="" title="Use the material's colour" aria-pressed="false">A</button>
@@ -115,6 +145,21 @@ export function buildUi(root: HTMLElement, act: UiActions) {
           </div>
         </div>
       </aside>
+      <section class="card" id="hint" aria-label="Hint" hidden>
+        <p id="hint-text"></p>
+        <div class="row"><button type="button" class="btn" data-act="hintMore" id="hint-more"></button><button type="button" class="btn" data-act="hintClose">Close</button></div>
+      </section>
+      <section class="card" id="win" aria-label="Puzzle solved" hidden>
+        <h2>★ Solved!</h2>
+        <p id="win-stats"></p>
+        <p id="win-fresh" class="fresh" hidden></p>
+        <div class="row">
+          <a class="btn primary" id="win-next" href="#/map">Next puzzle</a>
+          <button type="button" class="btn" data-act="replay">Watch again</button>
+          <button type="button" class="btn" data-act="winClose">Keep tinkering</button>
+          <a class="btn" id="win-map" href="#/map">Map</a>
+        </div>
+      </section>
       <div class="toast" id="toast" role="status" aria-live="polite"></div>
     </div>
     <footer class="bar bottom">
@@ -137,6 +182,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
       <span class="sep"></span>
       <button type="button" class="btn" data-act="clear" title="Remove everything you added">${icon('trash', 20)}<span>Clear</span></button>
     </footer>
+    <div id="screen" class="screen" hidden></div>
     <dialog id="scenes" aria-labelledby="scenes-title">
       <div class="dialog-head"><h2 id="scenes-title">Scenes</h2><button type="button" class="btn sq" data-act="closeScenes" aria-label="Close">${icon('close')}</button></div>
       <h3>Examples to take apart</h3>
@@ -174,6 +220,31 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), 2600);
   }
 
+  function showHint(h: HintView) {
+    $('#hint-text').textContent = h.text;
+    const more = $<HTMLButtonElement>('#hint-more');
+    more.hidden = h.more === null;
+    more.textContent = h.more ?? '';
+    $('#hint').hidden = false;
+  }
+  function hideHint() {
+    $('#hint').hidden = true;
+  }
+  function showWin(w: WinView) {
+    $('#win-stats').textContent = `${w.title}: ${w.pieces} drawing${w.pieces === 1 ? '' : 's'}, ${w.time.toFixed(1)} seconds.`;
+    const fresh = $('#win-fresh');
+    fresh.hidden = w.fresh.length === 0;
+    fresh.textContent = w.fresh.length ? `New in your notebook: ${w.fresh.join(', ')}` : '';
+    const next = $<HTMLAnchorElement>('#win-next');
+    next.hidden = w.next === null;
+    if (w.next) next.href = w.next;
+    $('#win-map').classList.toggle('primary', w.next === null);
+    $('#win').hidden = false;
+  }
+  function hideWin() {
+    $('#win').hidden = true;
+  }
+
   function renderSaved() {
     const list = $('#saved-list');
     const scenes = act.scenes();
@@ -204,6 +275,11 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     closeScenes: () => closeDialog(),
     export: act.exportScene,
     import: () => fileInput.click(),
+    hint: act.hint,
+    hintMore: act.hintMore,
+    hintClose: () => hideHint(),
+    replay: act.replay,
+    winClose: () => hideWin(),
   };
 
   root.addEventListener('click', (e) => {
@@ -261,6 +337,22 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     root.querySelectorAll<HTMLElement>(sel).forEach((el) => el.setAttribute('aria-pressed', String(on(el))));
 
   function refresh(s: UiState) {
+    root.dataset.complexity = s.complexity;
+    root.querySelectorAll<HTMLElement>('[data-tool]').forEach((el) => (el.hidden = !s.tools.includes(el.dataset.tool as ToolId)));
+    root.querySelectorAll<HTMLElement>('[data-material]').forEach((el) => (el.hidden = !s.materials.includes(el.dataset.material!)));
+    root.querySelectorAll<HTMLElement>('[data-kind]').forEach((el) => (el.hidden = s.level !== null || (s.complexity === 'little' && el.dataset.kind === 'decor')));
+    $('#title').textContent = s.level ? `${s.level.number}. ${s.level.title}` : 'Sandbox';
+    $('#back-label').textContent = s.level ? 'Map' : 'Menu';
+    $<HTMLAnchorElement>('#back').href = s.level ? '#/map' : '#/';
+    $('[data-act="scenes"]').hidden = s.level !== null;
+    $('#hint-button').hidden = s.level === null;
+    const goal = $('#goal');
+    goal.hidden = s.level === null;
+    goal.textContent = s.level?.goal ?? '';
+    const values = $('#values');
+    const m = s.shown.material ? getMaterial(s.shown.material) : null;
+    values.hidden = s.complexity !== 'master' || !m;
+    if (m) values.textContent = `Weight ${m.density} · Grip ${m.friction} · Bounce ${m.restitution}`;
     press('[data-tool]', (el) => el.dataset.tool === s.settings.tool);
     press('[data-kind]', (el) => el.dataset.kind === s.shown.kind);
     press('[data-material]', (el) => el.dataset.material === s.shown.material);
@@ -275,17 +367,18 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     const mode = $('#mode');
     mode.textContent = s.playing ? 'Running' : s.live ? 'Paused' : 'Building';
     mode.dataset.mode = s.playing ? 'run' : s.live ? 'pause' : 'build';
+    $('#tip').hidden = s.level !== null;
     $('#tip').textContent = s.live ? 'You can keep drawing while it runs' : 'Scroll to zoom · right-drag or hold Space to move the page';
     const selecting = s.selectionCount > 0;
     $('#panel-title').textContent = selecting ? `Selected (${s.selectionCount})` : 'Next drawing';
     $('#selection-only').hidden = !selecting;
     $('#draw-only').hidden = selecting;
-    $('#empty').hidden = s.userBodies > 0 || s.live;
+    $('#empty').hidden = s.userBodies > 0 || s.live || s.level !== null;
     $('#storage-note').textContent = s.storageAvailable
       ? 'Your page is kept automatically in this browser. Clearing browser data removes it, so save important scenes to a file too.'
       : 'This browser is blocking storage, so nothing can be kept here. Use “Save to a file” instead.';
     $<HTMLButtonElement>('#save-form button').disabled = !s.storageAvailable;
   }
 
-  return { canvas, refresh, toast, clock: $('#clock'), dialog };
+  return { canvas, refresh, toast, clock: $('#clock'), dialog, screen: $('#screen'), showHint, hideHint, showWin, hideWin };
 }

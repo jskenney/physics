@@ -1,0 +1,118 @@
+export type Complexity = 'little' | 'explorer' | 'master';
+
+export interface LevelRecord {
+  /** How many times it has been solved. */
+  solved: number;
+  /** Fewest drawings used in a solve. */
+  bestPieces: number;
+  /** Shortest simulated time from Play to the goal, in seconds. */
+  bestTime: number;
+}
+
+export interface Progress {
+  levels: Record<string, LevelRecord>;
+  /** Levels solved at least once without opening a hint. */
+  unaided: string[];
+  /** Achievement id -> when it was earned (ms since epoch). */
+  achievements: Record<string, number>;
+  /** Total objects ever drawn. */
+  drawn: number;
+}
+
+export interface Prefs {
+  sound: boolean;
+  complexity: Complexity;
+}
+
+export const emptyProgress = (): Progress => ({ levels: {}, unaided: [], achievements: {}, drawn: 0 });
+export const defaultPrefs = (): Prefs => ({ sound: true, complexity: 'explorer' });
+
+const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : fallback);
+
+/** Read saved progress, keeping whatever is sound and dropping whatever is not. */
+export function parseProgress(json: string | null): Progress {
+  const p = emptyProgress();
+  if (!json) return p;
+  try {
+    const raw = JSON.parse(json) as Partial<Progress> | null;
+    if (!raw || typeof raw !== 'object') return p;
+    for (const [id, r] of Object.entries(raw.levels ?? {})) {
+      if (r && typeof r === 'object' && num(r.solved, 0) >= 1) p.levels[id] = { solved: Math.floor(num(r.solved, 1)), bestPieces: Math.floor(num(r.bestPieces, 99)), bestTime: num(r.bestTime, 999) };
+    }
+    if (Array.isArray(raw.unaided)) p.unaided = [...new Set(raw.unaided.filter((x): x is string => typeof x === 'string' && x in p.levels))];
+    for (const [id, t] of Object.entries(raw.achievements ?? {})) if (typeof t === 'number') p.achievements[id] = t;
+    p.drawn = Math.floor(num(raw.drawn, 0));
+  } catch {
+    /* unreadable: start fresh */
+  }
+  return p;
+}
+
+export function parsePrefs(json: string | null): Prefs {
+  const p = defaultPrefs();
+  try {
+    const raw = JSON.parse(json ?? 'null') as Partial<Prefs> | null;
+    if (raw && typeof raw === 'object') {
+      if (typeof raw.sound === 'boolean') p.sound = raw.sound;
+      if (raw.complexity === 'little' || raw.complexity === 'explorer' || raw.complexity === 'master') p.complexity = raw.complexity;
+    }
+  } catch {
+    /* defaults */
+  }
+  return p;
+}
+
+export interface Solve {
+  pieces: number;
+  time: number;
+  /** True if a hint was opened during this visit to the level. */
+  hinted: boolean;
+}
+
+/** Record a solve. Returns new progress; the old one is not changed. */
+export function recordSolve(p: Progress, levelId: string, s: Solve): Progress {
+  const old = p.levels[levelId];
+  const rec: LevelRecord = { solved: (old?.solved ?? 0) + 1, bestPieces: Math.min(old?.bestPieces ?? Infinity, s.pieces), bestTime: Math.min(old?.bestTime ?? Infinity, s.time) };
+  return { ...p, levels: { ...p.levels, [levelId]: rec }, unaided: s.hinted || p.unaided.includes(levelId) ? p.unaided : [...p.unaided, levelId] };
+}
+
+/** The first level is always open; finishing a level opens the next two. */
+export function isUnlocked(order: string[], p: Progress, levelId: string): boolean {
+  const i = order.indexOf(levelId);
+  if (i < 0) return false;
+  return i === 0 || !!p.levels[levelId] || !!p.levels[order[i - 1]!] || (i >= 2 && !!p.levels[order[i - 2]!]);
+}
+
+/** The first open level not yet solved, or null when everything is done. */
+export function nextUp(order: string[], p: Progress): string | null {
+  return order.find((id) => !p.levels[id] && isUnlocked(order, p, id)) ?? null;
+}
+
+export interface Achievement {
+  id: string;
+  title: string;
+  /** How to earn it, in plain words. Every one is something the game can measure. */
+  how: string;
+  earned(p: Progress, order: string[]): boolean;
+}
+
+const solvedCount = (p: Progress, order: string[]) => order.filter((id) => p.levels[id]).length;
+
+export const ACHIEVEMENTS: Achievement[] = [
+  { id: 'first-mark', title: 'First Mark', how: 'Solve your first puzzle.', earned: (p, o) => solvedCount(p, o) >= 1 },
+  { id: 'halfway', title: 'Getting the Hang of It', how: 'Solve five puzzles.', earned: (p, o) => solvedCount(p, o) >= 5 },
+  { id: 'meadow-master', title: 'Meadow Master', how: 'Solve every puzzle in Doodle Meadows.', earned: (p, o) => solvedCount(p, o) >= o.length },
+  { id: 'less-is-more', title: 'Less Is More', how: 'Solve a puzzle with a single drawing.', earned: (p) => Object.values(p.levels).some((r) => r.bestPieces === 1) },
+  { id: 'my-own-way', title: 'My Own Way', how: 'Solve three puzzles without opening a hint.', earned: (p) => p.unaided.length >= 3 },
+  { id: 'quick-thinker', title: 'Quick Thinker', how: 'Reach a goal less than three seconds after pressing Play.', earned: (p) => Object.values(p.levels).some((r) => r.bestTime < 3) },
+  { id: 'tinkerer', title: 'Tinkerer', how: 'Draw fifty things.', earned: (p) => p.drawn >= 50 },
+];
+
+/** Grant anything newly earned. Returns the new progress and the newly earned achievements. */
+export function award(p: Progress, order: string[], now: number): { progress: Progress; fresh: Achievement[] } {
+  const fresh = ACHIEVEMENTS.filter((a) => !(a.id in p.achievements) && a.earned(p, order));
+  if (fresh.length === 0) return { progress: p, fresh };
+  const achievements = { ...p.achievements };
+  for (const a of fresh) achievements[a.id] = now;
+  return { progress: { ...p, achievements }, fresh };
+}

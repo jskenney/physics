@@ -20,6 +20,8 @@ export interface PhysicsWorld {
   /** Add a body to the running world (Live Draw). */
   add(def: BodyDef): void;
   remove(id: string): void;
+  /** Hardest knock (closing speed, m/s) since this was last asked; asking clears it. */
+  takeImpact(): number;
   destroy(): void;
 }
 

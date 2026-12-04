@@ -71,6 +71,23 @@ export interface JointDef {
   };
 }
 
+export type ZoneDef = { shape: 'circle'; x: number; y: number; r: number } | { shape: 'box'; minX: number; minY: number; maxX: number; maxY: number };
+
+/**
+ * Something the player must make happen, judged from the real physics state.
+ * - reach: the body touches the zone (a star). Stays collected for the run.
+ * - stay: the body's centre is inside the zone, moving no faster than
+ *   maxSpeed, for `seconds` in a row (a cup, a parking spot).
+ */
+export interface GoalDef {
+  id: string;
+  type: 'reach' | 'stay';
+  body: string;
+  zone: ZoneDef;
+  seconds?: number;
+  maxSpeed?: number;
+}
+
 export interface WorldDef {
   gravity: Vec;
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
@@ -84,7 +101,7 @@ export interface SceneDoc {
   joints: JointDef[];
   /** Reserved for later milestones; kept in the format from the start. */
   parts: unknown[];
-  goals: unknown[];
+  goals: GoalDef[];
   rules: Record<string, unknown>;
 }
 
@@ -156,6 +173,14 @@ export function validateScene(doc: SceneDoc): SceneDoc {
     if (!ids.has(j.a)) throw new SceneError(`${j.id}: unknown body ${j.a}`);
     if (j.b !== null && !ids.has(j.b)) throw new SceneError(`${j.id}: unknown body ${String(j.b)}`);
     if (!isVec(j.anchor)) throw new SceneError(`${j.id}: bad anchor`);
+  }
+  if (!Array.isArray(doc.goals)) throw new SceneError('goals missing');
+  for (const g of doc.goals) {
+    if (g.type !== 'reach' && g.type !== 'stay') throw new SceneError(`goal ${String(g.id)}: unknown type`);
+    if (!ids.has(g.body)) throw new SceneError(`goal ${g.id}: unknown body ${g.body}`);
+    const z = g.zone;
+    const nums = z?.shape === 'circle' ? [z.x, z.y, z.r] : z?.shape === 'box' ? [z.minX, z.minY, z.maxX, z.maxY] : [Number.NaN];
+    if (!nums.every(isNum)) throw new SceneError(`goal ${g.id}: bad zone`);
   }
   return doc;
 }

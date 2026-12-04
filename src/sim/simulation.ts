@@ -18,6 +18,9 @@ export class Simulation {
   private accumulator = 0;
   private prev = new Map<string, Pose>();
   private dirty = false;
+  /** Called after every physics step, and after every reset. */
+  onStep: (() => void) | null = null;
+  onReset: (() => void) | null = null;
 
   constructor(
     private doc: SceneDoc,
@@ -67,6 +70,7 @@ export class Simulation {
     this.steps = 0;
     this.accumulator = 0;
     this.prev.clear();
+    this.onReset?.();
   }
 
   /** Call once per rendered frame with real elapsed seconds. */
@@ -91,6 +95,11 @@ export class Simulation {
     }
     this.world.step(STEP);
     this.steps++;
+    this.onStep?.();
+  }
+
+  takeImpact(): number {
+    return this.world.takeImpact();
   }
 
   state(id: string) {

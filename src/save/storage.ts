@@ -39,6 +39,15 @@ export class Storage {
     }
   }
 
+  /** Small pieces of saved state (progress, preferences, level attempts) by name. */
+  get(name: string): string | null {
+    return this.read(PREFIX + name);
+  }
+
+  set(name: string, value: string): boolean {
+    return this.write(PREFIX + name, value);
+  }
+
   saveAuto(doc: SceneDoc): boolean {
     return this.write(AUTOSAVE, serializeScene(doc));
   }

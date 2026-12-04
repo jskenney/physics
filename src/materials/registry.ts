@@ -10,6 +10,8 @@ export interface Material {
   restitution: number;
   fill: string;
   ink: string;
+  /** Used for level scenery only; not offered to the player. */
+  scenery?: boolean;
 }
 
 const materials = new Map<string, Material>();
@@ -22,8 +24,9 @@ export function getMaterial(id: string): Material {
   return materials.get(id) ?? materials.get('wood')!;
 }
 
+/** Materials the player can choose. */
 export function allMaterials(): Material[] {
-  return [...materials.values()];
+  return [...materials.values()].filter((m) => !m.scenery);
 }
 
 registerMaterial({ id: 'wood', label: 'Wood', density: 0.6, friction: 0.5, restitution: 0.2, fill: '#d9a86c', ink: '#7a4f24' });
@@ -32,3 +35,4 @@ registerMaterial({ id: 'stone', label: 'Stone', density: 2.6, friction: 0.8, res
 registerMaterial({ id: 'rubber', label: 'Rubber', density: 1.1, friction: 0.9, restitution: 0.8, fill: '#e2776b', ink: '#8c2f27' });
 registerMaterial({ id: 'foam', label: 'Foam', density: 0.1, friction: 0.6, restitution: 0.3, fill: '#f3e08a', ink: '#9a8424' });
 registerMaterial({ id: 'ice', label: 'Ice', density: 0.9, friction: 0.02, restitution: 0.05, fill: '#bfe3f2', ink: '#3f7f9c' });
+registerMaterial({ id: 'earth', label: 'Earth', density: 2, friction: 0.7, restitution: 0.05, fill: '#b5c184', ink: '#566a35', scenery: true });

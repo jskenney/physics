@@ -8,8 +8,9 @@ import { polylineOutline } from './outline';
 const VELOCITY_ITERATIONS = 8;
 const POSITION_ITERATIONS = 3;
 /** Spin lost per second by anything touching a surface (rad/s²): makes rolling balls coast to a stop. */
-const ROLLING_RESISTANCE = 5;
+const ROLLING_RESISTANCE = 3;
 const SPIN_DAMPING = 0.1;
+const SLIPPERY = 0.1;
 const AIR_RESISTANCE = 0.02;
 
 /**
@@ -57,9 +58,23 @@ class PlanckWorld implements PhysicsWorld {
   private world: World;
   private bodies = new Map<string, Body>();
   private floor: number;
+  private impact = 0;
 
   constructor(doc: SceneDoc) {
     this.world = new World({ gravity: new Vec2(doc.world.gravity[0], doc.world.gravity[1]) });
+    // A slippery surface stays slippery whatever touches it; otherwise the engine's usual blend applies.
+    this.world.on('begin-contact', (c) => {
+      const a = c.getFixtureA().getFriction();
+      const b = c.getFixtureB().getFriction();
+      c.setFriction(Math.min(a, b) < SLIPPERY ? Math.min(a, b) : Math.sqrt(a * b));
+      // How hard the two things met, for sound: their closing speed along the contact normal.
+      const n = c.getWorldManifold(null)?.normal;
+      if (n) {
+        const va = c.getFixtureA().getBody().getLinearVelocity();
+        const vb = c.getFixtureB().getBody().getLinearVelocity();
+        this.impact = Math.max(this.impact, Math.abs((va.x - vb.x) * n.x + (va.y - vb.y) * n.y));
+      }
+    });
     const ground = this.world.createBody();
 
     this.floor = doc.world.bounds.minY - 20;
@@ -149,6 +164,12 @@ class PlanckWorld implements PhysicsWorld {
     const p = b.getPosition();
     const v = b.getLinearVelocity();
     return { x: p.x, y: p.y, angle: b.getAngle(), vx: v.x, vy: v.y, omega: b.getAngularVelocity(), awake: b.isAwake() };
+  }
+
+  takeImpact(): number {
+    const v = this.impact;
+    this.impact = 0;
+    return v;
   }
 
   ids(): string[] {
