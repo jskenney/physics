@@ -1,11 +1,11 @@
 # Physics Workshop — Design Interpretation and Build Plan
 
-**Status:** draft for review. Nothing has been built yet.
-**Source:** the `physics.md` brief ("the brief"). Section references like *§5* point into it.
+**Status:** reviewed; decisions recorded in section 14. Nothing has been built yet.
+**Source:** [`docs/SPECIFICATIONS.md`](docs/SPECIFICATIONS.md) ("the brief"). Section references like *§5* point into it.
 
 This document says how I read the brief, what I propose to build first, what I
-propose to defer, and the technical design I would build it on. Section 14 lists
-the decisions I need from you before starting.
+propose to defer, and the technical design I would build it on. Section 14
+records the decisions made in review.
 
 ---
 
@@ -22,7 +22,7 @@ is a different framing of that same loop on the same systems.
 ### How I read the brief
 
 1. **The drawing engine is the product.** If drawing a ramp and rolling a ball
-   down it does not feel good on a tablet, nothing else matters. It gets the most
+   down it does not feel good with a mouse, nothing else matters. It gets the most
    time and the earliest testing.
 2. **The brief describes a multi-release product, not a first release.** It lists
    9 game modes, ~29 component types, 8 worlds and 120 levels, and also says
@@ -43,9 +43,16 @@ is a different framing of that same loop on the same systems.
 
 ### Naming
 
-The brief's title says "Crayon Workshop" and its body says "Physics Workshop". I
-use **Physics Workshop** throughout, which also keeps the name clear of the
-games that inspired it. Easy to change (see §14).
+The game is called **Physics Workshop**.
+
+### Platform priority
+
+1. **Desktop and laptop browsers** (mouse, trackpad, keyboard). This is the
+   primary target for layout, controls, performance and testing.
+2. **Android tablets and iPads** (touch, stylus). Supported and tested, but
+   secondary.
+3. **Phones.** Stretch goal: the game should load and be usable, with no
+   promise of comfort.
 
 ---
 
@@ -64,7 +71,7 @@ games that inspired it. Easy to change (see §14).
 | Modes | **Adventure** (24 levels, 3 worlds), **Sandbox**, **Marble Run Studio**, **Inventor Workshop** |
 | Sim controls | Build mode, Live Draw mode, play / pause / reset / restart / slow motion / step, undo / redo, clear |
 | Persistence | Progress, settings, saved scenes and inventions in browser storage; JSON export / import |
-| UI | Tablet-landscape first; desktop and phone supported; zoom / pan; 3 complexity levels; 3 themes |
+| UI | Desktop browser first; tablets supported; phones a stretch goal; zoom / pan; keyboard shortcuts; 3 complexity levels; 3 themes |
 | Feedback | Synthesized sound effects, completion celebration, hints |
 | Accessibility | Reduced motion, high contrast, sound toggles, large touch targets, non-colour-only indicators |
 
@@ -97,7 +104,7 @@ games that inspired it. Easy to change (see §14).
 
 | Concern | Choice | Why |
 | --- | --- | --- |
-| Language / build | TypeScript, Vite | Type safety for a large codebase; output is plain static files |
+| Language / build | TypeScript, Vite; **built and published automatically** | Type safety for a large codebase; see "Build and deployment" below |
 | Physics | **Planck.js** (Box2D port, bundled from npm) | See below |
 | Rendering | Canvas 2D for the world; DOM / SVG for menus and toolbars | Canvas suits textured crayon strokes; DOM gives accessible, responsive UI cheaply |
 | UI layer | Preact + signals | ~4 kB, component reuse, no heavy framework |
@@ -105,7 +112,22 @@ games that inspired it. Easy to change (see §14).
 | Audio | Web Audio, synthesized | No asset downloads; small |
 | Storage | IndexedDB (scenes, inventions) + localStorage (settings), JSON export / import | Works on any static host |
 | Tests | Vitest (unit + headless physics), Playwright (real pointer input in Chromium) | See §11 |
-| Hosting | GitHub Pages, deployed by a GitHub Action from `main` | Free, static, matches the repo |
+| Hosting | GitHub Pages, deployed by a GitHub Action on every push to `main` | Free, static, matches the repo |
+
+### Build and deployment
+
+There is a build step, but nobody runs it by hand. A GitHub Actions workflow
+runs on every push to `main`: it installs dependencies, runs the tests, builds
+the site, and publishes it to GitHub Pages. If the tests fail, the live site is
+left as it was.
+
+- The built output is not committed; the repo holds source only.
+- The whole site is static files served from Pages. No server, no runtime
+  downloads from other sites.
+- For anyone working locally, `npm install` then `npm run dev` gives a live
+  preview. That is optional and not needed to publish.
+- **One-time setup on your side:** in the repo's Settings → Pages, set the
+  source to "GitHub Actions". I cannot change that setting from here.
 
 ### Why Planck.js over Matter.js and Rapier
 
@@ -127,7 +149,7 @@ marbles that roll smoothly on drawn tracks, and fast objects that do not tunnel.
 The engine sits behind a `PhysicsAdapter` interface (§5.1 below), so swapping it
 later touches one module. **Milestone 0 includes a spike that proves the choice**
 (stack of 10 boxes at rest, marble on a drawn curve, motorised car, 200-body
-scene at 60 fps on a mid-range tablet) before anything is built on top of it.
+scene at 60 fps on an ordinary laptop, with a tablet check) before anything is built on top of it.
 
 ---
 
@@ -432,7 +454,7 @@ and needs no large image assets:
 Themes are token sets (paper, ink, grid, palette). v1: **Classic Sketchbook,
 Graph Paper, Chalkboard**. Blueprint, Whiteboard, Watercolour and Dark Lab in M6.
 
-### 10.2 Play screen layout (tablet landscape)
+### 10.2 Play screen layout (desktop; tablet landscape uses the same layout)
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
@@ -450,8 +472,8 @@ Graph Paper, Chalkboard**. Blueprint, Whiteboard, Watercolour and Dark Lab in M6
 
 (Symbols above are placeholders for drawn icons.) Both side rails collapse to a
 thin tab; the canvas takes everything left over. The inspector appears as a
-small popover next to a selected object, not as a permanent panel. On phones the
-rails become a single bottom sheet.
+small popover next to a selected object, not as a permanent panel. On narrow
+screens the rails become a single bottom sheet.
 
 ### 10.3 Complexity levels
 
@@ -464,12 +486,17 @@ rails become a single bottom sheet.
 
 A setting, changeable at any time; it never locks content.
 
-### 10.4 Touch and camera
+### 10.4 Input and camera
 
-- One finger / stylus / left mouse: the active tool.
-- Two fingers: pan and pinch-zoom. A second finger landing mid-stroke cancels
+- **Mouse (primary):** left button uses the active tool; wheel zooms at the
+  cursor; middle-drag, right-drag or space-drag pans. Trackpad two-finger
+  scroll pans and pinch zooms.
+- **Keyboard:** space play / pause, R reset, Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z
+  undo / redo, Delete removes the selection, Ctrl/Cmd+D duplicates, number keys
+  pick tools, Esc cancels the current stroke. Shown in tooltips.
+- **Touch / stylus (secondary):** one finger or stylus uses the active tool;
+  two fingers pan and pinch-zoom. A second finger landing mid-stroke cancels
   the stroke rather than committing a stray line.
-- Mouse: wheel zooms at the cursor, middle-drag or space-drag pans.
 - Browser scrolling, pull-to-refresh and page zoom are suppressed on the canvas.
 - All input goes through one screen→world transform in the camera module, which
   is what the "draw while zoomed and panned" tests exercise.
@@ -495,25 +522,26 @@ Testing is part of each milestone, not a phase at the end.
 | **Level solvability** | Headless replay | Every level's ≥ 2 reference solutions reach the goal; an *empty* attempt does **not** (guards against false completion) |
 | End-to-end | Playwright, real pointer events | Each item in the brief's §21 list: draw straight / curved ramp, closed irregular shape, bridge a gap, wheel on chassis, hinge, spring, motor, reset keeps construction, undo / redo, save / restore, draw while zoomed and panned, window resize, scribble / huge stroke handling, 200-object scene, mode switching |
 | Performance | Scripted scenes | Frame time budget at 100 / 200 / 400 bodies |
-| Manual | Real tablet + phone | Feel of drawing, palm / multi-touch behaviour, readability |
+| Manual | Desktop browsers (Chrome, Firefox, Safari, Edge); then iPad and Android tablet | Feel of drawing, multi-touch behaviour, readability |
 
 CI (GitHub Actions) runs type-check, unit, headless physics, level solvability
-and the Playwright suite on every push, and deploys `main` to GitHub Pages only
-when green.
+and the Playwright suite on every push to `main`, and publishes to GitHub Pages
+only when green. Playwright also runs the touch tests with emulated touch input.
 
 In progress reports I will distinguish **executed tests** from **reasoning**,
-as §21 asks. Real-device touch feel is the one thing I cannot verify myself and
-will need you for.
+as §21 asks. I can test desktop browsers directly. Touch feel on a real tablet
+is the one thing I cannot verify myself and will need you for.
 
 ---
 
 ## 12. Milestones
 
-Each milestone ends with a deployed, playable build and a short review with you.
+Work is pushed directly to `main`; each push that passes its tests goes live.
+Each milestone ends with a short review with you.
 
 | # | Milestone | Delivers | Done when |
 | --- | --- | --- | --- |
-| **M0** | Foundations | Repo scaffold, CI, Pages deploy, physics-engine spike, scene schema v1, camera + input skeleton | Spike criteria in §3 pass; empty canvas pans and zooms on a tablet |
+| **M0** | Foundations | Repo scaffold, CI, Pages deploy, physics-engine spike, scene schema v1, camera + input skeleton | Spike criteria in §3 pass; empty canvas pans and zooms in a desktop browser, live on Pages |
 | **M1** | Draw and simulate (brief Phase 1) | Stroke pipeline, shape tools, object kinds, 6 materials, build / play / reset / step / speed, Live Draw, undo / redo, select / move / rotate / resize / duplicate / erase, crayon renderer, Sandbox, save / load / export | You can draw a ramp, a bowl and a blob, drop balls on them, reset, undo, zoom and reload without surprises |
 | **M2** | Puzzle game (brief Phase 2) | Objective evaluator, level format, World 1 (10 levels), hints, completion flow, world map, progress saving, main menu, sound effects, complexity levels, first achievements | World 1 is fun start to finish for a first-time player; all reference solutions pass |
 | **M3** | Mechanical workshop (brief Phase 3) → **v1** | Wheels, hinges, welds, anchors, ropes, springs, motors, attach UX, starter blueprints, Worlds 2–3 (14 levels), Inventor Workshop, Marble Run Studio, themes, accessibility pass | Full §21 checklist passes in automated tests |
@@ -532,7 +560,8 @@ playing it teaches us.
 | --- | --- |
 | Freehand shapes produce unstable or mismatched collision | Validation + fallback chain (§4.1), debug overlay, fuzz tests feeding random scribbles through the pipeline |
 | Marbles snag on drawn-track joints | Rounded segment joins and smooth edge chains; dedicated rolling test |
-| Touch drawing feels laggy or mis-registers | Coalesced pointer events, immediate stroke preview independent of physics, early real-device testing in M1 |
+| Drawing feels laggy or mis-registers | Coalesced pointer events, immediate stroke preview independent of physics, desktop testing from M1 and an early tablet check |
+| A bad push to `main` breaks the live site | Deployment only happens after the full test suite passes |
 | Scope creep from the brief's breadth | "Visible means working" rule; menu grows per milestone; roadmap re-planned after v1 |
 | Performance with many drawn objects | Fixture budgets, sleeping, stroke textures cached per object, perf scenes in CI |
 | Levels with only one real solution | Two recorded reference solutions required per level before it ships |
@@ -540,21 +569,15 @@ playing it teaches us.
 
 ---
 
-## 14. Decisions I need from you
+## 14. Decisions from review
 
-1. **Name.** "Physics Workshop" (my default), "Crayon Workshop", or something
-   else?
-2. **Scope.** Is v1 = M0–M3 as described in §2 the right first target, or do you
-   want something pulled forward (e.g. Level Creator) or pushed back?
-3. **Stack.** TypeScript + Vite + Planck.js + Preact, with a build step. The
-   alternative is zero-build plain JavaScript files, which is simpler to host
-   but harder to keep reliable at this size. OK to proceed with the former?
-4. **Hosting.** Deploy to GitHub Pages from `main` via GitHub Actions?
-5. **Branching.** Push milestones straight to `main`, or work on a branch and
-   open a pull request per milestone for you to review?
-6. **Devices.** Which tablets / phones will you test on? That sets the
-   performance target and which browser quirks I prioritise.
-7. **Brief in the repo.** Should I commit `physics.md` alongside this file (e.g.
-   as `docs/BRIEF.md`) so the section references resolve?
-8. **Level list.** Any levels in §9 you want changed, cut, or themed differently
-   before I build them?
+| # | Question | Decision |
+| --- | --- | --- |
+| 1 | Name | **Physics Workshop** |
+| 2 | First-release scope | No change requested; v1 = M0–M3 as described in section 2 |
+| 3 | Stack | TypeScript + Vite + Planck.js + Preact is acceptable **because the build is fully automated** by GitHub Actions; no manual build step |
+| 4 | Hosting | GitHub Pages, deployed from `main` by GitHub Actions |
+| 5 | Branching | Push directly to `main` |
+| 6 | Devices | Desktop / laptop browsers first; Android tablets and iPads second; phones a stretch goal |
+| 7 | Brief in the repo | Committed as `docs/SPECIFICATIONS.md` |
+| 8 | Level list | Approved as listed in section 9 |
