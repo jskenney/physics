@@ -183,10 +183,12 @@ pointer events → sample → smooth → simplify → classify → validate → 
      decompose the (possibly concave) polygon into convex pieces within the
      engine's vertex limit. All pieces are fixtures on **one compound body**, so
      mass and centre of mass come out correctly from the true area.
-   - *Open:* one thin box fixture per segment plus a circle at each joint, at the
-     drawn thickness. This is what makes the collision shape match what you see
-     and keeps marbles from snagging at segment joins. Static tracks additionally
-     use a smooth edge chain along the top surface for seamless rolling.
+   - *Open, fixed:* the outline of the thick stroke as one closed loop (both
+     sides, rounded ends and corners), at the drawn thickness. The engine test
+     in M0 showed this matters: a row of overlapping boxes makes fast marbles
+     hop at the joins, while a single outline rolls smoothly.
+   - *Open, moving:* one thin box per segment plus a circle at each joint, at
+     the drawn thickness, because outline loops carry no mass.
 7. **Fallback.** If decomposition fails, the stroke falls back to its convex
    hull, and if that fails it is rejected with a gentle "scribble poof"
    animation. A bad drawing never produces an invisible or unstable body.
@@ -489,8 +491,8 @@ A setting, changeable at any time; it never locks content.
 ### 10.4 Input and camera
 
 - **Mouse (primary):** left button uses the active tool; wheel zooms at the
-  cursor; middle-drag, right-drag or space-drag pans. Trackpad two-finger
-  scroll pans and pinch zooms.
+  cursor; middle-drag, right-drag or space-drag pans. Trackpad scroll and
+  pinch both zoom (browsers cannot reliably tell a trackpad from a wheel).
 - **Keyboard:** space play / pause, R reset, Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z
   undo / redo, Delete removes the selection, Ctrl/Cmd+D duplicates, number keys
   pick tools, Esc cancels the current stroke. Shown in tooltips.

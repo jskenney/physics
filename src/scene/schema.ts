@@ -1,0 +1,186 @@
+/**
+ * The scene document: the single source of truth for a construction.
+ * Build mode edits it; the physics world is always derived from it.
+ * Plain JSON, versioned, so saves survive future changes.
+ */
+
+export const SCHEMA_VERSION = 1;
+
+export type Vec = [number, number];
+
+export type BodyKind = 'dynamic' | 'fixed' | 'decor';
+
+/** Collision shapes, in body-local coordinates (metres, y up). */
+export type ShapeDef =
+  | { type: 'circle'; r: number; c?: Vec }
+  | { type: 'box'; hw: number; hh: number; c?: Vec; angle?: number }
+  /** Convex polygon, counter-clockwise. */
+  | { type: 'polygon'; points: Vec[] }
+  /** Open thick line: a ramp, track or hook. */
+  | { type: 'polyline'; points: Vec[]; thickness: number };
+
+export interface Pose {
+  x: number;
+  y: number;
+  angle: number;
+}
+
+/** The drawing as the player made it, kept for rendering. Body-local. */
+export interface StrokeDef {
+  points: Vec[];
+  width: number;
+  closed: boolean;
+}
+
+export interface BodyProps {
+  density?: number;
+  friction?: number;
+  restitution?: number;
+  /** Continuous collision for small fast bodies such as marbles. */
+  bullet?: boolean;
+}
+
+export interface BodyDef {
+  id: string;
+  kind: BodyKind;
+  material: string;
+  shapes: ShapeDef[];
+  pose: Pose;
+  color?: string;
+  stroke?: StrokeDef;
+  props?: BodyProps;
+}
+
+export type JointType = 'revolute' | 'weld';
+
+export interface JointDef {
+  id: string;
+  type: JointType;
+  a: string;
+  /** Second body, or null to join to the background. */
+  b: string | null;
+  /** World-space anchor at the build pose. */
+  anchor: Vec;
+  params?: {
+    motor?: boolean;
+    /** Radians per second; positive is counter-clockwise. */
+    motorSpeed?: number;
+    maxTorque?: number;
+  };
+}
+
+export interface WorldDef {
+  gravity: Vec;
+  bounds: { minX: number; minY: number; maxX: number; maxY: number };
+  theme: string;
+}
+
+export interface SceneDoc {
+  schema: number;
+  world: WorldDef;
+  bodies: BodyDef[];
+  joints: JointDef[];
+  /** Reserved for later milestones; kept in the format from the start. */
+  parts: unknown[];
+  goals: unknown[];
+  rules: Record<string, unknown>;
+}
+
+export function emptyScene(): SceneDoc {
+  return {
+    schema: SCHEMA_VERSION,
+    world: {
+      gravity: [0, -9.8],
+      bounds: { minX: -40, minY: -20, maxX: 40, maxY: 40 },
+      theme: 'sketchbook',
+    },
+    bodies: [],
+    joints: [],
+    parts: [],
+    goals: [],
+    rules: {},
+  };
+}
+
+export class SceneError extends Error {}
+
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isVec = (v: unknown): v is Vec => Array.isArray(v) && v.length === 2 && isNum(v[0]) && isNum(v[1]);
+
+function checkShape(s: ShapeDef, where: string): void {
+  switch (s.type) {
+    case 'circle':
+      if (!isNum(s.r) || s.r <= 0) throw new SceneError(`${where}: circle needs a positive radius`);
+      return;
+    case 'box':
+      if (!isNum(s.hw) || !isNum(s.hh) || s.hw <= 0 || s.hh <= 0)
+        throw new SceneError(`${where}: box needs positive half-sizes`);
+      return;
+    case 'polygon':
+      if (!Array.isArray(s.points) || s.points.length < 3 || !s.points.every(isVec))
+        throw new SceneError(`${where}: polygon needs at least 3 points`);
+      return;
+    case 'polyline':
+      if (!Array.isArray(s.points) || s.points.length < 2 || !s.points.every(isVec))
+        throw new SceneError(`${where}: polyline needs at least 2 points`);
+      if (!isNum(s.thickness) || s.thickness <= 0)
+        throw new SceneError(`${where}: polyline needs a positive thickness`);
+      return;
+    default:
+      throw new SceneError(`${where}: unknown shape type`);
+  }
+}
+
+/** Throws SceneError if the document is not a well-formed current-version scene. */
+export function validateScene(doc: SceneDoc): SceneDoc {
+  if (doc.schema !== SCHEMA_VERSION) throw new SceneError(`unsupported schema ${String(doc.schema)}`);
+  if (!doc.world || !isVec(doc.world.gravity)) throw new SceneError('world.gravity missing');
+  if (!Array.isArray(doc.bodies) || !Array.isArray(doc.joints)) throw new SceneError('bodies/joints missing');
+  const ids = new Set<string>();
+  for (const b of doc.bodies) {
+    if (typeof b.id !== 'string' || b.id === '') throw new SceneError('body without id');
+    if (ids.has(b.id)) throw new SceneError(`duplicate body id ${b.id}`);
+    ids.add(b.id);
+    if (!['dynamic', 'fixed', 'decor'].includes(b.kind)) throw new SceneError(`${b.id}: bad kind`);
+    if (!b.pose || !isNum(b.pose.x) || !isNum(b.pose.y) || !isNum(b.pose.angle))
+      throw new SceneError(`${b.id}: bad pose`);
+    if (!Array.isArray(b.shapes) || b.shapes.length === 0) throw new SceneError(`${b.id}: no shapes`);
+    b.shapes.forEach((s, i) => checkShape(s, `${b.id}.shapes[${i}]`));
+  }
+  const jointIds = new Set<string>();
+  for (const j of doc.joints) {
+    if (jointIds.has(j.id)) throw new SceneError(`duplicate joint id ${j.id}`);
+    jointIds.add(j.id);
+    if (!ids.has(j.a)) throw new SceneError(`${j.id}: unknown body ${j.a}`);
+    if (j.b !== null && !ids.has(j.b)) throw new SceneError(`${j.id}: unknown body ${String(j.b)}`);
+    if (!isVec(j.anchor)) throw new SceneError(`${j.id}: bad anchor`);
+  }
+  return doc;
+}
+
+/** Upgrades older documents step by step. Only version 1 exists so far. */
+export function migrateScene(raw: unknown): SceneDoc {
+  if (typeof raw !== 'object' || raw === null) throw new SceneError('not a scene document');
+  const doc = raw as SceneDoc;
+  if (!isNum(doc.schema)) throw new SceneError('missing schema version');
+  if (doc.schema > SCHEMA_VERSION) throw new SceneError('this scene was made by a newer version of the game');
+  return validateScene(doc);
+}
+
+export function serializeScene(doc: SceneDoc): string {
+  return JSON.stringify(validateScene(doc));
+}
+
+export function parseScene(json: string): SceneDoc {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    throw new SceneError('not valid JSON');
+  }
+  return migrateScene(raw);
+}
+
+export function cloneScene(doc: SceneDoc): SceneDoc {
+  return structuredClone(doc);
+}

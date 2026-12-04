@@ -1,0 +1,34 @@
+/**
+ * Materials change behaviour, not just appearance.
+ * These numbers are a game model tuned for play, not real-world constants.
+ */
+export interface Material {
+  id: string;
+  label: string;
+  density: number;
+  friction: number;
+  restitution: number;
+  fill: string;
+  ink: string;
+}
+
+const materials = new Map<string, Material>();
+
+export function registerMaterial(m: Material): void {
+  materials.set(m.id, m);
+}
+
+export function getMaterial(id: string): Material {
+  return materials.get(id) ?? materials.get('wood')!;
+}
+
+export function allMaterials(): Material[] {
+  return [...materials.values()];
+}
+
+registerMaterial({ id: 'wood', label: 'Wood', density: 0.6, friction: 0.5, restitution: 0.2, fill: '#d9a86c', ink: '#7a4f24' });
+registerMaterial({ id: 'steel', label: 'Steel', density: 7.8, friction: 0.4, restitution: 0.1, fill: '#a9b4bf', ink: '#47525d' });
+registerMaterial({ id: 'stone', label: 'Stone', density: 2.6, friction: 0.8, restitution: 0.05, fill: '#b7b0a3', ink: '#5d574c' });
+registerMaterial({ id: 'rubber', label: 'Rubber', density: 1.1, friction: 0.9, restitution: 0.8, fill: '#e2776b', ink: '#8c2f27' });
+registerMaterial({ id: 'foam', label: 'Foam', density: 0.1, friction: 0.6, restitution: 0.3, fill: '#f3e08a', ink: '#9a8424' });
+registerMaterial({ id: 'ice', label: 'Ice', density: 0.9, friction: 0.02, restitution: 0.05, fill: '#bfe3f2', ink: '#3f7f9c' });
