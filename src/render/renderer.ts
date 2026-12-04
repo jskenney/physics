@@ -2,7 +2,7 @@ import { CRAYON_COLORS, GRID } from '../core/settings';
 import { seeded } from '../core/rng';
 import type { Camera } from '../input/camera';
 import { getMaterial } from '../materials/registry';
-import { selectionBounds } from '../scene/edit';
+import { jointEnds, selectionBounds } from '../scene/edit';
 import type { BodyDef, GoalDef, Pose, SceneDoc, ShapeDef, Vec } from '../scene/schema';
 import { selectionHandles, type Overlay } from '../tools/tools';
 import { paintSprite, type Sprite } from './crayon';
@@ -31,6 +31,8 @@ export interface Frame {
   /** A hint: faint outlines of one way to do it. */
   ghost?: { points: Vec[]; closed: boolean }[];
   still?: boolean;
+  /** The selected part, if any. */
+  joint?: string | null;
 }
 
 export interface GoalView {
@@ -146,6 +148,7 @@ export class Renderer {
       ctx.restore();
     }
 
+    this.drawJoints(f);
     this.drawGoals(f);
     this.drawOverlays(f);
     ctx.restore();
@@ -176,6 +179,92 @@ export class Renderer {
       ctx.moveTo(0, sy);
       ctx.lineTo(cam.width, sy);
       ctx.stroke();
+    }
+  }
+
+  /** Pins, glue, motors, springs and ropes, drawn where their bodies have carried them. */
+  private drawJoints(f: Frame): void {
+    const { ctx } = this;
+    const px = 1 / this.camera.zoom;
+    const r = Math.max(0.1, 6 * px);
+    for (const j of f.doc.joints) {
+      const e = jointEnds(f.doc, j, (b) => f.poseOf(b.id) ?? b.pose);
+      const picked = f.joint === j.id;
+      ctx.save();
+      ctx.lineWidth = Math.max(0.035, 2 * px);
+      ctx.strokeStyle = picked ? SELECT : '#2f2a25';
+      if (e.b) {
+        const dx = e.b[0] - e.a[0];
+        const dy = e.b[1] - e.a[1];
+        const len = Math.hypot(dx, dy) || 1;
+        ctx.beginPath();
+        ctx.moveTo(e.a[0], e.a[1]);
+        if (j.type === 'spring') {
+          const coils = Math.max(4, Math.round(len / 0.22));
+          for (let i = 1; i < coils; i++) {
+            const t = i / coils;
+            const side = (i % 2 ? 1 : -1) * 0.14;
+            ctx.lineTo(e.a[0] + dx * t - (dy / len) * side, e.a[1] + dy * t + (dx / len) * side);
+          }
+          ctx.strokeStyle = picked ? SELECT : '#47525d';
+          ctx.lineTo(e.b[0], e.b[1]);
+        } else {
+          ctx.lineWidth = Math.max(0.06, 3 * px);
+          ctx.strokeStyle = picked ? SELECT : '#8a5a2b';
+          // A rope shorter than its length hangs slack.
+          const full = j.anchorB ? Math.hypot(j.anchorB[0] - j.anchor[0], j.anchorB[1] - j.anchor[1]) : len;
+          const sag = full > len ? Math.sqrt(full * full - len * len) * 0.6 : 0;
+          ctx.quadraticCurveTo((e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2 - sag, e.b[0], e.b[1]);
+        }
+        ctx.stroke();
+        ctx.fillStyle = '#2f2a25';
+        for (const p of [e.a, e.b]) {
+          ctx.beginPath();
+          ctx.arc(p[0], p[1], r * 0.55, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (j.type === 'weld') {
+        ctx.translate(e.a[0], e.a[1]);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = '#e3c43d';
+        ctx.fillRect(-r * 0.8, -r * 0.8, r * 1.6, r * 1.6);
+        ctx.strokeRect(-r * 0.8, -r * 0.8, r * 1.6, r * 1.6);
+      } else {
+        const motor = j.params?.motor ?? false;
+        ctx.fillStyle = motor ? '#d2553f' : '#fff';
+        ctx.beginPath();
+        ctx.arc(e.a[0], e.a[1], r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = motor ? '#fff' : '#2f2a25';
+        ctx.beginPath();
+        ctx.arc(e.a[0], e.a[1], r * 0.35, 0, Math.PI * 2);
+        ctx.fill();
+        if (motor) {
+          // An arrow round the hub shows which way it turns.
+          const ccw = (j.params?.motorSpeed ?? 0) > 0;
+          const R = r * 1.9;
+          const a0 = Math.PI * 0.15;
+          const a1 = Math.PI * 1.1;
+          ctx.strokeStyle = picked ? SELECT : '#8f3020';
+          ctx.beginPath();
+          ctx.arc(e.a[0], e.a[1], R, a0, a1);
+          ctx.stroke();
+          const tip = ccw ? a1 : a0;
+          const dir = ccw ? 1 : -1;
+          const tx = e.a[0] + Math.cos(tip) * R;
+          const ty = e.a[1] + Math.sin(tip) * R;
+          const tang = tip + (dir * Math.PI) / 2;
+          ctx.beginPath();
+          ctx.moveTo(tx + Math.cos(tang) * r * 0.9, ty + Math.sin(tang) * r * 0.9);
+          ctx.lineTo(tx + Math.cos(tip) * r * 0.6, ty + Math.sin(tip) * r * 0.6);
+          ctx.lineTo(tx - Math.cos(tip) * r * 0.6, ty - Math.sin(tip) * r * 0.6);
+          ctx.closePath();
+          ctx.fillStyle = picked ? SELECT : '#8f3020';
+          ctx.fill();
+        }
+      }
+      ctx.restore();
     }
   }
 

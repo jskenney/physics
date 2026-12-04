@@ -1,5 +1,5 @@
-import type { BodyDef, Vec } from '../scene/schema';
-import { ALL_DRAW_TOOLS, ball, box, disc, hillWithShelf, land, onSlope, pieces, plank, scene, slab, solid, star, type LevelDef } from './kit';
+import type { Vec } from '../scene/schema';
+import { ALL_DRAW_TOOLS, ball, box, disc, hillWithShelf, land, onSlope, pieces, plank, scene, slab, solid, star, type Build, type LevelDef } from './kit';
 
 const rules = (materials: string[] = ['wood']) => ({ tools: ALL_DRAW_TOOLS, materials });
 const ground = (x0 = -14, x1 = 14) => slab('ground', x0, x1, 0);
@@ -20,8 +20,8 @@ export const WORLD1: LevelDef[] = [
     rules: rules(),
     hint: 'The ball will not move by itself. What could give it a nudge?',
     solutions: [
-      { name: 'drop a ball beside it', bodies: pieces(() => [disc([-4.15, 5.6], 0.45)]) },
-      { name: 'drop a block on its shoulder', bodies: pieces(() => [box([-4.45, 4.5], [-3.62, 5.3])]) },
+      { name: 'drop a ball beside it', build: pieces(() => [disc([-4.15, 5.6], 0.45)]) },
+      { name: 'drop a block on its shoulder', build: pieces(() => [box([-4.45, 4.5], [-3.62, 5.3])]) },
     ],
   },
   {
@@ -38,8 +38,8 @@ export const WORLD1: LevelDef[] = [
     rules: rules(),
     hint: 'The ball rolls off the hill and gets stuck behind the little wall. Can you give it a road over the top?',
     solutions: [
-      { name: 'one long ramp', bodies: pieces(() => [plank([-5.85, 3.5], [2.2, 0.15])]) },
-      { name: 'a wedge that fills the dip', bodies: pieces(() => [solid([[-5.05, 0.03], [-1.25, 0.03], [-1.25, 1.25], [-5.05, 3.3]])]) },
+      { name: 'one long ramp', build: pieces(() => [plank([-5.85, 3.5], [2.2, 0.15])]) },
+      { name: 'a wedge that fills the dip', build: pieces(() => [solid([[-5.05, 0.03], [-1.25, 0.03], [-1.25, 1.25], [-5.05, 3.3]])]) },
     ],
   },
   {
@@ -56,8 +56,8 @@ export const WORLD1: LevelDef[] = [
     rules: rules(),
     hint: 'The ball falls into the gap. What could it roll across?',
     solutions: [
-      { name: 'a bridge', bodies: pieces(() => [plank([-2.2, 0.35], [2.2, 0.2])]) },
-      { name: 'fill the gap', bodies: pieces(() => [box([-1.15, -2.95], [1.15, -0.02])]) },
+      { name: 'a bridge', build: pieces(() => [plank([-2.2, 0.35], [2.2, 0.2])]) },
+      { name: 'fill the gap', build: pieces(() => [box([-1.15, -2.95], [1.15, -0.02])]) },
     ],
   },
   {
@@ -74,8 +74,8 @@ export const WORLD1: LevelDef[] = [
     rules: rules(),
     hint: 'The wall stops the ball. Could the ball roll over the top on something?',
     solutions: [
-      { name: 'a bridge from the hill to the wall', bodies: pieces(() => [plank([-7.6, 2.0], [1.9, 1.12])]) },
-      { name: 'a solid wedge', bodies: pieces(() => [solid([[-2.1, 0.03], [1.47, 0.03], [1.47, 1.02]])]) },
+      { name: 'a bridge from the hill to the wall', build: pieces(() => [plank([-7.6, 2.0], [1.9, 1.12])]) },
+      { name: 'a solid wedge', build: pieces(() => [solid([[-2.1, 0.03], [1.47, 0.03], [1.47, 1.02]])]) },
     ],
   },
   {
@@ -92,8 +92,8 @@ export const WORLD1: LevelDef[] = [
     rules: rules(['wood', 'stone']),
     hint: 'The ball needs a good shove. Big stone shapes are heavy.',
     solutions: [
-      { name: 'roll a stone ball down the slope', bodies: pieces(() => [disc([-9, 3.5], 0.45, 'stone')]) },
-      { name: 'roll two wooden balls', bodies: pieces(() => [disc([-7, 2.8], 0.75), disc([-10, 4.4], 0.85)]) },
+      { name: 'roll a stone ball down the slope', build: pieces(() => [disc([-9, 3.5], 0.45, 'stone')]) },
+      { name: 'roll two wooden balls', build: pieces(() => [disc([-7, 2.8], 0.75), disc([-10, 4.4], 0.85)]) },
     ],
   },
   {
@@ -115,8 +115,8 @@ export const WORLD1: LevelDef[] = [
     rules: rules(['wood', 'stone']),
     hint: 'The ball lands on the wrong side of the ridge and rolls away. What could turn it back?',
     solutions: [
-      { name: 'a tall stone tower on the ridge', bodies: pieces(() => [box([-0.3, 0.02], [0.5, 3.9], 'stone')]) },
-      { name: 'a wedge that tips it back', bodies: pieces(() => [solid([[-0.4, 0.02], [0.9, 0.02], [3.2, -0.18], [3.2, 2.4], [-0.4, 0.4]])]) },
+      { name: 'a tall stone tower on the ridge', build: pieces(() => [box([-0.3, 0.02], [0.5, 3.9], 'stone')]) },
+      { name: 'a wedge that tips it back', build: pieces(() => [solid([[-0.4, 0.02], [0.9, 0.02], [3.2, -0.18], [3.2, 2.4], [-0.4, 0.4]])]) },
     ],
   },
   {
@@ -139,8 +139,8 @@ export const WORLD1: LevelDef[] = [
     rules: rules(),
     hint: 'The ball falls short of the cup. Can you make a slide that ends at the rim?',
     solutions: [
-      { name: 'a slide to the rim', bodies: pieces(() => [plank([-4.85, 3.12], [1.2, 1.36])]) },
-      { name: 'a solid ramp', bodies: pieces(() => [solid([[-4.05, 0.03], [0.97, 0.03], [0.97, 1.25], [-4.05, 2.9]])]) },
+      { name: 'a slide to the rim', build: pieces(() => [plank([-4.85, 3.12], [1.2, 1.36])]) },
+      { name: 'a solid ramp', build: pieces(() => [solid([[-4.05, 0.03], [0.97, 0.03], [0.97, 1.25], [-4.05, 2.9]])]) },
     ],
   },
   {
@@ -157,8 +157,8 @@ export const WORLD1: LevelDef[] = [
     rules: rules(),
     hint: 'One star is in the air and one is on the ground. Could one long slide pass both?',
     solutions: [
-      { name: 'one long slide', bodies: pieces(() => [plank([-4.85, 3.52], [4.4, 0.15])]) },
-      { name: 'a short slide on a tower', bodies: pieces(() => [box([-1.9, 0.02], [-0.9, 2.2]), plank([-4.85, 3.52], [-0.95, 2.35])]) },
+      { name: 'one long slide', build: pieces(() => [plank([-4.85, 3.52], [4.4, 0.15])]) },
+      { name: 'a short slide on a tower', build: pieces(() => [box([-1.9, 0.02], [-0.9, 2.2]), plank([-4.85, 3.52], [-0.95, 2.35])]) },
     ],
   },
   {
@@ -180,8 +180,8 @@ export const WORLD1: LevelDef[] = [
     rules: rules(['wood', 'stone']),
     hint: 'Ice has no grip, so the ball slides right off the end. What could stand in its way?',
     solutions: [
-      { name: 'a heavy stone block', bodies: pieces(() => [box([5.6, 0.14], [6.8, 1.3], 'stone')]) },
-      { name: 'a big stone boulder', bodies: pieces(() => [disc([6.0, 0.95], 0.8, 'stone')]) },
+      { name: 'a heavy stone block', build: pieces(() => [box([5.6, 0.14], [6.8, 1.3], 'stone')]) },
+      { name: 'a big stone boulder', build: pieces(() => [disc([6.0, 0.95], 0.8, 'stone')]) },
     ],
   },
   {
@@ -195,15 +195,19 @@ export const WORLD1: LevelDef[] = [
     rules: rules(['wood', 'rubber']),
     hint: 'Rubber is bouncy. What happens if the ball lands on some?',
     solutions: [
-      { name: 'a rubber pad', bodies: pieces(() => [box([-4.6, 0.02], [-1.8, 0.4], 'rubber')]) },
-      { name: 'a slide on a tower', bodies: pieces(() => [box([-0.9, 0.02], [0.3, 2.5]), plank([-4.85, 4.52], [0.1, 2.66])]) },
+      { name: 'a rubber pad', build: pieces(() => [box([-4.6, 0.02], [-1.8, 0.4], 'rubber')]) },
+      { name: 'a slide on a tower', build: pieces(() => [box([-0.9, 0.02], [0.3, 2.5]), plank([-4.85, 4.52], [0.1, 2.66])]) },
     ],
   },
 ];
 
 /** For a hint: the outlines of a solution's pieces, in world coordinates. */
-export function sketchOf(bodies: BodyDef[]): { points: Vec[]; closed: boolean }[] {
-  return bodies.flatMap((b) => {
+export function sketchOf({ bodies, joints }: Build): { points: Vec[]; closed: boolean }[] {
+  const marks = joints.flatMap((j) => {
+    const ring = (c: Vec) => ({ points: Array.from({ length: 12 }, (_, i) => [c[0] + Math.cos((i / 12) * Math.PI * 2) * 0.12, c[1] + Math.sin((i / 12) * Math.PI * 2) * 0.12] as Vec), closed: true });
+    return j.anchorB ? [{ points: [j.anchor, j.anchorB], closed: false }] : [ring(j.anchor)];
+  });
+  const outlines = bodies.flatMap((b) => {
     const { x, y, angle } = b.pose;
     const c = Math.cos(angle);
     const s = Math.sin(angle);
@@ -222,4 +226,5 @@ export function sketchOf(bodies: BodyDef[]): { points: Vec[]; closed: boolean }[
       return [];
     });
   });
+  return [...outlines, ...marks];
 }

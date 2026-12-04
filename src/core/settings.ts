@@ -1,6 +1,9 @@
 import type { BodyKind } from '../scene/schema';
 
-export type ToolId = 'crayon' | 'line' | 'rect' | 'circle' | 'polygon' | 'select' | 'eraser';
+export type ToolId = 'crayon' | 'line' | 'rect' | 'circle' | 'polygon' | 'select' | 'eraser' | 'wheel' | 'pin' | 'weld' | 'motor' | 'spring' | 'rope';
+
+export const DRAW_TOOLS: ToolId[] = ['crayon', 'line', 'rect', 'circle', 'polygon', 'select', 'eraser'];
+export const PART_TOOLS: ToolId[] = ['wheel', 'pin', 'weld', 'motor', 'spring', 'rope'];
 
 /** What the next drawn object will be, and which drawing aids are on. */
 export interface Settings {

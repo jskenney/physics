@@ -23,8 +23,13 @@ export interface ScreenActions {
   eraseProgress(): void;
 }
 
+const WORLDS = [
+  { n: 1, name: 'Doodle Meadows', about: 'Drawing, gravity and ramps.' },
+  { n: 2, name: 'Tinker Town', about: 'Wheels, pins, glue, motors and ropes.' },
+];
+
 const COMPLEXITY: { id: Complexity; label: string; about: string }[] = [
-  { id: 'little', label: 'Little Inventor', about: 'Just the crayon, balls, select and eraser, with bigger buttons. Shapes are always tidied.' },
+  { id: 'little', label: 'Little Inventor', about: 'Just the crayon, balls, wheels, pins, select and eraser, with bigger buttons. Shapes are always tidied.' },
   { id: 'explorer', label: 'Explorer', about: 'Every drawing tool, material and helper.' },
   { id: 'master', label: 'Master Inventor', about: 'Everything, plus the numbers behind each material and a step counter.' },
 ];
@@ -60,7 +65,8 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
   function map(d: ScreenData): string {
     const order = d.levels.map((l) => l.id);
     const next = nextUp(order, d.progress);
-    const nodes = d.levels
+    const nodes = (world: number) => d.levels
+      .filter((l) => l.world === world)
       .map((l) => {
         const rec = d.progress.levels[l.id];
         const open = isUnlocked(order, d.progress, l.id);
@@ -70,9 +76,9 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
           : `<li><span class="node locked" data-level="${l.id}" aria-disabled="true" title="Solve an earlier puzzle to open this one">${inner}</span></li>`;
       })
       .join('');
-    return `${head('World 1: Doodle Meadows')}
-      <p class="note">Drawing, gravity and ramps. Solving a puzzle opens the next two, so you can skip one that has you stuck.</p>
-      <ol class="trail">${nodes}</ol>`;
+    return `${head('Adventure')}
+      <p class="note">Solving a puzzle opens the next two, so you can skip one that has you stuck.</p>
+      ${WORLDS.map((w) => `<h3 class="world">World ${w.n}: ${w.name}</h3><p class="note">${w.about}</p><ol class="trail">${nodes(w.n)}</ol>`).join('')}`;
   }
 
   function notebook(d: ScreenData): string {

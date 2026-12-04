@@ -1,5 +1,5 @@
 import { distToPolyline, pointInPolygon } from '../geometry/poly';
-import type { BodyDef, Pose, SceneDoc, ShapeDef, Vec } from './schema';
+import type { BodyDef, JointDef, Pose, SceneDoc, ShapeDef, Vec } from './schema';
 
 /** Most bodies a scene may hold, to keep the simulation responsive. */
 export const MAX_BODIES = 400;
@@ -18,6 +18,82 @@ export function nextId(doc: SceneDoc, prefix = 'b'): string {
     if (m && m[1] === prefix) max = Math.max(max, Number(m[2]));
   }
   return `${prefix}${max + 1}`;
+}
+
+export function nextJointId(doc: SceneDoc): string {
+  let max = 0;
+  for (const j of doc.joints) {
+    const m = /^j(\d+)$/.exec(j.id);
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return `j${max + 1}`;
+}
+
+export function addJoint(doc: SceneDoc, joint: JointDef): SceneDoc {
+  return { ...doc, joints: [...doc.joints, joint] };
+}
+
+export function removeJoints(doc: SceneDoc, ids: Set<string>): SceneDoc {
+  return doc.joints.some((j) => ids.has(j.id)) ? { ...doc, joints: doc.joints.filter((j) => !ids.has(j.id)) } : doc;
+}
+
+/** Where a joint's ends are right now, given where its bodies have got to. */
+export function jointEnds(doc: SceneDoc, j: JointDef, poseOf: (b: BodyDef) => Pose = (b) => b.pose): { a: Vec; b: Vec | null } {
+  const follow = (id: string | null, p: Vec): Vec => {
+    const body = id === null ? undefined : doc.bodies.find((x) => x.id === id);
+    return body ? toWorld(poseOf(body), toLocal(body.pose, p)) : p;
+  };
+  return { a: follow(j.a, j.anchor), b: j.anchorB ? follow(j.b, j.anchorB) : null };
+}
+
+/** The joint whose marker is nearest a point, within reach. */
+export function hitJoint(doc: SceneDoc, p: Vec, reach: number, poseOf: (b: BodyDef) => Pose = (b) => b.pose): JointDef | undefined {
+  let best: JointDef | undefined;
+  let bestD = reach;
+  for (const j of doc.joints) {
+    const e = jointEnds(doc, j, poseOf);
+    const d = e.b ? distToPolyline(p, [e.a, e.b]) : Math.hypot(p[0] - e.a[0], p[1] - e.a[1]);
+    if (d <= bestD) {
+      best = j;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+/** Everything joined, directly or through other things, to the given bodies. Scenery is never pulled in. */
+export function connected(doc: SceneDoc, ids: Iterable<string>): Set<string> {
+  const free = new Set(doc.bodies.filter((b) => !b.locked).map((b) => b.id));
+  const out = new Set([...ids].filter((id) => free.has(id)));
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const j of doc.joints) {
+      if (j.b === null || !free.has(j.a) || !free.has(j.b)) continue;
+      if (out.has(j.a) !== out.has(j.b)) {
+        out.add(j.a);
+        out.add(j.b);
+        grew = true;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Move, turn or resize bodies together with the parts attached to them.
+ * `point` must be the same change applied to a single world point.
+ */
+export function transformBodies(doc: SceneDoc, ids: Set<string>, body: (b: BodyDef) => BodyDef, point: (p: Vec) => Vec): SceneDoc {
+  return {
+    ...doc,
+    bodies: doc.bodies.map((b) => (ids.has(b.id) ? body(b) : b)),
+    joints: doc.joints.map((j) => {
+      const moveA = ids.has(j.a);
+      const moveB = j.anchorB !== undefined && (j.b === null ? moveA : ids.has(j.b));
+      if (!moveA && !moveB) return j;
+      return { ...j, anchor: moveA ? point(j.anchor) : j.anchor, ...(j.anchorB ? { anchorB: moveB ? point(j.anchorB) : j.anchorB } : {}) };
+    }),
+  };
 }
 
 export function addBody(doc: SceneDoc, body: BodyDef): SceneDoc {
@@ -174,12 +250,22 @@ export function scaleBody(b: BodyDef, pivot: Vec, k: number): BodyDef {
 export function duplicateBodies(doc: SceneDoc, ids: Set<string>, dx: number, dy: number): { doc: SceneDoc; ids: string[] } {
   let next = doc;
   const made: string[] = [];
+  const copy = new Map<string, string>();
   for (const b of doc.bodies) {
     if (!ids.has(b.id) || b.locked) continue;
     if (next.bodies.length >= MAX_BODIES) break;
     const id = nextId(next);
     next = addBody(next, { ...moveBody(b, dx, dy), id });
     made.push(id);
+    copy.set(b.id, id);
+  }
+  // Parts come along when everything they hold is copied (or they hold onto scenery or the background).
+  const scenery = new Set(doc.bodies.filter((b) => b.locked).map((b) => b.id));
+  for (const j of doc.joints) {
+    const a = copy.get(j.a);
+    if (!a || (j.b !== null && !copy.has(j.b) && !scenery.has(j.b))) continue;
+    const shift = (p: Vec): Vec => [p[0] + dx, p[1] + dy];
+    next = addJoint(next, { ...j, id: nextJointId(next), a, b: j.b === null ? null : (copy.get(j.b) ?? j.b), anchor: shift(j.anchor), ...(j.anchorB ? { anchorB: shift(j.anchorB) } : {}) });
   }
   return { doc: next, ids: made };
 }

@@ -17,6 +17,8 @@ export interface Progress {
   achievements: Record<string, number>;
   /** Total objects ever drawn. */
   drawn: number;
+  /** Total parts (wheels, pins, glue, motors, springs, ropes) ever attached. */
+  parts: number;
 }
 
 export interface Prefs {
@@ -24,7 +26,7 @@ export interface Prefs {
   complexity: Complexity;
 }
 
-export const emptyProgress = (): Progress => ({ levels: {}, unaided: [], achievements: {}, drawn: 0 });
+export const emptyProgress = (): Progress => ({ levels: {}, unaided: [], achievements: {}, drawn: 0, parts: 0 });
 export const defaultPrefs = (): Prefs => ({ sound: true, complexity: 'explorer' });
 
 const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : fallback);
@@ -42,6 +44,7 @@ export function parseProgress(json: string | null): Progress {
     if (Array.isArray(raw.unaided)) p.unaided = [...new Set(raw.unaided.filter((x): x is string => typeof x === 'string' && x in p.levels))];
     for (const [id, t] of Object.entries(raw.achievements ?? {})) if (typeof t === 'number') p.achievements[id] = t;
     p.drawn = Math.floor(num(raw.drawn, 0));
+    p.parts = Math.floor(num(raw.parts, 0));
   } catch {
     /* unreadable: start fresh */
   }
@@ -96,12 +99,19 @@ export interface Achievement {
   earned(p: Progress, order: string[]): boolean;
 }
 
+/** Every level of one world (by id prefix) is solved. */
+const allOf = (p: Progress, order: string[], world: string) => {
+  const ids = order.filter((id) => id.startsWith(world));
+  return ids.length > 0 && ids.every((id) => p.levels[id]);
+};
 const solvedCount = (p: Progress, order: string[]) => order.filter((id) => p.levels[id]).length;
 
 export const ACHIEVEMENTS: Achievement[] = [
   { id: 'first-mark', title: 'First Mark', how: 'Solve your first puzzle.', earned: (p, o) => solvedCount(p, o) >= 1 },
   { id: 'halfway', title: 'Getting the Hang of It', how: 'Solve five puzzles.', earned: (p, o) => solvedCount(p, o) >= 5 },
-  { id: 'meadow-master', title: 'Meadow Master', how: 'Solve every puzzle in Doodle Meadows.', earned: (p, o) => solvedCount(p, o) >= o.length },
+  { id: 'meadow-master', title: 'Meadow Master', how: 'Solve every puzzle in Doodle Meadows.', earned: (p, o) => allOf(p, o, 'w1-') },
+  { id: 'town-tinkerer', title: 'Town Tinkerer', how: 'Solve every puzzle in Tinker Town.', earned: (p, o) => allOf(p, o, 'w2-') },
+  { id: 'engineer', title: 'Engineer', how: 'Attach twenty-five parts.', earned: (p) => p.parts >= 25 },
   { id: 'less-is-more', title: 'Less Is More', how: 'Solve a puzzle with a single drawing.', earned: (p) => Object.values(p.levels).some((r) => r.bestPieces === 1) },
   { id: 'my-own-way', title: 'My Own Way', how: 'Solve three puzzles without opening a hint.', earned: (p) => p.unaided.length >= 3 },
   { id: 'quick-thinker', title: 'Quick Thinker', how: 'Reach a goal less than three seconds after pressing Play.', earned: (p) => Object.values(p.levels).some((r) => r.bestTime < 3) },

@@ -1,4 +1,5 @@
 import { CRAYON_COLORS, THICKNESSES, type Settings, type ToolId } from '../core/settings';
+import { BLUEPRINTS } from '../levels/blueprints';
 import { EXAMPLES } from '../levels/examples';
 import { allMaterials, getMaterial } from '../materials/registry';
 import type { Complexity } from '../save/progress';
@@ -31,6 +32,10 @@ export interface UiActions {
   exportScene(): void;
   importScene(file: File): void;
   scenes(): SavedScene[];
+  /** Change the selected part. */
+  setPart(change: { motor?: 'off' | 'cw' | 'ccw'; speed?: number; stiffness?: number }): void;
+  deletePart(): void;
+  addBlueprint(id: string): void;
   hint(): void;
   hintMore(): void;
   replay(): void;
@@ -54,6 +59,8 @@ export interface UiState {
   materials: string[];
   complexity: Complexity;
   steps: number;
+  /** The selected part, if any. */
+  part: { type: 'pin' | 'motor' | 'weld' | 'spring' | 'rope'; cw: boolean; speed: number; stiffness: number } | null;
 }
 
 export interface HintView {
@@ -79,7 +86,23 @@ const TOOLS: { id: ToolId; label: string; key: string }[] = [
   { id: 'polygon', label: 'Shape', key: 'P' },
   { id: 'select', label: 'Select', key: 'V' },
   { id: 'eraser', label: 'Erase', key: 'E' },
+  { id: 'wheel', label: 'Wheel', key: 'W' },
+  { id: 'pin', label: 'Pin', key: 'N' },
+  { id: 'weld', label: 'Glue', key: 'U' },
+  { id: 'motor', label: 'Motor', key: 'M' },
+  { id: 'spring', label: 'Spring', key: 'S' },
+  { id: 'rope', label: 'Rope', key: 'O' },
 ];
+
+const TOOL_TIPS: Partial<Record<ToolId, string>> = {
+  wheel: 'Wheel: drag a circle on top of something and it is pinned there',
+  pin: 'Pin: click where two things overlap and they turn about that point',
+  weld: 'Glue: click where two things overlap and they hold fast',
+  motor: 'Motor: click a pin (or where one should go) to make it turn by itself',
+  spring: 'Spring: drag from one thing to another, or to the empty page',
+  rope: 'Rope: drag from one thing to another, or to the empty page',
+};
+const PART_NAMES = { pin: 'Pin', motor: 'Motor', weld: 'Glue', spring: 'Spring', rope: 'Rope' };
 
 const KINDS: { id: BodyKind; label: string; icon: string; tip: string }[] = [
   { id: 'dynamic', label: 'Moving', icon: 'moving', tip: 'Falls and can be pushed' },
@@ -104,7 +127,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
       <p class="empty-hint" id="empty">Draw something, then press Play</p>
       <nav class="rail left" aria-label="Tools">
         <div class="rail-body">
-          ${TOOLS.map((t, i) => `<button type="button" class="tool" data-tool="${t.id}" title="${t.label} (${t.key} or ${i + 1})" aria-pressed="false">${icon(t.id, 26)}<span>${t.label}</span></button>`).join('')}
+          ${TOOLS.map((t, i) => `<button type="button" class="tool" data-tool="${t.id}" title="${TOOL_TIPS[t.id] ?? t.label} (${t.key}${i < 7 ? ` or ${i + 1}` : ''})" aria-pressed="false">${icon(t.id, 26)}<span>${t.label}</span></button>`).join('')}
         </div>
         <button type="button" class="rail-tab" data-collapse="left" title="Hide or show tools" aria-label="Hide or show tools">${icon('chevron', 16)}</button>
       </nav>
@@ -112,6 +135,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
         <button type="button" class="rail-tab" data-collapse="right" title="Hide or show properties" aria-label="Hide or show properties">${icon('chevron', 16)}</button>
         <div class="rail-body">
           <h2 id="panel-title">Next drawing</h2>
+          <div id="look">
           <div class="group" role="group" aria-label="Kind">
             ${KINDS.map((k) => `<button type="button" class="opt wide" data-kind="${k.id}" title="${k.tip}" aria-pressed="false">${icon(k.icon, 20)}<span>${k.label}</span></button>`).join('')}
           </div>
@@ -125,6 +149,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
             <button type="button" class="dot auto" data-color="" title="Use the material's colour" aria-pressed="false">A</button>
             ${CRAYON_COLORS.map((c) => `<button type="button" class="dot" data-color="${c}" style="--c:${c}" title="Crayon colour" aria-label="Colour ${c}" aria-pressed="false"></button>`).join('')}
           </div>
+          </div>
           <div id="draw-only">
             <h3>Line</h3>
             <div class="group" role="group" aria-label="Line thickness">
@@ -135,6 +160,34 @@ export function buildUi(root: HTMLElement, act: UiActions) {
               <button type="button" class="opt wide" data-toggle="tidy" title="Straighten nearly straight lines and round nearly round circles" aria-pressed="false">${icon('tidy', 20)}<span>Tidy shapes</span></button>
               <button type="button" class="opt wide" data-toggle="snap" title="Show a grid and snap shapes to it (G)" aria-pressed="false">${icon('grid', 20)}<span>Grid</span></button>
             </div>
+          </div>
+          <div id="part-only" hidden>
+            <div id="part-motor">
+              <h3>Turning</h3>
+              <div class="group" role="group" aria-label="Motor">
+                <button type="button" class="opt" data-motor="off" aria-pressed="false">Free</button>
+                <button type="button" class="opt" data-motor="cw" aria-pressed="false" title="Motor, clockwise">⟳ Motor</button>
+                <button type="button" class="opt" data-motor="ccw" aria-pressed="false" title="Motor, anticlockwise">⟲ Motor</button>
+              </div>
+              <div id="part-speed">
+                <h3>Speed</h3>
+                <div class="group" role="group" aria-label="Motor speed">
+                  <button type="button" class="opt" data-speed="2.5" aria-pressed="false">Slow</button>
+                  <button type="button" class="opt" data-speed="5" aria-pressed="false">Medium</button>
+                  <button type="button" class="opt" data-speed="10" aria-pressed="false">Fast</button>
+                </div>
+              </div>
+            </div>
+            <div id="part-spring">
+              <h3>Stiffness</h3>
+              <div class="group" role="group" aria-label="Spring stiffness">
+                <button type="button" class="opt" data-stiff="1.5" aria-pressed="false">Soft</button>
+                <button type="button" class="opt" data-stiff="3" aria-pressed="false">Medium</button>
+                <button type="button" class="opt" data-stiff="7" aria-pressed="false">Stiff</button>
+              </div>
+            </div>
+            <h3>Part</h3>
+            <div class="group"><button type="button" class="opt wide" data-act="deletePart" title="Remove this part (Del)">${icon('trash', 20)}<span>Remove</span></button></div>
           </div>
           <div id="selection-only" hidden>
             <h3>Selection</h3>
@@ -187,6 +240,8 @@ export function buildUi(root: HTMLElement, act: UiActions) {
       <div class="dialog-head"><h2 id="scenes-title">Scenes</h2><button type="button" class="btn sq" data-act="closeScenes" aria-label="Close">${icon('close')}</button></div>
       <h3>Examples to take apart</h3>
       <div class="row">${EXAMPLES.map((e) => `<button type="button" class="btn" data-example="${e.id}">${e.name}</button>`).join('')}</div>
+      <h3>Ready-made machines to add</h3>
+      <div class="row">${BLUEPRINTS.map((b) => `<button type="button" class="btn" data-blueprint="${b.id}">${b.name}</button>`).join('')}</div>
       <h3>Saved in this browser</h3>
       <p class="note" id="storage-note"></p>
       <form class="row" id="save-form"><input id="save-name" type="text" maxlength="40" placeholder="Name this scene" aria-label="Scene name" required /><button type="submit" class="btn primary">Save</button></form>
@@ -231,7 +286,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     $('#hint').hidden = true;
   }
   function showWin(w: WinView) {
-    $('#win-stats').textContent = `${w.title}: ${w.pieces} drawing${w.pieces === 1 ? '' : 's'}, ${w.time.toFixed(1)} seconds.`;
+    $('#win-stats').textContent = `${w.title}: ${w.pieces} piece${w.pieces === 1 ? '' : 's'}, ${w.time.toFixed(1)} seconds.`;
     const fresh = $('#win-fresh');
     fresh.hidden = w.fresh.length === 0;
     fresh.textContent = w.fresh.length ? `New in your notebook: ${w.fresh.join(', ')}` : '';
@@ -268,6 +323,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     fit: act.fit,
     duplicate: act.duplicate,
     delete: act.deleteSelection,
+    deletePart: act.deletePart,
     scenes: () => {
       renderSaved();
       dialog.showModal();
@@ -293,7 +349,13 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     else if (d.color !== undefined) act.setColor(d.color || null);
     else if (d.thick) act.setThickness(Number(d.thick));
     else if (d.toggle) act.toggle(d.toggle as 'tidy' | 'snap');
-    else if (d.collapse) b.closest('.rail')!.classList.toggle('collapsed');
+    else if (d.motor) act.setPart({ motor: d.motor as 'off' | 'cw' | 'ccw' });
+    else if (d.speed) act.setPart({ speed: Number(d.speed) });
+    else if (d.stiff) act.setPart({ stiffness: Number(d.stiff) });
+    else if (d.blueprint) {
+      act.addBlueprint(d.blueprint);
+      closeDialog();
+    } else if (d.collapse) b.closest('.rail')!.classList.toggle('collapsed');
     else if (d.example) {
       act.loadExample(d.example);
       closeDialog();
@@ -370,9 +432,21 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     $('#tip').hidden = s.level !== null;
     $('#tip').textContent = s.live ? 'You can keep drawing while it runs' : 'Scroll to zoom · right-drag or hold Space to move the page';
     const selecting = s.selectionCount > 0;
-    $('#panel-title').textContent = selecting ? `Selected (${s.selectionCount})` : 'Next drawing';
+    const part = s.part;
+    $('#panel-title').textContent = part ? `Selected: ${PART_NAMES[part.type]}` : selecting ? `Selected (${s.selectionCount})` : 'Next drawing';
     $('#selection-only').hidden = !selecting;
-    $('#draw-only').hidden = selecting;
+    $('#draw-only').hidden = selecting || part !== null;
+    $('#part-only').hidden = part === null;
+    $('#look').hidden = part !== null;
+    if (part) {
+      const turning = part.type === 'pin' || part.type === 'motor';
+      $('#part-motor').hidden = !turning;
+      $('#part-speed').hidden = part.type !== 'motor';
+      $('#part-spring').hidden = part.type !== 'spring';
+      press('[data-motor]', (el) => el.dataset.motor === (part.type !== 'motor' ? 'off' : part.cw ? 'cw' : 'ccw'));
+      press('[data-speed]', (el) => Number(el.dataset.speed) === part.speed);
+      press('[data-stiff]', (el) => Number(el.dataset.stiff) === part.stiffness);
+    }
     $('#empty').hidden = s.userBodies > 0 || s.live || s.level !== null;
     $('#storage-note').textContent = s.storageAvailable
       ? 'Your page is kept automatically in this browser. Clearing browser data removes it, so save important scenes to a file too.'

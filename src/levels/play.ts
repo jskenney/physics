@@ -1,8 +1,8 @@
 import { Evaluator } from '../objectives/evaluator';
 import type { PhysicsFactory } from '../physics/adapter';
-import type { BodyDef, SceneDoc } from '../scene/schema';
+import type { SceneDoc } from '../scene/schema';
 import { Simulation, STEP } from '../sim/simulation';
-import type { LevelDef } from './kit';
+import type { Build, LevelDef } from './kit';
 
 export interface Attempt {
   solved: boolean;
@@ -12,14 +12,14 @@ export interface Attempt {
 }
 
 /** A level's scene with the player's objects added. */
-export function withPieces(level: LevelDef, bodies: BodyDef[]): SceneDoc {
+export function withPieces(level: LevelDef, build: Build): SceneDoc {
   const doc = level.scene();
-  return { ...doc, bodies: [...doc.bodies, ...bodies] };
+  return { ...doc, bodies: [...doc.bodies, ...build.bodies], joints: [...doc.joints, ...build.joints] };
 }
 
 /** Run an attempt at a level with no display: the same physics and the same judge as the game. */
-export function attempt(level: LevelDef, bodies: BodyDef[], factory: PhysicsFactory, seconds = 30): Attempt {
-  const doc = withPieces(level, bodies);
+export function attempt(level: LevelDef, build: Build, factory: PhysicsFactory, seconds = 30): Attempt {
+  const doc = withPieces(level, build);
   const sim = new Simulation(doc, factory);
   const judge = new Evaluator(doc.goals, doc);
   const steps = Math.round(seconds / STEP);
@@ -27,6 +27,6 @@ export function attempt(level: LevelDef, bodies: BodyDef[], factory: PhysicsFact
     sim.stepOnce();
     judge.step((id) => sim.state(id), STEP, sim.time);
   }
-  const b = sim.state('ball')!;
+  const b = sim.state(doc.goals[0]?.body ?? 'ball') ?? { x: 0, y: 0 };
   return { solved: judge.complete, time: judge.finishedAt ?? sim.time, ball: { x: b.x, y: b.y } };
 }

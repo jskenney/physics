@@ -24,6 +24,12 @@ const paths: Record<string, string> = {
   moving: '<circle cx="12" cy="7.500" r="3.500"/><path d="M12 13.500v6.500M8.800 17l3.200 3.200 3.200-3.200"/>',
   fixed: '<path d="M12 3.500a4 4 0 0 1 4 4c0 2-1.300 3.200-2.300 4.200L12 13.500l-1.700-1.800C9.300 10.700 8 9.500 8 7.500a4 4 0 0 1 4-4z"/><path d="M12 13.500V20"/><path d="M7 20h10"/>',
   decor: '<path d="M4.500 19.500c1-6.500 5-12.500 15-15-1 9-6 14-15 15z"/><path d="M4.500 19.500L13 11"/>',
+  wheel: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="1.6"/><path d="M12 4v4M12 16v4M4 12h4M16 12h4"/>',
+  pin: '<circle cx="12" cy="12" r="5.500"/><circle cx="12" cy="12" r="1.300" fill="currentColor"/>',
+  weld: '<path d="M12 5l7 7-7 7-7-7z"/><path d="M9.500 12h5M12 9.500v5"/>',
+  motor: '<circle cx="12" cy="12" r="3.200"/><path d="M5 12a7 7 0 0 1 12.500-4.300"/><path d="M17.800 3.800l-.2 4.200-4.100-.6"/><path d="M19 12a7 7 0 0 1-12.500 4.300"/><path d="M6.200 20.200l.2-4.200 4.100.6"/>',
+  spring: '<path d="M4 12h2l1.500-5 3 10 3-10 3 10 1.500-5h2"/>',
+  rope: '<path d="M4 6c2 9 14 9 16 0"/><circle cx="4" cy="6" r="1.500"/><circle cx="20" cy="6" r="1.500"/>',
   chevron: '<path d="M9 5l7 7-7 7"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
 };

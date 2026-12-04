@@ -1,11 +1,17 @@
 import type { ToolId } from '../core/settings';
 import { makeCircle, makeLine, makePolygon, makeRect, type StrokeResult } from '../drawing/stroke';
-import { emptyScene, type BodyDef, type GoalDef, type SceneDoc, type Vec } from '../scene/schema';
+import { emptyScene, type BodyDef, type GoalDef, type JointDef, type SceneDoc, type Vec } from '../scene/schema';
+
+/** What a player adds to a level: drawings and the parts joining them. */
+export interface Build {
+  bodies: BodyDef[];
+  joints: JointDef[];
+}
 
 export interface Solution {
   name: string;
-  /** The objects a player would draw, in drawing order. */
-  bodies: () => BodyDef[];
+  /** The objects a player would draw, in drawing order, and any parts attached. */
+  build: () => Build;
 }
 
 export interface LevelDef {
@@ -27,6 +33,7 @@ export const BALL = 'ball';
 export const BALL_RADIUS = 0.3;
 export const BALL_COLOR = '#d2553f';
 export const ALL_DRAW_TOOLS: ToolId[] = ['crayon', 'line', 'rect', 'circle', 'polygon', 'select', 'eraser'];
+export const NO_BUILD: Build = { bodies: [], joints: [] };
 
 function fromResult(r: StrokeResult, id: string, rest: Pick<BodyDef, 'kind' | 'material'> & Partial<BodyDef>): BodyDef {
   if (!r.ok) throw new Error(`level piece ${id} is not a valid shape`);
@@ -68,23 +75,40 @@ export function star(id: string, x: number, y: number): GoalDef {
   return { id, type: 'reach', body: BALL, zone: { shape: 'circle', x, y, r: 0.45 } };
 }
 
-export function scene(bodies: BodyDef[], goals: GoalDef[], bounds = { minX: -16, minY: -6, maxX: 16, maxY: 14 }): SceneDoc {
+/** A goal that some body must get into a box-shaped zone. */
+export function zone(id: string, body: string, minX: number, minY: number, maxX: number, maxY: number, stay?: { seconds: number; maxSpeed: number }): GoalDef {
+  return { id, type: stay ? 'stay' : 'reach', body, zone: { shape: 'box', minX, minY, maxX, maxY }, ...(stay ?? {}) };
+}
+
+/** A loose piece of scenery the puzzle is about: it moves, but the player cannot erase or reshape it. */
+export function cargo(id: string, x: number, y: number, hw: number, hh: number, angle = 0, material = 'wood', props: BodyDef['props'] = {}): BodyDef {
+  return { id, kind: 'dynamic', material, color: '#c9803d', locked: true, shapes: [{ type: 'box', hw, hh }], pose: { x, y, angle }, props };
+}
+
+export function scene(bodies: BodyDef[], goals: GoalDef[], joints: JointDef[] = [], bounds = { minX: -16, minY: -6, maxX: 16, maxY: 14 }): SceneDoc {
   const doc = emptyScene();
   doc.world.bounds = bounds;
   doc.bodies = bodies;
   doc.goals = goals;
+  doc.joints = joints;
   return doc;
 }
 
 // ---- Pieces a player draws (built by the same code as the drawing tools) ----
 
 let n = 0;
+let jn = 0;
 const sid = () => `s${++n}`;
-/** Start numbering a solution's pieces. */
-export function pieces(make: () => BodyDef[]): () => BodyDef[] {
+const jid = () => `sj${++jn}`;
+/** Start numbering a solution's pieces. Parts made by the helpers below are collected automatically. */
+let parts: JointDef[] = [];
+export function pieces(make: () => BodyDef[]): () => Build {
   return () => {
     n = 0;
-    return make();
+    jn = 0;
+    parts = [];
+    const bodies = make();
+    return { bodies, joints: parts };
   };
 }
 
@@ -92,3 +116,33 @@ export const plank = (a: Vec, b: Vec, material = 'wood', thickness = 0.16): Body
 export const box = (a: Vec, b: Vec, material = 'wood'): BodyDef => fromResult(makeRect(a, b), sid(), { kind: 'dynamic', material });
 export const disc = (c: Vec, r: number, material = 'wood'): BodyDef => fromResult(makeCircle(c, [c[0] + r, c[1]]), sid(), { kind: 'dynamic', material });
 export const solid = (points: Vec[], material = 'wood'): BodyDef => fromResult(makePolygon(points, 0.16), sid(), { kind: 'dynamic', material });
+
+const idOf = (b: BodyDef | string | null) => (b === null || typeof b === 'string' ? b : b.id);
+type Ref = BodyDef | string;
+/** A pin: `a` turns about a point on `b`, or on the background when `b` is null. */
+export function pin(a: Ref, b: Ref | null, at: Vec): void {
+  parts.push({ id: jid(), type: 'revolute', a: idOf(a)!, b: idOf(b), anchor: at });
+}
+export function motor(a: Ref, b: Ref | null, at: Vec, speed: number, torque = MOTOR_TORQUE): void {
+  parts.push({ id: jid(), type: 'revolute', a: idOf(a)!, b: idOf(b), anchor: at, params: { motor: true, motorSpeed: speed, maxTorque: torque } });
+}
+export function glue(a: Ref, b: Ref | null, at: Vec): void {
+  parts.push({ id: jid(), type: 'weld', a: idOf(a)!, b: idOf(b), anchor: at });
+}
+export function spring(a: Ref, at: Vec, b: Ref | null, to: Vec, stiffness?: number): void {
+  parts.push({ id: jid(), type: 'spring', a: idOf(a)!, b: idOf(b), anchor: at, anchorB: to, ...(stiffness ? { params: { stiffness } } : {}) });
+}
+export function rope(a: Ref, at: Vec, b: Ref | null, to: Vec): void {
+  parts.push({ id: jid(), type: 'rope', a: idOf(a)!, b: idOf(b), anchor: at, anchorB: to });
+}
+/** A wheel drawn on top of something: a disc pinned at its centre. */
+export function wheel(c: Vec, r: number, on: Ref, material = 'wood', speed?: number): BodyDef {
+  const w = disc(c, r, material);
+  if (speed === undefined) pin(w, on, c);
+  else motor(w, on, c, speed);
+  return w;
+}
+
+/** What the Motor tool makes. */
+export const MOTOR_SPEED = 5;
+export const MOTOR_TORQUE = 60;

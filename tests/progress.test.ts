@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sketchOf, WORLD1 } from '../src/levels/world1';
+import { WORLD2 } from '../src/levels/world2';
 import { ACHIEVEMENTS, award, emptyProgress, isUnlocked, nextUp, parsePrefs, parseProgress, recordSolve } from '../src/save/progress';
 import { parseRoute } from '../src/ui/screens';
 
@@ -77,7 +78,15 @@ describe('achievements', () => {
     const hinted = ['a', 'b', 'c'].reduce((p, id) => solve(p, id, { hinted: true }), emptyProgress());
     expect(ids(hinted)).not.toContain('my-own-way');
     const all = order.reduce((p, id) => solve(p, id), emptyProgress());
-    expect(ids(all)).toEqual(expect.arrayContaining(['halfway', 'meadow-master']));
+    expect(ids(all)).toContain('halfway');
+    // World achievements go by which world a puzzle belongs to.
+    const worlds = ['w1-01', 'w1-02', 'w2-01'];
+    const one = award(['w1-01', 'w1-02'].reduce((p, id) => solve(p, id), emptyProgress()), worlds, 1).fresh.map((a) => a.id);
+    expect(one).toContain('meadow-master');
+    expect(one).not.toContain('town-tinkerer');
+    expect(award(solve(emptyProgress(), 'w2-01'), worlds, 1).fresh.map((a) => a.id)).toContain('town-tinkerer');
+    expect(ids({ ...emptyProgress(), parts: 24 })).toEqual([]);
+    expect(ids({ ...emptyProgress(), parts: 25 })).toEqual(['engineer']);
   });
   it('are granted once', () => {
     const first = award(solve(), order, 1);
@@ -100,11 +109,12 @@ describe('routes and hints', () => {
     expect(parseRoute('#/whatever')).toEqual({ name: 'menu' });
   });
   it('every level has a hint in words and a sketch of every piece of its worked example', () => {
-    for (const level of WORLD1) {
+    for (const level of [...WORLD1, ...WORLD2]) {
       expect(level.hint.length).toBeGreaterThan(20);
-      const pieces = level.solutions[0]!.bodies();
-      const sketch = sketchOf(pieces);
-      expect(sketch.length).toBeGreaterThanOrEqual(pieces.length);
+      const build = level.solutions[0]!.build();
+      const sketch = sketchOf(build);
+      expect(sketch.length).toBeGreaterThanOrEqual(build.bodies.length + build.joints.length);
+      expect(sketch.length).toBeGreaterThan(0);
       for (const s of sketch) expect(s.points.length).toBeGreaterThanOrEqual(2);
     }
   });

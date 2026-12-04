@@ -1,4 +1,4 @@
-import { Box, Chain, Circle, Polygon, RevoluteJoint, Vec2, WeldJoint, World, type Body, type Shape } from 'planck';
+import { Box, Chain, Circle, DistanceJoint, Polygon, RevoluteJoint, RopeJoint, Vec2, WeldJoint, World, type Body, type Shape } from 'planck';
 import { isSolidPiece } from '../geometry/decompose';
 import { getMaterial } from '../materials/registry';
 import type { BodyDef, SceneDoc, ShapeDef } from '../scene/schema';
@@ -10,6 +10,8 @@ const POSITION_ITERATIONS = 3;
 /** Spin lost per second by anything touching a surface (rad/s²): makes rolling balls coast to a stop. */
 const ROLLING_RESISTANCE = 3;
 const SPIN_DAMPING = 0.1;
+export const SPRING_HZ = 3;
+export const SPRING_DAMPING = 0.3;
 const SLIPPERY = 0.1;
 const AIR_RESISTANCE = 0.02;
 
@@ -98,8 +100,16 @@ class PlanckWorld implements PhysicsWorld {
             anchor,
           ),
         );
-      } else {
+      } else if (j.type === 'weld') {
         this.world.createJoint(new WeldJoint({}, b, a, anchor));
+      } else if (j.anchorB) {
+        const other = new Vec2(j.anchorB[0], j.anchorB[1]);
+        const length = Math.max(0.05, Vec2.distance(anchor, other));
+        if (j.type === 'spring') {
+          this.world.createJoint(new DistanceJoint({ frequencyHz: j.params?.stiffness ?? SPRING_HZ, dampingRatio: j.params?.damping ?? SPRING_DAMPING, collideConnected: true }, a, b, anchor, other));
+        } else {
+          this.world.createJoint(new RopeJoint({ maxLength: length, collideConnected: true, bodyA: a, bodyB: b, localAnchorA: a.getLocalPoint(anchor), localAnchorB: b.getLocalPoint(other) }));
+        }
       }
     }
   }

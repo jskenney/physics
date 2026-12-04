@@ -256,3 +256,137 @@ describe('materials in play', () => {
     expect(s.awake).toBe(false);
   });
 });
+
+import { connected, hitJoint, jointEnds, removeJoints, transformBodies } from '../src/scene/edit';
+import { BLUEPRINTS, insertBuild } from '../src/levels/blueprints';
+import { createPlanckWorld as makeWorld } from '../src/physics/planck';
+import { Simulation as Sim } from '../src/sim/simulation';
+import { emptyScene as blank, validateScene as check, type BodyDef as B, type JointDef as J, type SceneDoc as Doc } from '../src/scene/schema';
+
+describe('parts', () => {
+  const body = (id: string, x: number, y: number, extra: Partial<B> = {}): B => ({ id, kind: 'dynamic', material: 'wood', shapes: [{ type: 'box', hw: 1, hh: 0.2 }], pose: { x, y, angle: 0 }, ...extra });
+  const scene = (bodies: B[], joints: J[]): Doc => ({ ...blank(), bodies, joints });
+  const cart = () =>
+    scene(
+      [body('chassis', 0, 1), body('w1', -0.8, 0.6), body('w2', 0.8, 0.6), body('loose', 5, 1), body('wall', 9, 1, { kind: 'fixed', locked: true })],
+      [
+        { id: 'j1', type: 'revolute', a: 'w1', b: 'chassis', anchor: [-0.8, 0.6] },
+        { id: 'j2', type: 'revolute', a: 'w2', b: 'chassis', anchor: [0.8, 0.6] },
+        { id: 'j3', type: 'rope', a: 'loose', b: null, anchor: [5, 1], anchorB: [5, 4] },
+        { id: 'j4', type: 'weld', a: 'loose', b: 'wall', anchor: [8.2, 1] },
+      ],
+    );
+
+  it('things joined together count as one group, but scenery is never pulled in', () => {
+    expect([...connected(cart(), ['w1'])].sort()).toEqual(['chassis', 'w1', 'w2']);
+    expect([...connected(cart(), ['loose'])]).toEqual(['loose']);
+    expect([...connected(cart(), ['wall'])]).toEqual([]);
+  });
+
+  it('moving a group carries its parts, including the far end of a rope to the page', () => {
+    const doc = cart();
+    const moved = transformBodies(doc, new Set(['chassis', 'w1', 'w2', 'loose']), (b) => ({ ...b, pose: { ...b.pose, x: b.pose.x + 2 } }), (p) => [p[0] + 2, p[1]]);
+    expect(moved.joints.map((j) => j.anchor)).toEqual([[1.2, 0.6], [2.8, 0.6], [7, 1], [10.2, 1]]);
+    expect(moved.joints[2]!.anchorB).toEqual([7, 4]);
+    expect(moved.bodies.find((b) => b.id === 'wall')!.pose.x).toBe(9);
+    expect(() => check(moved)).not.toThrow();
+  });
+
+  it('erasing a body removes its parts; erasing a part leaves the bodies', () => {
+    const doc = cart();
+    expect(removeBodies(doc, new Set(['chassis'])).joints.map((j) => j.id)).toEqual(['j3', 'j4']);
+    const fewer = removeJoints(doc, new Set(['j1']));
+    expect(fewer.joints).toHaveLength(3);
+    expect(fewer.bodies).toHaveLength(5);
+    expect(removeJoints(doc, new Set(['nope']))).toBe(doc);
+  });
+
+  it('duplicating a machine copies the parts that hold it together', () => {
+    const doc = cart();
+    const out = duplicateBodies(doc, new Set(['chassis', 'w1', 'w2']), 3, 0);
+    expect(out.ids).toHaveLength(3);
+    expect(out.doc.joints).toHaveLength(6);
+    const copies = out.doc.joints.slice(4);
+    for (const j of copies) {
+      expect(out.ids).toContain(j.a);
+      expect(out.ids).toContain(j.b);
+    }
+    expect(copies[0]!.anchor).toEqual([2.2, 0.6]);
+    expect(new Set(out.doc.joints.map((j) => j.id)).size).toBe(6);
+    // Copying one wheel alone does not copy a pin to a chassis that was left behind.
+    expect(duplicateBodies(doc, new Set(['w1']), 3, 0).doc.joints).toHaveLength(4);
+  });
+
+  it('finds the part under a point and follows bodies that have moved', () => {
+    const doc = cart();
+    expect(hitJoint(doc, [-0.75, 0.62], 0.2)?.id).toBe('j1');
+    expect(hitJoint(doc, [5.05, 2.5], 0.2)?.id).toBe('j3');
+    expect(hitJoint(doc, [3, 3], 0.2)).toBeUndefined();
+    const ends = jointEnds(doc, doc.joints[2]!, (b) => (b.id === 'loose' ? { x: 6, y: 0, angle: 0 } : b.pose));
+    expect(ends.a).toEqual([6, 0]);
+    expect(ends.b).toEqual([5, 4]);
+  });
+
+  it('refuses parts that make no sense', () => {
+    const doc = cart();
+    expect(() => check({ ...doc, joints: [{ id: 'x', type: 'spring', a: 'loose', b: null, anchor: [0, 0] }] })).toThrow();
+    expect(() => check({ ...doc, joints: [{ id: 'x', type: 'weld', a: 'loose', b: 'loose', anchor: [0, 0] }] })).toThrow();
+    expect(() => check({ ...doc, joints: [{ id: 'x', type: 'laser' as 'weld', a: 'loose', b: null, anchor: [0, 0] }] })).toThrow();
+  });
+
+  const run = (doc: Doc, seconds: number) => {
+    const sim = new Sim(doc, makeWorld);
+    for (let i = 0; i < seconds * 60; i++) sim.stepOnce();
+    return sim;
+  };
+  const ground: B = { id: 'ground', kind: 'fixed', material: 'stone', locked: true, shapes: [{ type: 'box', hw: 30, hh: 0.5 }], pose: { x: 0, y: -0.5, angle: 0 } };
+  const ballAt = (id: string, x: number, y: number): B => ({ id, kind: 'dynamic', material: 'wood', shapes: [{ type: 'circle', r: 0.3 }], pose: { x, y, angle: 0 } });
+
+  it('a pin to the page holds a thing up while letting it swing', () => {
+    const sim = run(scene([body('arm', 1, 5)], [{ id: 'j', type: 'revolute', a: 'arm', b: null, anchor: [0, 5] }]), 1.5);
+    const s = sim.state('arm')!;
+    expect(Math.hypot(s.x, s.y - 5)).toBeCloseTo(1, 1);
+    expect(s.y).toBeLessThan(4.8);
+  });
+
+  it('glue holds a thing rigidly to the page', () => {
+    const s = run(scene([body('shelf', 1, 5)], [{ id: 'j', type: 'weld', a: 'shelf', b: null, anchor: [0, 5] }]), 2).state('shelf')!;
+    expect(Math.hypot(s.x - 1, s.y - 5)).toBeLessThan(0.1);
+  });
+
+  it('a rope stops a falling thing at its length; a spring lets it bob and then hold', () => {
+    const roped = run(scene([ballAt('b', 0, 5)], [{ id: 'j', type: 'rope', a: 'b', b: null, anchor: [0, 5], anchorB: [0, 7] }]), 4).state('b')!;
+    expect(roped.y).toBeGreaterThan(4.9);
+    const dropped = run(scene([ballAt('b', 1.5, 7)], [{ id: 'j', type: 'rope', a: 'b', b: null, anchor: [1.5, 7], anchorB: [0, 7] }]), 0.6).state('b')!;
+    expect(Math.hypot(dropped.x, dropped.y - 7)).toBeLessThanOrEqual(1.56);
+    expect(dropped.y).toBeLessThan(6.5);
+    const sprung = run(scene([ballAt('b', 0, 5)], [{ id: 'j', type: 'spring', a: 'b', b: null, anchor: [0, 5], anchorB: [0, 7] }]), 8).state('b')!;
+    expect(sprung.y).toBeLessThan(5);
+    expect(sprung.y).toBeGreaterThan(4.6);
+    expect(Math.abs(sprung.vy)).toBeLessThan(0.2);
+  });
+
+  it('a motor turns a wheel and drives a car along the ground', () => {
+    const car = BLUEPRINTS.find((b) => b.id === 'car')!.build();
+    const placed = insertBuild(scene([ground], []), car, 0, 0)!;
+    expect(() => check(placed.doc)).not.toThrow();
+    const sim = run(placed.doc, 4);
+    expect(sim.state(placed.ids[0]!)!.x).toBeGreaterThan(3);
+  });
+
+  it('every ready-made machine is a valid scene fragment, gets fresh names, and runs without blowing up', () => {
+    for (const bp of BLUEPRINTS) {
+      const once = insertBuild(scene([ground], []), bp.build(), 0, 0)!;
+      const twice = insertBuild(once.doc, bp.build(), 8, 0)!;
+      expect(() => check(twice.doc)).not.toThrow();
+      expect(new Set(twice.doc.bodies.map((b) => b.id)).size).toBe(twice.doc.bodies.length);
+      expect(twice.doc.joints.length).toBe(bp.build().joints.length * 2);
+      const sim = run(twice.doc, 5);
+      for (const id of [...once.ids, ...twice.ids]) {
+        const s = sim.state(id)!;
+        expect(Number.isFinite(s.x + s.y)).toBe(true);
+        expect(Math.abs(s.x) + Math.abs(s.y)).toBeLessThan(200);
+      }
+    }
+  });
+});

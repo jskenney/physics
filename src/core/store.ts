@@ -18,6 +18,8 @@ export class Store {
   /** The last committed document while a drag is being previewed. */
   private base: SceneDoc | null = null;
   selection = new Set<string>();
+  /** A selected part (pin, glue, motor, spring or rope), if any. Never set together with bodies. */
+  joint: string | null = null;
 
   constructor(public doc: SceneDoc) {}
 
@@ -28,6 +30,7 @@ export class Store {
   private emit(reason: ChangeReason): void {
     const ids = new Set(this.doc.bodies.map((b) => b.id));
     for (const id of this.selection) if (!ids.has(id)) this.selection.delete(id);
+    if (this.joint && !this.doc.joints.some((j) => j.id === this.joint)) this.joint = null;
     for (const fn of this.listeners) fn(this.doc, reason);
   }
 
@@ -67,6 +70,7 @@ export class Store {
     this.undoStack = [];
     this.redoStack = [];
     this.selection.clear();
+    this.joint = null;
     this.doc = doc;
     this.emit('load');
   }
@@ -96,8 +100,15 @@ export class Store {
     this.emit('redo');
   }
 
+  selectJoint(id: string | null): void {
+    this.selection = new Set();
+    this.joint = id;
+    for (const fn of this.listeners) fn(this.doc, 'preview');
+  }
+
   select(ids: Iterable<string>): void {
     this.selection = new Set(ids);
+    this.joint = null;
     for (const fn of this.listeners) fn(this.doc, 'preview');
   }
 }

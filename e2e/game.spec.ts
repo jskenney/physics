@@ -4,14 +4,15 @@ type Vec = [number, number];
 interface Game {
   camera: { worldToScreen(x: number, y: number): Vec };
   sim: { playing: boolean; steps: number; state(id: string): { x: number; y: number } | undefined };
-  store: { doc: { bodies: { id: string; kind: string; material: string; locked?: boolean }[] } };
+  store: { joint: string | null; selection: Set<string>; doc: { bodies: { id: string; kind: string; material: string; locked?: boolean; pose: { x: number; y: number } }[]; joints: { id: string; type: string; a: string; b: string | null; anchor: Vec; anchorB?: Vec; locked?: boolean; params?: { motor?: boolean; motorSpeed?: number; stiffness?: number } }[] } };
   sound: { played: Record<string, number> };
   progress(): { levels: Record<string, { solved: number; bestPieces: number }>; unaided: string[]; achievements: Record<string, number> };
 }
 const game = (page: Page) => page.evaluateHandle(() => (window as unknown as { __workshop: Game }).__workshop);
 const mine = async (page: Page) => (await game(page)).evaluate((g) => g.store.doc.bodies.filter((b) => !b.locked));
+const parts = async (page: Page) => (await game(page)).evaluate((g) => g.store.doc.joints.filter((j) => !j.locked));
 const KEY = 'physics-workshop:v1:progress';
-const LEVELS = ['w1-01', 'w1-02', 'w1-03', 'w1-04', 'w1-05', 'w1-06', 'w1-07', 'w1-08', 'w1-09', 'w1-10'];
+const LEVELS = ['w1-01', 'w1-02', 'w1-03', 'w1-04', 'w1-05', 'w1-06', 'w1-07', 'w1-08', 'w1-09', 'w1-10', 'w2-01', 'w2-02', 'w2-03', 'w2-04', 'w2-05', 'w2-06', 'w2-07', 'w2-08'];
 
 async function open(page: Page, hash = '') {
   await page.goto(`./${hash}`);
@@ -57,7 +58,7 @@ test('the menu leads to every mode, and a new player has only the first puzzle o
     await expect(page).toHaveURL(new RegExp(`${hash}$`));
   }
   await expect(page.locator('a.node')).toHaveCount(1);
-  await expect(page.locator('.node.locked')).toHaveCount(9);
+  await expect(page.locator('.node.locked')).toHaveCount(17);
   // A locked puzzle cannot be opened by typing its address either.
   await open(page, '#/level/w1-07');
   await expect(page).toHaveURL(/#\/map$/);
@@ -92,7 +93,7 @@ test('drawing a solution solves the puzzle, records it, and opens the next two',
 
   await page.locator('#play').click();
   await expect(solvedCard(page)).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator('#win-stats')).toContainText('1 drawing');
+  await expect(page.locator('#win-stats')).toContainText('1 piece');
   await expect(page.locator('#win-fresh')).toContainText('First Mark');
   const g = await game(page);
   const p = await g.evaluate((x) => x.progress());
@@ -166,17 +167,18 @@ for (const id of LEVELS) {
     await page.locator('#hint-button').click();
     await page.locator('#hint-more').click();
     await page.locator('#hint-more').click();
-    expect((await mine(page)).length).toBeGreaterThan(0);
+    expect((await mine(page)).length + (await parts(page)).length).toBeGreaterThan(0);
     await page.locator('#speed').selectOption('2');
     await page.locator('#play').click();
     await expect(solvedCard(page)).toBeVisible({ timeout: 30_000 });
     const next = page.locator('#win-next');
-    if (id === 'w1-10') await expect(next).toBeHidden();
+    if (id === 'w2-08') await expect(next).toBeHidden();
     else {
       await next.click();
       await expect(page).toHaveURL(new RegExp(`#/level/${LEVELS[LEVELS.indexOf(id) + 1]}$`));
       await expect(solvedCard(page)).toBeHidden();
       expect(await mine(page)).toHaveLength(0);
+      expect(await parts(page)).toHaveLength(0);
     }
   });
 }
@@ -228,7 +230,7 @@ test('settings: sound can be turned off, complexity changes what is on screen, a
   await open(page, '#/settings');
   await page.locator(`button[data-complexity="master"]`).click();
   await open(page, '#/sandbox');
-  await expect(page.locator('[data-tool]:visible')).toHaveCount(7);
+  await expect(page.locator('[data-tool]:visible')).toHaveCount(13);
   await expect(page.locator('#values')).toContainText('Bounce');
   await expect(page.locator('#clock')).toContainText('step');
 });
@@ -247,4 +249,198 @@ test('erasing progress needs a second click and locks the puzzles again', async 
   await page.locator('[data-erase]').click();
   await open(page, '#/map');
   await expect(page.locator('a.node')).toHaveCount(1);
+});
+
+test.describe('parts', () => {
+  const state = async (page: Page, id: string) => (await game(page)).evaluate((g, i) => g.sim.state(i)!, id);
+  const runFor = (page: Page, n: number) => page.waitForFunction((k) => (window as unknown as { __workshop: Game }).__workshop.sim.steps > k, n);
+  const click = async (page: Page, p: Vec) => dragWorld(page, [p, p]);
+  /** A new player's sandbox: an empty page with the ground along y = 0. */
+  async function sandbox(page: Page) {
+    await open(page, '#/sandbox');
+  }
+  async function drawCar(page: Page) {
+    await page.locator('[data-tool="rect"]').click();
+    await dragWorld(page, [[-1.3, 0.6], [1.3, 1.1]]);
+    await page.locator('[data-tool="wheel"]').click();
+    await dragWorld(page, [[-0.85, 0.6], [-0.4, 0.6]]);
+    await dragWorld(page, [[0.85, 0.6], [1.3, 0.6]]);
+  }
+
+  test('wheels pin themselves to what they are drawn on, and a motor makes a car drive', async ({ page }) => {
+    desktopOnly();
+    await sandbox(page);
+    await expect(page.locator('[data-tool]:visible')).toHaveCount(13);
+    await drawCar(page);
+    const made = await mine(page);
+    expect(made).toHaveLength(3);
+    const joints = await parts(page);
+    expect(joints).toHaveLength(2);
+    expect(joints.map((j) => j.type)).toEqual(['revolute', 'revolute']);
+    expect(joints.every((j) => j.b === made[0]!.id)).toBe(true);
+    // A wheel drawn on nothing is just a loose circle.
+    await dragWorld(page, [[6, 6], [6.4, 6]]);
+    expect(await parts(page)).toHaveLength(2);
+    await page.locator('[data-act="undo"]').click();
+
+    // Without a motor the car just sits there.
+    await page.locator('#play').click();
+    await runFor(page, 90);
+    expect(Math.abs((await state(page, made[0]!.id)).x)).toBeLessThan(0.5);
+    await page.locator('[data-act="reset"]').click();
+
+    await page.locator('[data-tool="motor"]').click();
+    await click(page, [-0.85, 0.6]);
+    await click(page, [0.85, 0.6]);
+    const motors = await parts(page);
+    expect(motors).toHaveLength(2);
+    expect(motors.every((j) => j.params?.motor === true)).toBe(true);
+    await page.locator('#play').click();
+    await runFor(page, 150);
+    expect((await state(page, made[0]!.id)).x).toBeGreaterThan(1.5);
+  });
+
+  test('a pin lets a plank swing, glue holds it still, and neither sticks to thin air', async ({ page }) => {
+    desktopOnly();
+    await sandbox(page);
+    await page.locator('[data-tool="pin"]').click();
+    await click(page, [0, 6]);
+    expect(await parts(page)).toHaveLength(0);
+    await expect(page.locator('#toast')).toContainText('Click on a drawing');
+
+    await page.locator('[data-tool="line"]').click();
+    await dragWorld(page, [[-6, 6], [-3, 6]]);
+    await dragWorld(page, [[3, 6], [6, 6]]);
+    const [swing, shelf] = await mine(page);
+    await page.locator('[data-tool="pin"]').click();
+    await click(page, [-5.9, 6]);
+    await page.locator('[data-tool="weld"]').click();
+    await click(page, [3.1, 6]);
+    expect((await parts(page)).map((j) => [j.type, j.a, j.b])).toEqual([['revolute', swing!.id, null], ['weld', shelf!.id, null]]);
+    await page.locator('#play').click();
+    await runFor(page, 35);
+    const s = await state(page, swing!.id);
+    expect(s.y).toBeLessThan(5.7);
+    expect(Math.hypot(s.x + 5.9, s.y - 6)).toBeLessThan(1.8);
+    await runFor(page, 100);
+    const g = await state(page, shelf!.id);
+    expect(Math.hypot(g.x - 4.5, g.y - 6)).toBeLessThan(0.15);
+    // Parts are fitted to the construction as built, not to a moving machine.
+    await page.locator('[data-tool="pin"]').click();
+    await click(page, [4.5, 6]);
+    await expect(page.locator('#toast')).toContainText('Press Reset');
+    expect(await parts(page)).toHaveLength(2);
+  });
+
+  test('a rope keeps a ball within reach and a spring lets it hang', async ({ page }) => {
+    desktopOnly();
+    await sandbox(page);
+    await page.locator('[data-tool="circle"]').click();
+    await dragWorld(page, [[-4, 6], [-3.6, 6]]);
+    await dragWorld(page, [[4, 6], [4.4, 6]]);
+    const [roped, sprung] = await mine(page);
+    await page.locator('[data-tool="rope"]').click();
+    await dragWorld(page, [[-4, 6], [-2, 8]]);
+    await page.locator('[data-tool="spring"]').click();
+    await dragWorld(page, [[4, 8.5], [4, 6]]); // drawn from the page to the ball: either direction works
+    const made = await parts(page);
+    expect(made.map((j) => [j.type, j.a, j.b])).toEqual([['rope', roped!.id, null], ['spring', sprung!.id, null]]);
+    // Too short to be anything.
+    await dragWorld(page, [[0, 6], [0.05, 6]]);
+    expect(await parts(page)).toHaveLength(2);
+    await page.locator('#play').click();
+    await runFor(page, 240);
+    const r = await state(page, roped!.id);
+    expect(Math.hypot(r.x + 2, r.y - 8)).toBeLessThan(2.95);
+    expect(r.y).toBeLessThan(6);
+    expect((await state(page, sprung!.id)).y).toBeGreaterThan(5);
+  });
+
+  test('a machine moves, copies and deletes as one piece; a part can be selected, changed and removed', async ({ page }) => {
+    desktopOnly();
+    await sandbox(page);
+    await drawCar(page);
+    await page.locator('[data-tool="select"]').click();
+    await click(page, [0, 0.9]);
+    expect(await (await game(page)).evaluate((g) => g.store.selection.size)).toBe(3);
+    await dragWorld(page, [[0, 0.9], [1, 2.9]]);
+    const moved = await parts(page);
+    expect(moved[0]!.anchor[0]).toBeCloseTo(0.15, 1);
+    expect(moved[0]!.anchor[1]).toBeCloseTo(2.6, 1);
+    await page.keyboard.press('Control+d');
+    expect(await mine(page)).toHaveLength(6);
+    expect(await parts(page)).toHaveLength(4);
+    await page.keyboard.press('Delete');
+    expect(await mine(page)).toHaveLength(3);
+    expect(await parts(page)).toHaveLength(2);
+
+    // Click a wheel's hub: that selects the pin, not the wheel.
+    await click(page, moved[0]!.anchor);
+    await expect(page.locator('#panel-title')).toHaveText('Selected: Pin');
+    await page.locator('[data-motor="ccw"]').click();
+    await expect(page.locator('#panel-title')).toHaveText('Selected: Motor');
+    await page.locator('[data-speed="10"]').click();
+    expect((await parts(page))[0]!.params).toMatchObject({ motor: true, motorSpeed: 10 });
+    await page.locator('[data-motor="cw"]').click();
+    expect((await parts(page))[0]!.params!.motorSpeed).toBe(-10);
+    await page.locator('[data-motor="off"]').click();
+    expect((await parts(page))[0]!.params!.motor).toBe(false);
+    await page.locator('[data-act="deletePart"]').click();
+    expect(await parts(page)).toHaveLength(1);
+    expect(await mine(page)).toHaveLength(3);
+    await page.locator('[data-act="undo"]').click();
+    expect(await parts(page)).toHaveLength(2);
+
+    // The eraser takes a part before the drawing under it.
+    await page.locator('[data-tool="eraser"]').click();
+    await click(page, moved[1]!.anchor);
+    expect(await parts(page)).toHaveLength(1);
+    expect(await mine(page)).toHaveLength(3);
+    // Parts are saved with the page.
+    await page.waitForTimeout(500);
+    await page.reload();
+    await page.waitForFunction(() => !!(window as unknown as { __workshop?: unknown }).__workshop);
+    expect(await parts(page)).toHaveLength(1);
+  });
+
+  test('ready-made machines can be added to the sandbox and run', async ({ page }) => {
+    await sandbox(page);
+    for (const id of ['car', 'seesaw', 'pendulum', 'catapult', 'fan']) {
+      await page.locator('[data-act="scenes"]').click();
+      await page.locator(`[data-blueprint="${id}"]`).click();
+    }
+    expect((await mine(page)).length).toBe(3 + 3 + 2 + 5 + 1);
+    expect((await parts(page)).length).toBe(2 + 1 + 2 + 2 + 1);
+    await page.locator('[data-act="undo"]').click();
+    expect((await mine(page)).length).toBe(13);
+    await page.locator('#play').click();
+    await runFor(page, 120);
+    for (const b of await mine(page)) {
+      const s = await state(page, b.id);
+      expect(Number.isFinite(s.x + s.y)).toBe(true);
+    }
+  });
+
+  test('putting wheels on the crate solves Wheels On', async ({ page }) => {
+    desktopOnly();
+    await withSolved(page, LEVELS.slice(0, 10));
+    await open(page, '#/level/w2-01');
+    await expect(page.locator('#title')).toHaveText('11. Wheels On');
+    await expect(page.locator('[data-tool]:visible')).toHaveCount(9);
+    await page.locator('[data-tool="wheel"]').click();
+    await dragWorld(page, [[-9.48, 2.86], [-9.16, 2.86]]);
+    await dragWorld(page, [[-8.49, 2.68], [-8.17, 2.68]]);
+    expect((await parts(page)).map((j) => j.b)).toEqual(['crate', 'crate']);
+    await page.locator('#speed').selectOption('2');
+    await page.locator('#play').click();
+    await expect(solvedCard(page)).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('#win-stats')).toContainText('4 pieces');
+    // The wheels and their pins are still there after leaving and coming back.
+    await page.locator('#win-map').click();
+    await page.locator('[data-level="w2-01"]').click();
+    await expect(page.locator('#title')).toHaveText('11. Wheels On');
+    await expect(page.locator('#screen')).toBeHidden();
+    expect(await parts(page)).toHaveLength(2);
+    expect(await mine(page)).toHaveLength(2);
+  });
 });

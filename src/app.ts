@@ -1,33 +1,36 @@
 import { Sound } from './audio/sound';
-import { defaultSettings, type ToolId } from './core/settings';
+import { defaultSettings, DRAW_TOOLS, PART_TOOLS, type ToolId } from './core/settings';
 import { Store } from './core/store';
 import { Camera } from './input/camera';
 import { InputManager } from './input/input';
+import { BLUEPRINTS, insertBuild } from './levels/blueprints';
 import { EXAMPLES } from './levels/examples';
-import type { LevelDef } from './levels/kit';
+import type { Build, LevelDef } from './levels/kit';
 import { sketchOf, WORLD1 } from './levels/world1';
+import { WORLD2 } from './levels/world2';
 import { allMaterials } from './materials/registry';
 import { Evaluator } from './objectives/evaluator';
 import { createPlanckWorld } from './physics/planck';
 import { previewColorFor, Renderer, type Poof } from './render/renderer';
 import { award, emptyProgress, isUnlocked, parsePrefs, parseProgress, recordSolve } from './save/progress';
 import { exportScene, importScene, Storage } from './save/storage';
-import { bodyBounds, duplicateBodies, removeBodies, unionBounds, updateBodies } from './scene/edit';
+import { bodyBounds, duplicateBodies, removeBodies, removeJoints, unionBounds, updateBodies } from './scene/edit';
 import { validateScene, type BodyDef, type SceneDoc, type Vec } from './scene/schema';
 import { Simulation, STEP } from './sim/simulation';
-import { createTools, type ToolContext } from './tools/tools';
+import { createTools, MOTOR_SPEEDS, type ToolContext } from './tools/tools';
 import { buildScreens, parseRoute } from './ui/screens';
 import { buildUi, type UiActions } from './ui/ui';
 
 const TOOL_KEYS: Record<string, ToolId> = {
   KeyD: 'crayon', KeyL: 'line', KeyB: 'rect', KeyC: 'circle', KeyP: 'polygon', KeyV: 'select', KeyE: 'eraser',
+  KeyW: 'wheel', KeyN: 'pin', KeyU: 'weld', KeyM: 'motor', KeyS: 'spring', KeyO: 'rope',
   Digit1: 'crayon', Digit2: 'line', Digit3: 'rect', Digit4: 'circle', Digit5: 'polygon', Digit6: 'select', Digit7: 'eraser',
 };
 
-const LEVELS = WORLD1;
+const LEVELS = [...WORLD1, ...WORLD2];
 const ORDER = LEVELS.map((l) => l.id);
-const LITTLE_TOOLS: ToolId[] = ['crayon', 'circle', 'select', 'eraser'];
-const ALL_TOOLS: ToolId[] = ['crayon', 'line', 'rect', 'circle', 'polygon', 'select', 'eraser'];
+const LITTLE_TOOLS: ToolId[] = ['crayon', 'circle', 'select', 'eraser', 'wheel', 'pin'];
+const ALL_TOOLS: ToolId[] = [...DRAW_TOOLS, ...PART_TOOLS];
 
 /** One visit to a puzzle. */
 interface Session {
@@ -68,6 +71,7 @@ export function startApp(root: HTMLElement) {
   }
 
   const userBodies = (doc: SceneDoc) => doc.bodies.filter((b) => !b.locked);
+  const userJoints = (doc: SceneDoc) => doc.joints.filter((j) => !j.locked);
 
   const actions: UiActions = {
     setTool(t) {
@@ -124,9 +128,10 @@ export function startApp(root: HTMLElement) {
     },
     clear() {
       const ids = new Set(userBodies(store.doc).map((b) => b.id));
-      if (ids.size === 0) return;
+      const parts = new Set(userJoints(store.doc).map((j) => j.id));
+      if (ids.size + parts.size === 0) return;
       sim.reset();
-      store.commit(removeBodies(store.doc, ids));
+      store.commit(removeJoints(removeBodies(store.doc, ids), parts));
       ui.toast('Page cleared. Undo brings it back.');
     },
     zoom(factor) {
@@ -142,6 +147,7 @@ export function startApp(root: HTMLElement) {
       store.select(out.ids);
     },
     deleteSelection() {
+      if (store.joint) return actions.deletePart();
       if (sim.live || store.selection.size === 0) return;
       store.commit(removeBodies(store.doc, store.selection));
     },
@@ -168,6 +174,39 @@ export function startApp(root: HTMLElement) {
       );
     },
     scenes: () => storage.list(),
+    setPart(change) {
+      const j = store.doc.joints.find((x) => x.id === store.joint);
+      if (!j || j.locked) return;
+      if (sim.live) return ui.toast('Press Reset to change parts.');
+      const params = { ...j.params };
+      if (change.motor) {
+        params.motor = change.motor !== 'off';
+        const speed = Math.abs(params.motorSpeed ?? MOTOR_SPEEDS[1]);
+        params.motorSpeed = change.motor === 'ccw' ? speed : -speed;
+        params.maxTorque ??= 60;
+      }
+      if (change.speed) params.motorSpeed = Math.sign(params.motorSpeed ?? -1) * change.speed;
+      if (change.stiffness) params.stiffness = change.stiffness;
+      const id = j.id;
+      store.commit({ ...store.doc, joints: store.doc.joints.map((x) => (x === j ? { ...x, params } : x)) });
+      store.selectJoint(id);
+    },
+    deletePart() {
+      if (!store.joint) return;
+      if (sim.live) return ui.toast('Press Reset to change parts.');
+      store.commit(removeJoints(store.doc, new Set([store.joint])));
+    },
+    addBlueprint(id) {
+      const bp = BLUEPRINTS.find((b) => b.id === id);
+      if (!bp || session) return;
+      sim.reset();
+      const out = insertBuild(store.doc, bp.build(), camera.x, Math.max(0, camera.y - 3));
+      if (!out) return ui.toast('This page is full. Erase something to make room.');
+      store.commit(out.doc);
+      actions.setTool('select');
+      store.select(out.ids);
+      ui.toast(`${bp.name} added. Drag it where you want it, then press Play.`);
+    },
     hint() {
       if (!session) return;
       session.hintStep = Math.max(session.hintStep, 1);
@@ -176,14 +215,14 @@ export function startApp(root: HTMLElement) {
     hintMore() {
       if (!session || session.hintStep >= 3) return;
       session.hintStep++;
-      const answer = session.level.solutions[0]!.bodies();
+      const answer = session.level.solutions[0]!.build();
       if (session.hintStep === 2) session.ghost = sketchOf(answer);
       else {
         // The worked example is an ordinary edit: Undo brings the player's own drawings back.
         session.ghost = [];
         sim.reset();
         store.select([]);
-        store.commit({ ...store.doc, bodies: [...store.doc.bodies.filter((b) => b.locked), ...answer] });
+        store.commit({ ...store.doc, bodies: [...store.doc.bodies.filter((b) => b.locked), ...answer.bodies], joints: [...store.doc.joints.filter((j) => j.locked), ...answer.joints] });
       }
       showHint();
     },
@@ -210,7 +249,7 @@ export function startApp(root: HTMLElement) {
     if (!session || session.celebrated) return;
     session.celebrated = true;
     const level = session.level;
-    const pieces = userBodies(store.doc).length;
+    const pieces = userBodies(store.doc).length + userJoints(store.doc).length;
     const time = judge.finishedAt ?? sim.time;
     progress = recordSolve(progress, level.id, { pieces, time, hinted: session.hintStep > 0 });
     const fresh = grant();
@@ -249,9 +288,9 @@ export function startApp(root: HTMLElement) {
     poof(at) {
       if (!reducedMotion) poofs.push({ at, born: performance.now() });
     },
-    placed() {
+    placed(what = 'drawing') {
       sound.place();
-      progress = { ...progress, drawn: progress.drawn + 1 };
+      progress = what === 'part' ? { ...progress, parts: progress.parts + 1 } : { ...progress, drawn: progress.drawn + 1 };
       const fresh = grant();
       if (fresh.length) ui.toast(`New in your notebook: ${fresh.join(', ')}`);
       saveProgress();
@@ -291,6 +330,7 @@ export function startApp(root: HTMLElement) {
   }
 
   function refresh() {
+    const part = store.doc.joints.find((j) => j.id === store.joint);
     const sel = store.doc.bodies.filter((b) => store.selection.has(b.id));
     const same = <T,>(pick: (b: (typeof sel)[number]) => T): T | null => (sel.every((b) => pick(b) === pick(sel[0]!)) ? pick(sel[0]!) : null);
     ui.refresh({
@@ -303,33 +343,45 @@ export function startApp(root: HTMLElement) {
       playing: sim.playing,
       live: sim.live,
       selectionCount: sel.length,
-      userBodies: userBodies(store.doc).length,
+      userBodies: userBodies(store.doc).length + userJoints(store.doc).length,
       storageAvailable: storage.available,
       level: session ? { number: session.level.number, title: session.level.title, goal: session.level.goal } : null,
       tools: allowedTools(),
       materials: allowedMaterials(),
       complexity: prefs.complexity,
       steps: sim.steps,
+      part: part
+        ? {
+            type: part.type === 'revolute' ? (part.params?.motor ? 'motor' : 'pin') : part.type,
+            cw: (part.params?.motorSpeed ?? -1) < 0,
+            speed: Math.abs(part.params?.motorSpeed ?? MOTOR_SPEEDS[1]),
+            stiffness: part.params?.stiffness ?? 3,
+          }
+        : null,
     });
   }
 
   function saveNow() {
     clearTimeout(saveTimer);
     saveTimer = 0;
-    if (session) storage.set(`level:${session.level.id}`, JSON.stringify(userBodies(store.doc)));
+    if (session) storage.set(`level:${session.level.id}`, JSON.stringify({ bodies: userBodies(store.doc), joints: userJoints(store.doc) }));
     else storage.saveAuto(store.doc);
   }
 
   /** What the player had built in a puzzle last time, if it still fits the puzzle. */
-  function savedPieces(level: LevelDef, base: SceneDoc): BodyDef[] {
+  function savedPieces(level: LevelDef, base: SceneDoc): Build {
     try {
-      const raw = JSON.parse(storage.get(`level:${level.id}`) ?? '[]') as BodyDef[];
+      const raw = JSON.parse(storage.get(`level:${level.id}`) ?? '{}') as Partial<Build> | BodyDef[];
+      const saved: Partial<Build> = Array.isArray(raw) ? { bodies: raw } : raw;
       const taken = new Set(base.bodies.map((b) => b.id));
-      const mine = raw.filter((b) => b && !b.locked && !taken.has(b.id) && b.kind === 'dynamic' && level.rules.materials.includes(b.material));
-      validateScene({ ...base, bodies: [...base.bodies, ...mine] });
-      return mine;
+      const bodies = (saved.bodies ?? []).filter((b) => b && !b.locked && !taken.has(b.id) && b.kind === 'dynamic' && level.rules.materials.includes(b.material));
+      const known = new Set([...taken, ...bodies.map((b) => b.id)]);
+      const fixed = new Set(base.joints.map((j) => j.id));
+      const joints = (saved.joints ?? []).filter((j) => j && !j.locked && !fixed.has(j.id) && known.has(j.a) && (j.b === null || known.has(j.b)));
+      validateScene({ ...base, bodies: [...base.bodies, ...bodies], joints: [...base.joints, ...joints] });
+      return { bodies, joints };
     } catch {
-      return [];
+      return { bodies: [], joints: [] };
     }
   }
 
@@ -357,7 +409,8 @@ export function startApp(root: HTMLElement) {
     const base = level.scene();
     session = { level, hintStep: 0, celebrated: false, ghost: [] };
     sim.reset();
-    store.load({ ...base, bodies: [...base.bodies, ...savedPieces(level, base)] });
+    const mine = savedPieces(level, base);
+    store.load({ ...base, bodies: [...base.bodies, ...mine.bodies], joints: [...base.joints, ...mine.joints] });
     settings.kind = 'dynamic';
     fitTools();
     fit();
@@ -395,9 +448,9 @@ export function startApp(root: HTMLElement) {
         refresh();
       },
       eraseProgress() {
-        progress = { ...emptyProgress(), drawn: 0 };
+        progress = emptyProgress();
         saveProgress();
-        for (const id of ORDER) storage.set(`level:${id}`, '[]');
+        for (const id of ORDER) storage.set(`level:${id}`, '{}');
       },
     },
   );
@@ -425,11 +478,11 @@ export function startApp(root: HTMLElement) {
   window.addEventListener('pointerdown', unlock, { capture: true });
   window.addEventListener('keydown', unlock, { capture: true });
 
-  let bodyCount = store.doc.bodies.length;
+  let bodyCount = store.doc.bodies.length + store.doc.joints.length;
   store.subscribe((doc, reason) => {
     if (reason === 'load') judge = new Evaluator(doc.goals, doc);
-    if (reason === 'commit' && doc.bodies.length < bodyCount) sound.erase();
-    bodyCount = doc.bodies.length;
+    if (reason === 'commit' && doc.bodies.length + doc.joints.length < bodyCount) sound.erase();
+    bodyCount = doc.bodies.length + doc.joints.length;
     sim.setScene(doc);
     refresh();
     if (reason !== 'preview') {
@@ -503,6 +556,7 @@ export function startApp(root: HTMLElement) {
       now,
       goals: store.doc.goals.map((goal) => ({ goal, done: judge.progress.get(goal.id)?.done ?? false, fraction: judge.progress.get(goal.id)?.fraction ?? 0 })),
       ghost: session?.ghost ?? [],
+      joint: store.joint,
       still: reducedMotion,
     });
     if (sim.playing) sound.knock(sim.takeImpact(), now);

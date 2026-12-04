@@ -8,7 +8,7 @@ A web game where you draw shapes and they become physical objects.
 
 ## Status
 
-Milestones 1 and 2 are in place.
+Milestones 1 and 2 and the first half of Milestone 3 are in place.
 
 **Sandbox.** Draw freehand lines and closed shapes that become physical
 objects, use line, box, circle and multi-corner shape tools, choose moving /
@@ -25,7 +25,14 @@ solved screen, an Inventor's Notebook with achievements and best results,
 synthesized sound, and three complexity levels in Settings. Progress is kept
 in this browser.
 
-Next is Milestone 3: joints, wheels, ropes and springs, and World 2.
+**Mechanical parts (first half of Milestone 3).** Wheels, pins, glue, motors,
+springs and ropes attach to anything, including freehand shapes. Machines move,
+copy and delete as one piece, and the sandbox has ready-made ones (motor car,
+seesaw, pendulum, catapult, spinner) to take apart. World 2, Tinker Town, adds
+eight puzzles built around them.
+
+Next is the second half of Milestone 3: World 3, Inventor Workshop, Marble Run
+Studio, themes and an accessibility pass.
 
 ## Publishing
 

@@ -5,19 +5,25 @@ import type { Camera } from '../input/camera';
 import type { PointerTool } from '../input/input';
 import {
   addBody,
+  addJoint,
   bodyBounds,
+  bodyContains,
+  connected,
+  hitJoint,
   hitTest,
   MAX_BODIES,
   moveBody,
   nextId,
+  nextJointId,
   removeBodies,
+  removeJoints,
   rotateBody,
   scaleBody,
   selectionBounds,
-  updateBodies,
+  transformBodies,
   type Box,
 } from '../scene/edit';
-import type { SceneDoc, Vec } from '../scene/schema';
+import type { BodyDef, JointDef, JointType, SceneDoc, Vec } from '../scene/schema';
 import type { Simulation } from '../sim/simulation';
 
 /** Things a tool wants drawn on top of the scene while it is in use. */
@@ -38,7 +44,7 @@ export interface ToolContext {
   /** A drawing was too small or tangled to use; show it vanishing at this point. */
   poof(at: Vec): void;
   /** Sound and other feedback for a successful placement. */
-  placed(): void;
+  placed(what?: 'drawing' | 'part'): void;
 }
 
 export interface Tool extends PointerTool {
@@ -241,17 +247,30 @@ class EraserTool extends BaseTool {
   private at: Vec | null = null;
   private erasing = false;
   private base: SceneDoc | null = null;
+  private last: Vec | null = null;
 
   private get radius() {
     return 12 / this.ctx.camera.zoom;
   }
   private eraseAt(p: Vec) {
     const { store, sim } = this.ctx;
+    // Holding still takes one thing, not everything stacked underneath it.
+    if (this.last && Math.hypot(p[0] - this.last[0], p[1] - this.last[1]) < this.radius * 0.6) return;
+    const before = store.doc;
+    // Parts sit on top of drawings, so the eraser takes a part first.
+    const part = sim.live ? undefined : hitJoint(store.doc, p, this.radius);
+    if (part && !part.locked) {
+      store.preview(removeJoints(store.doc, new Set([part.id])));
+      this.last = p;
+      return;
+    }
     const hit = hitTest(store.doc, p, this.radius, (b) => sim.renderPose(b.id) ?? b.pose);
     if (hit) store.preview(removeBodies(store.doc, new Set([hit.id])));
+    if (store.doc !== before) this.last = p;
   }
   down(sx: number, sy: number) {
     this.erasing = true;
+    this.last = null;
     this.base = this.ctx.store.doc;
     this.at = this.world(sx, sy, false);
     this.eraseAt(this.at);
@@ -323,15 +342,24 @@ class SelectTool extends BaseTool {
         return;
       }
     }
+    const part = hitJoint(store.doc, p, 9 * px);
+    if (part && !part.locked && !e.shiftKey) {
+      store.selectJoint(part.id);
+      return;
+    }
     const hit = hitTest(store.doc, p, 6 * px);
     if (hit) {
+      // Things joined together are picked up together, so machines stay in one piece.
       if (e.shiftKey) {
+        const group = connected(store.doc, [hit.id]);
         const next = new Set(store.selection);
-        if (next.has(hit.id)) next.delete(hit.id);
-        else next.add(hit.id);
+        for (const id of group) {
+          if (store.selection.has(hit.id)) next.delete(id);
+          else next.add(id);
+        }
         store.select(next);
       } else if (!store.selection.has(hit.id)) {
-        store.select([hit.id]);
+        store.select(connected(store.doc, [hit.id]));
       }
       if (store.selection.has(hit.id)) this.drag = { type: 'move', start: this.world(sx, sy), base: store.doc, moved: false };
       return;
@@ -351,16 +379,18 @@ class SelectTool extends BaseTool {
       const dy = p[1] - d.start[1];
       if (!d.moved && Math.hypot(dx, dy) * this.ctx.camera.zoom < 3) return;
       d.moved = true;
-      store.preview(updateBodies(d.base, ids, (b) => moveBody(b, dx, dy)));
+      store.preview(transformBodies(d.base, ids, (b) => moveBody(b, dx, dy), (q) => [q[0] + dx, q[1] + dy]));
     } else if (d.type === 'rotate') {
       const p = this.world(sx, sy, false);
       let turn = Math.atan2(p[1] - d.pivot[1], p[0] - d.pivot[0]) - d.startAngle;
       if (e.shiftKey || this.ctx.settings.snap) turn = Math.round(turn / (Math.PI / 12)) * (Math.PI / 12);
-      store.preview(updateBodies(d.base, ids, (b) => rotateBody(b, d.pivot, turn)));
+      const c = Math.cos(turn);
+      const s = Math.sin(turn);
+      store.preview(transformBodies(d.base, ids, (b) => rotateBody(b, d.pivot, turn), (q) => [d.pivot[0] + (q[0] - d.pivot[0]) * c - (q[1] - d.pivot[1]) * s, d.pivot[1] + (q[0] - d.pivot[0]) * s + (q[1] - d.pivot[1]) * c]));
     } else if (d.type === 'scale') {
       const p = this.world(sx, sy, false);
       const k = Math.min(20, Math.max(0.05, Math.hypot(p[0] - d.pivot[0], p[1] - d.pivot[1]) / d.startDist));
-      store.preview(updateBodies(d.base, ids, (b) => scaleBody(b, d.pivot, k)));
+      store.preview(transformBodies(d.base, ids, (b) => scaleBody(b, d.pivot, k), (q) => [d.pivot[0] + (q[0] - d.pivot[0]) * k, d.pivot[1] + (q[1] - d.pivot[1]) * k]));
     } else {
       d.b = this.world(sx, sy, false);
     }
@@ -383,7 +413,7 @@ class SelectTool extends BaseTool {
           return bb.minX >= minX && bb.maxX <= maxX && bb.minY >= minY && bb.maxY <= maxY;
         })
         .map((b) => b.id);
-      store.select(d.add ? [...store.selection, ...inside] : inside);
+      store.select(connected(store.doc, d.add ? [...store.selection, ...inside] : inside));
       return;
     }
     if (store.doc !== d.base) store.commit(store.doc);
@@ -399,6 +429,189 @@ class SelectTool extends BaseTool {
   }
 }
 
+/** Most parts a scene may hold. */
+export const MAX_JOINTS = 300;
+export const MOTOR_SPEEDS = [2.5, 5, 10] as const;
+const MOTOR_TORQUE = 60;
+
+/** Everything solid under a point, topmost first. */
+function bodiesAt(doc: SceneDoc, p: Vec, slack: number): BodyDef[] {
+  const out: BodyDef[] = [];
+  for (let i = doc.bodies.length - 1; i >= 0; i--) {
+    const b = doc.bodies[i]!;
+    if (b.kind !== 'decor' && bodyContains(b, b.pose, p, slack)) out.push(b);
+  }
+  return out;
+}
+
+abstract class PartTool extends BaseTool {
+  cursor = 'copy';
+  protected at: Vec | null = null;
+
+  /** Parts are fitted to the construction as built, not to a machine in motion. */
+  protected ready(): boolean {
+    if (!this.ctx.sim.live) return true;
+    this.ctx.toast('Press Reset to attach parts.');
+    return false;
+  }
+  protected slack() {
+    return 5 / this.ctx.camera.zoom;
+  }
+  protected add(doc: SceneDoc, joint: Omit<JointDef, 'id'>): SceneDoc | null {
+    if (doc.joints.length >= MAX_JOINTS) {
+      this.ctx.toast('This page has all the parts it can hold. Erase one to add more.');
+      return null;
+    }
+    return addJoint(doc, { ...joint, id: nextJointId(doc) });
+  }
+  hover(sx: number, sy: number) {
+    this.at = this.world(sx, sy);
+  }
+  move(sx: number, sy: number, _e: PointerEvent) {
+    this.at = this.world(sx, sy);
+  }
+  up() {}
+  cancel() {}
+}
+
+/** Pin, glue and motor: one click joins the two things under the cursor, or one thing to the page. */
+class PinTool extends PartTool {
+  constructor(ctx: ToolContext, private kind: 'pin' | 'weld' | 'motor') {
+    super(ctx);
+  }
+
+  down(sx: number, sy: number) {
+    if (!this.ready()) return;
+    const { store } = this.ctx;
+    const p = (this.at = this.world(sx, sy));
+    if (this.kind === 'motor') {
+      // A motor goes onto a pin that is already there, if there is one.
+      const pinned = store.doc.joints.find((j) => j.type === 'revolute' && Math.hypot(j.anchor[0] - p[0], j.anchor[1] - p[1]) <= this.slack() * 2);
+      if (pinned && !pinned.locked) {
+        const speed = pinned.params?.motor ? -(pinned.params.motorSpeed ?? MOTOR_SPEEDS[1]) : -MOTOR_SPEEDS[1];
+        store.commit({ ...store.doc, joints: store.doc.joints.map((j) => (j === pinned ? { ...j, params: { ...j.params, motor: true, motorSpeed: speed, maxTorque: MOTOR_TORQUE } } : j)) });
+        store.selectJoint(pinned.id);
+        this.ctx.placed('part');
+        return;
+      }
+      if (pinned) {
+        const next = this.add(store.doc, { type: 'revolute', a: pinned.a, b: pinned.b, anchor: pinned.anchor, params: { motor: true, motorSpeed: -MOTOR_SPEEDS[1], maxTorque: MOTOR_TORQUE } });
+        if (next) this.finish(next);
+        return;
+      }
+    }
+    const under = bodiesAt(store.doc, p, this.slack());
+    const a = under.find((b) => b.kind === 'dynamic');
+    if (!a) {
+      this.ctx.poof(p);
+      this.ctx.toast(under.length ? 'That is fixed in place already. Put this on something that moves.' : 'Click on a drawing to put this on it.');
+      return;
+    }
+    const b = under.find((x) => x !== a) ?? null;
+    const type: JointType = this.kind === 'weld' ? 'weld' : 'revolute';
+    const next = this.add(store.doc, { type, a: a.id, b: b?.id ?? null, anchor: p, ...(this.kind === 'motor' ? { params: { motor: true, motorSpeed: -MOTOR_SPEEDS[1], maxTorque: MOTOR_TORQUE } } : {}) });
+    if (next) this.finish(next);
+  }
+
+  private finish(next: SceneDoc) {
+    this.ctx.store.commit(next);
+    this.ctx.store.selectJoint(next.joints[next.joints.length - 1]!.id);
+    this.ctx.placed('part');
+  }
+
+  overlay(): Overlay[] {
+    return this.at && bodiesAt(this.ctx.store.doc, this.at, this.slack()).length ? [{ type: 'dots', points: [this.at] }] : [];
+  }
+}
+
+/** Springs and ropes: drag from one thing to another, or to the empty page. */
+class LinkTool extends PartTool {
+  private from: Vec | null = null;
+  constructor(ctx: ToolContext, private kind: 'spring' | 'rope') {
+    super(ctx);
+  }
+
+  down(sx: number, sy: number) {
+    if (!this.ready()) return;
+    this.from = this.at = this.world(sx, sy);
+  }
+  up() {
+    const from = this.from;
+    const to = this.at;
+    this.from = null;
+    if (!from || !to) return;
+    const { store } = this.ctx;
+    const one = bodiesAt(store.doc, from, this.slack())[0];
+    const two = bodiesAt(store.doc, to, this.slack()).find((b) => b !== one);
+    if (Math.hypot(to[0] - from[0], to[1] - from[1]) < 0.2) {
+      this.ctx.poof(to);
+      this.ctx.toast(`Drag from one thing to another to stretch a ${this.kind} between them.`);
+      return;
+    }
+    // The moving end is "a"; the other end may be anything, or the empty page.
+    const ends = one?.kind === 'dynamic' ? { a: one, pa: from, b: two, pb: to } : two?.kind === 'dynamic' ? { a: two, pa: to, b: one, pb: from } : null;
+    if (!ends) {
+      this.ctx.poof(to);
+      this.ctx.toast(`Hook at least one end of the ${this.kind} onto something that moves.`);
+      return;
+    }
+    const next = this.add(store.doc, { type: this.kind, a: ends.a.id, b: ends.b?.id ?? null, anchor: ends.pa, anchorB: ends.pb });
+    if (!next) return;
+    store.commit(next);
+    store.selectJoint(next.joints[next.joints.length - 1]!.id);
+    this.ctx.placed('part');
+  }
+  cancel() {
+    this.from = null;
+  }
+  overlay(): Overlay[] {
+    if (this.from && this.at) return [{ type: 'path', points: [this.from, this.at], width: 0.06, closed: false }, { type: 'dots', points: [this.from, this.at] }];
+    return this.at && bodiesAt(this.ctx.store.doc, this.at, this.slack()).length ? [{ type: 'dots', points: [this.at] }] : [];
+  }
+}
+
+/** A wheel is a circle that pins itself to whatever it is drawn on. */
+class WheelTool extends PartTool {
+  private c: Vec | null = null;
+
+  down(sx: number, sy: number) {
+    if (!this.ready()) return;
+    this.c = this.at = this.world(sx, sy);
+  }
+  up() {
+    const c = this.c;
+    const edge = this.at;
+    this.c = null;
+    if (!c || !edge) return;
+    const { store, settings } = this.ctx;
+    const made = makeCircle(c, edge);
+    if (!made.ok) {
+      this.ctx.poof(edge);
+      return;
+    }
+    if (store.doc.bodies.length >= MAX_BODIES) {
+      this.ctx.toast('This page is full. Erase something to draw more.');
+      return;
+    }
+    // A wheel goes on the moving thing under it if there is one (a crate on a road, say), else on what is fixed there.
+    const under = bodiesAt(store.doc, c, this.slack());
+    const on = under.find((b) => b.kind === 'dynamic') ?? under[0];
+    const id = nextId(store.doc);
+    let next = addBody(store.doc, { id, kind: 'dynamic', material: settings.material, ...(settings.color ? { color: settings.color } : {}), shapes: made.shapes, pose: made.pose });
+    if (on) next = this.add(next, { type: 'revolute', a: id, b: on.id, anchor: [made.pose.x, made.pose.y] }) ?? next;
+    else this.ctx.toast('This wheel is loose. Draw wheels on top of something to attach them.');
+    store.commit(next);
+    this.ctx.placed('drawing');
+    if (on) this.ctx.placed('part');
+  }
+  cancel() {
+    this.c = null;
+  }
+  overlay(): Overlay[] {
+    return this.c && this.at ? [{ type: 'circle', c: this.c, r: Math.hypot(this.at[0] - this.c[0], this.at[1] - this.c[1]) }, { type: 'dots', points: [this.c] }] : [];
+  }
+}
+
 export function createTools(ctx: ToolContext): Record<ToolId, Tool> {
   return {
     crayon: new CrayonTool(ctx),
@@ -408,5 +621,11 @@ export function createTools(ctx: ToolContext): Record<ToolId, Tool> {
     polygon: new PolygonTool(ctx),
     select: new SelectTool(ctx),
     eraser: new EraserTool(ctx),
+    wheel: new WheelTool(ctx),
+    pin: new PinTool(ctx, 'pin'),
+    weld: new PinTool(ctx, 'weld'),
+    motor: new PinTool(ctx, 'motor'),
+    spring: new LinkTool(ctx, 'spring'),
+    rope: new LinkTool(ctx, 'rope'),
   };
 }

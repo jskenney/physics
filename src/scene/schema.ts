@@ -53,7 +53,9 @@ export interface BodyDef {
   props?: BodyProps;
 }
 
-export type JointType = 'revolute' | 'weld';
+/** A pin lets two things turn about a point; glue fixes them; springs and ropes join two separate points. */
+export type JointType = 'revolute' | 'weld' | 'spring' | 'rope';
+export const JOINT_TYPES: JointType[] = ['revolute', 'weld', 'spring', 'rope'];
 
 export interface JointDef {
   id: string;
@@ -61,13 +63,20 @@ export interface JointDef {
   a: string;
   /** Second body, or null to join to the background. */
   b: string | null;
-  /** World-space anchor at the build pose. */
+  /** World-space anchor at the build pose (on body a, for springs and ropes). */
   anchor: Vec;
+  /** Part of the scenery: cannot be erased. */
+  locked?: boolean;
+  /** Springs and ropes only: the other end, on body b or the background. */
+  anchorB?: Vec;
   params?: {
     motor?: boolean;
     /** Radians per second; positive is counter-clockwise. */
     motorSpeed?: number;
     maxTorque?: number;
+    /** Springs: how stiff, as a bounce rate in Hz, and how quickly the bouncing dies away (0..1). */
+    stiffness?: number;
+    damping?: number;
   };
 }
 
@@ -173,6 +182,9 @@ export function validateScene(doc: SceneDoc): SceneDoc {
     if (!ids.has(j.a)) throw new SceneError(`${j.id}: unknown body ${j.a}`);
     if (j.b !== null && !ids.has(j.b)) throw new SceneError(`${j.id}: unknown body ${String(j.b)}`);
     if (!isVec(j.anchor)) throw new SceneError(`${j.id}: bad anchor`);
+    if (!JOINT_TYPES.includes(j.type)) throw new SceneError(`${j.id}: unknown joint type`);
+    if ((j.type === 'spring' || j.type === 'rope') && !isVec(j.anchorB)) throw new SceneError(`${j.id}: needs two ends`);
+    if (j.a === j.b) throw new SceneError(`${j.id}: joins a body to itself`);
   }
   if (!Array.isArray(doc.goals)) throw new SceneError('goals missing');
   for (const g of doc.goals) {

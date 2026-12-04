@@ -1,47 +1,60 @@
 import { describe, expect, it } from 'vitest';
+import { NO_BUILD } from '../src/levels/kit';
 import { attempt, withPieces } from '../src/levels/play';
 import { WORLD1 } from '../src/levels/world1';
+import { WORLD2 } from '../src/levels/world2';
 import { Evaluator } from '../src/objectives/evaluator';
 import type { BodyState } from '../src/physics/adapter';
 import { createPlanckWorld } from '../src/physics/planck';
 import { emptyScene, validateScene, type GoalDef } from '../src/scene/schema';
 
-describe('World 1', () => {
-  it('has ten levels numbered in order with unique ids', () => {
+const LEVELS = [...WORLD1, ...WORLD2];
+
+describe('Adventure levels', () => {
+  it('has ten levels in World 1 and eight in World 2, numbered in order with unique ids', () => {
     expect(WORLD1).toHaveLength(10);
-    expect(new Set(WORLD1.map((l) => l.id)).size).toBe(10);
-    WORLD1.forEach((l, i) => expect(l.number).toBe(i + 1));
+    expect(WORLD2).toHaveLength(8);
+    expect(new Set(LEVELS.map((l) => l.id)).size).toBe(18);
+    LEVELS.forEach((l, i) => expect(l.number).toBe(i + 1));
+    for (const l of WORLD1) expect(l.world).toBe(1);
+    for (const l of WORLD2) expect(l.world).toBe(2);
   });
 
-  for (const level of WORLD1) {
+  for (const level of LEVELS) {
     describe(`${level.number}. ${level.title}`, () => {
       it('is a valid scene with a ball and a goal', () => {
         const doc = level.scene();
         expect(() => validateScene(JSON.parse(JSON.stringify(doc)))).not.toThrow();
-        expect(doc.bodies.some((b) => b.id === 'ball')).toBe(true);
+        for (const g of doc.goals) expect(doc.bodies.find((b) => b.id === g.body)?.kind).toBe('dynamic');
         expect(doc.goals.length).toBeGreaterThan(0);
       });
 
       it('does not solve itself', () => {
-        expect(attempt(level, [], createPlanckWorld, 25).solved).toBe(false);
+        expect(attempt(level, NO_BUILD, createPlanckWorld, 25).solved).toBe(false);
       });
 
-      it('has at least two different solutions, built only from allowed materials', () => {
+      it('has at least two different solutions, built only from allowed materials and parts', () => {
         expect(level.solutions.length).toBeGreaterThanOrEqual(2);
-        for (const s of level.solutions) for (const b of s.bodies()) expect(level.rules.materials).toContain(b.material);
+        for (const s of level.solutions) {
+          const build = s.build();
+          for (const b of build.bodies) expect(level.rules.materials).toContain(b.material);
+          const allowed = (type: string, motor: boolean) => (type === 'weld' ? ['weld'] : type === 'revolute' ? (motor ? ['motor'] : ['pin', 'wheel']) : [type]);
+          for (const j of build.joints) expect(level.rules.tools.some((t) => allowed(j.type, j.params?.motor ?? false).includes(t))).toBe(true);
+          expect(() => validateScene(withPieces(level, build))).not.toThrow();
+        }
       });
 
       for (const s of level.solutions) {
         it(`is solved by: ${s.name}`, () => {
-          expect(attempt(level, s.bodies(), createPlanckWorld, 25).solved).toBe(true);
+          expect(attempt(level, s.build(), createPlanckWorld, 25).solved).toBe(true);
         });
       }
 
       it('plays out the same way every time', () => {
-        const a = attempt(level, level.solutions[0]!.bodies(), createPlanckWorld, 25);
-        const b = attempt(level, level.solutions[0]!.bodies(), createPlanckWorld, 25);
+        const a = attempt(level, level.solutions[0]!.build(), createPlanckWorld, 25);
+        const b = attempt(level, level.solutions[0]!.build(), createPlanckWorld, 25);
         expect(b).toEqual(a);
-        expect(withPieces(level, []).bodies.length).toBe(level.scene().bodies.length);
+        expect(withPieces(level, NO_BUILD).bodies.length).toBe(level.scene().bodies.length);
       });
     });
   }
@@ -92,5 +105,15 @@ describe('goal evaluator', () => {
     const e = new Evaluator([], doc);
     e.step(at(0, 0), 1 / 60, 0);
     expect(e.complete).toBe(false);
+  });
+});
+
+describe('level scenery', () => {
+  it('is all locked, so players cannot erase the puzzle itself', () => {
+    for (const level of LEVELS) {
+      const doc = level.scene();
+      for (const b of doc.bodies) expect(b.locked, `${level.id} ${b.id}`).toBe(true);
+      for (const j of doc.joints) expect(j.locked, `${level.id} ${j.id}`).toBe(true);
+    }
   });
 });

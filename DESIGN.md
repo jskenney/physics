@@ -603,6 +603,38 @@ playing it teaches us.
   `#/sandbox`...), so Back works and pages can be bookmarked. Still no Preact.
 - **The sandbox and each puzzle keep separate pages**, each saved on its own.
 
+**Milestone 3, first half (mechanical parts and World 2)**
+
+- **Milestone 3 is being delivered in two halves.** This half is the parts,
+  the way they attach, the starter machines and World 2. World 3, Inventor
+  Workshop, Marble Run Studio, themes and the accessibility pass are the
+  second half.
+- **Parts are tools, not things dragged from a tray.** Pin, Glue and Motor are
+  one click where two drawings overlap (or on one drawing, to fix it to the
+  page). Spring and Rope are a drag from one thing to another or to the empty
+  page. Wheel drags out a circle that pins itself to what is under its centre.
+  This works the same with a mouse and a finger.
+- **A rope is a single length limit, not a chain of links.** It stops a body
+  at its length and hangs slack when shorter, but it does not wrap around
+  pegs. World 3's "rope over a peg" puzzle will need linked ropes.
+- **Springs hold and cushion but do not launch.** A light board on springs
+  returns little of a falling ball's energy in this engine, so the planned
+  spring-launcher puzzles were replaced (see below). Springs are in the
+  sandbox and allowed in the last World 2 puzzles.
+- **World 2 differs from the table in §9.** 14 Drawbridge became Overhang
+  (glue a shelf to a cliff); 16 Flinger gives the player a ready throwing arm
+  to power; 17 Special Delivery became Rope Swing, because "fragile cargo"
+  needs a breakage rule that arrives with Milestone 4; 18 Clockwork collects
+  three stars on a circle. Each still has two recorded solutions.
+- **Parts can be attached to the ball and to puzzle scenery.** Putting wheels
+  on the crate is the nicest answer to puzzle 11, and goals are still judged
+  from where things physically end up.
+- **Things joined together are selected and moved together**, so a machine
+  stays in one piece. Parts can only be added or changed while building, not
+  while the simulation is running (drawing while it runs still works).
+- **The eraser takes one thing per stop.** Holding it still used to eat
+  through everything stacked under the cursor.
+
 ## 13. Risks
 
 | Risk | Mitigation |
