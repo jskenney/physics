@@ -47,6 +47,8 @@ export interface BodyDef {
   shapes: ShapeDef[];
   pose: Pose;
   color?: string;
+  /** Part of the scenery: cannot be selected, moved or erased while playing. */
+  locked?: boolean;
   stroke?: StrokeDef;
   props?: BodyProps;
 }

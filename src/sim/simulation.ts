@@ -17,6 +17,7 @@ export class Simulation {
   private world: PhysicsWorld;
   private accumulator = 0;
   private prev = new Map<string, Pose>();
+  private dirty = false;
 
   constructor(
     private doc: SceneDoc,
@@ -29,15 +30,39 @@ export class Simulation {
     return this.steps * STEP;
   }
 
-  /** Replace the construction (after an edit) and rebuild the world. */
+  /** True once the simulation has moved on from the construction as built. */
+  get live(): boolean {
+    return this.playing || this.steps > 0;
+  }
+
+  /**
+   * Follow an edit to the construction. Before the simulation has started the
+   * world is simply rebuilt. While it is running (Live Draw), new bodies are
+   * dropped into the running world and removed ones are taken out.
+   */
   setScene(doc: SceneDoc): void {
+    const prev = this.doc;
     this.doc = doc;
-    this.reset();
+    if (!this.live) {
+      this.dirty = true;
+      return;
+    }
+    const now = new Set(doc.bodies.map((b) => b.id));
+    for (const b of prev.bodies) if (!now.has(b.id)) this.world.remove(b.id);
+    const had = new Set(prev.bodies.map((b) => b.id));
+    for (const b of doc.bodies) if (!had.has(b.id)) this.world.add(b);
+  }
+
+  private rebuildIfNeeded(): void {
+    if (!this.dirty) return;
+    this.dirty = false;
+    this.world.destroy();
+    this.world = this.factory(this.doc);
   }
 
   reset(): void {
-    this.world.destroy();
-    this.world = this.factory(this.doc);
+    this.dirty = true;
+    this.rebuildIfNeeded();
     this.playing = false;
     this.steps = 0;
     this.accumulator = 0;
@@ -59,6 +84,7 @@ export class Simulation {
   }
 
   stepOnce(): void {
+    this.rebuildIfNeeded();
     for (const id of this.world.ids()) {
       const s = this.world.get(id)!;
       this.prev.set(id, { x: s.x, y: s.y, angle: s.angle });
@@ -68,11 +94,13 @@ export class Simulation {
   }
 
   state(id: string) {
+    this.rebuildIfNeeded();
     return this.world.get(id);
   }
 
   /** Pose for drawing, blended between the last two physics steps. */
   renderPose(id: string): Pose | undefined {
+    this.rebuildIfNeeded();
     const cur = this.world.get(id);
     if (!cur) return undefined;
     const prev = this.prev.get(id);

@@ -17,6 +17,8 @@ export interface PointerTool {
  */
 export class InputManager {
   tool: PointerTool | null = null;
+  /** Pointer moved with no button held (mouse only). */
+  onHover: (sx: number, sy: number) => void = () => {};
   onChange: () => void = () => {};
 
   private pointers = new Map<number, { x: number; y: number }>();
@@ -74,12 +76,19 @@ export class InputManager {
     } else if (e.button === 0) {
       this.mode = 'tool';
       this.tool!.down(p.x, p.y, e);
+      this.onChange();
     }
   };
 
   private onMove = (e: PointerEvent) => {
     const last = this.pointers.get(e.pointerId);
-    if (!last) return;
+    if (!last) {
+      if (e.pointerType !== 'touch') {
+        const h = this.local(e);
+        this.onHover(h.x, h.y);
+      }
+      return;
+    }
     const p = this.local(e);
     this.pointers.set(e.pointerId, p);
 

@@ -1,4 +1,4 @@
-import type { Pose, SceneDoc } from '../scene/schema';
+import type { BodyDef, Pose, SceneDoc } from '../scene/schema';
 
 /** Live state of one body in a running simulation. */
 export interface BodyState extends Pose {
@@ -17,6 +17,9 @@ export interface PhysicsWorld {
   /** State of a body by scene id, or undefined for decor / unknown ids. */
   get(id: string): BodyState | undefined;
   ids(): string[];
+  /** Add a body to the running world (Live Draw). */
+  add(def: BodyDef): void;
+  remove(id: string): void;
   destroy(): void;
 }
 

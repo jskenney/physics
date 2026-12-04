@@ -1,0 +1,258 @@
+import { describe, expect, it } from 'vitest';
+import { Store } from '../src/core/store';
+import { ground } from '../src/levels/engine-test';
+import { createPlanckWorld } from '../src/physics/planck';
+import { addBody, bodyBounds, duplicateBodies, hitTest, moveBody, nextId, removeBodies, rotateBody, scaleBody, selectionBounds, updateBodies } from '../src/scene/edit';
+import { emptyScene, validateScene, type BodyDef, type SceneDoc } from '../src/scene/schema';
+import { Simulation } from '../src/sim/simulation';
+
+const ball = (id: string, x: number, y: number): BodyDef => ({ id, kind: 'dynamic', material: 'rubber', shapes: [{ type: 'circle', r: 0.25 }], pose: { x, y, angle: 0 } });
+const plank = (id: string, x: number, y: number): BodyDef => ({
+  id,
+  kind: 'fixed',
+  material: 'wood',
+  shapes: [{ type: 'polyline', points: [[-1, 0], [1, 0]], thickness: 0.2 }],
+  pose: { x, y, angle: 0 },
+});
+const base = (): SceneDoc => {
+  const d = emptyScene();
+  d.bodies.push({ ...ground('ground', -10, 10, 0), locked: true });
+  return d;
+};
+
+describe('editing history', () => {
+  it('undo and redo walk back and forth through edits exactly', () => {
+    const store = new Store(base());
+    const d0 = store.doc;
+    store.commit(addBody(store.doc, ball('b1', 0, 2)));
+    const d1 = store.doc;
+    store.commit(addBody(store.doc, ball('b2', 1, 2)));
+    const d2 = store.doc;
+    expect(store.canRedo).toBe(false);
+    store.undo();
+    expect(store.doc).toBe(d1);
+    store.undo();
+    expect(store.doc).toBe(d0);
+    expect(store.canUndo).toBe(false);
+    store.undo();
+    expect(store.doc).toBe(d0);
+    store.redo();
+    store.redo();
+    expect(store.doc).toBe(d2);
+    // A new edit after undo discards the redo branch.
+    store.undo();
+    store.commit(addBody(store.doc, ball('b3', 2, 2)));
+    expect(store.canRedo).toBe(false);
+    expect(store.doc.bodies.map((b) => b.id)).toEqual(['ground', 'b1', 'b3']);
+  });
+
+  it('a previewed drag becomes one undo step, or none if cancelled', () => {
+    const store = new Store(addBody(base(), ball('b1', 0, 2)));
+    const start = store.doc;
+    const ids = new Set(['b1']);
+    for (let i = 1; i <= 10; i++) store.preview(updateBodies(start, ids, (b) => moveBody(b, i * 0.1, 0)));
+    expect(store.canUndo).toBe(false);
+    store.commit(store.doc);
+    expect(store.doc.bodies[1]!.pose.x).toBeCloseTo(1);
+    store.undo();
+    expect(store.doc).toBe(start);
+    expect(store.canUndo).toBe(false);
+
+    store.preview(updateBodies(start, ids, (b) => moveBody(b, 5, 0)));
+    store.cancelPreview();
+    expect(store.doc).toBe(start);
+    expect(store.canUndo).toBe(false);
+  });
+
+  it('selection never points at a body that no longer exists', () => {
+    const store = new Store(base());
+    store.commit(addBody(store.doc, ball('b1', 0, 2)));
+    store.select(['b1']);
+    store.undo();
+    expect(store.selection.size).toBe(0);
+  });
+});
+
+describe('scene edits', () => {
+  it('ids stay unique through adds, deletes and duplicates', () => {
+    let doc = base();
+    doc = addBody(doc, ball(nextId(doc), 0, 1));
+    doc = addBody(doc, ball(nextId(doc), 1, 1));
+    doc = removeBodies(doc, new Set(['b1']));
+    doc = addBody(doc, ball(nextId(doc), 2, 1));
+    const dup = duplicateBodies(doc, new Set(['b2', 'b3', 'ground']), 0.5, 0.5);
+    expect(dup.ids.length).toBe(2);
+    validateScene(dup.doc);
+    expect(dup.doc.bodies.find((b) => b.id === dup.ids[0])!.pose).toMatchObject({ x: 1.5, y: 1.5 });
+  });
+
+  it('removing a body removes joints attached to it', () => {
+    let doc = base();
+    doc = addBody(addBody(doc, ball('b1', 0, 1)), ball('b2', 1, 1));
+    doc = { ...doc, joints: [{ id: 'j1', type: 'revolute', a: 'b1', b: 'b2', anchor: [0.5, 1] }] };
+    validateScene(removeBodies(doc, new Set(['b2'])));
+    expect(removeBodies(doc, new Set(['b2'])).joints).toEqual([]);
+  });
+
+  it('hit testing follows the real shape, respects rotation and skips scenery', () => {
+    let doc = base();
+    doc = addBody(doc, rotateBody(plank('p', 3, 3), [3, 3], Math.PI / 2));
+    doc = addBody(doc, ball('b', 0, 2));
+    expect(hitTest(doc, [3, 3.9], 0)?.id).toBe('p');
+    expect(hitTest(doc, [3.9, 3], 0)).toBeUndefined();
+    expect(hitTest(doc, [0.2, 2.1], 0)?.id).toBe('b');
+    expect(hitTest(doc, [0.3, 2.3], 0)).toBeUndefined();
+    expect(hitTest(doc, [0.3, 2.3], 0.2)?.id).toBe('b');
+    expect(hitTest(doc, [0, -0.2], 0)).toBeUndefined();
+    expect(hitTest(doc, [0, -0.2], 0, undefined, () => true)?.id).toBe('ground');
+  });
+
+  it('move, rotate and scale transform bounds as expected', () => {
+    const p = plank('p', 0, 0);
+    expect(bodyBounds(p, p.pose)).toMatchObject({ minX: -1.1, maxX: 1.1, minY: -0.1, maxY: 0.1 });
+    const r = rotateBody(p, [1, 0], Math.PI / 2);
+    expect(r.pose.x).toBeCloseTo(1);
+    expect(r.pose.y).toBeCloseTo(-1);
+    const s = scaleBody(p, [0, 0], 2);
+    expect(bodyBounds(s, s.pose).maxX).toBeCloseTo(2.2);
+    // Shrinking stops before the body becomes an unstable speck.
+    const tiny = scaleBody(ball('b', 0, 0), [0, 0], 0.0001);
+    expect((tiny.shapes[0] as { r: number }).r).toBeGreaterThan(0.03);
+    const doc = addBody(addBody(base(), ball('a', -2, 1)), ball('b', 2, 3));
+    expect(selectionBounds(doc, new Set(['a', 'b']))).toMatchObject({ minX: -2.25, maxX: 2.25, minY: 0.75, maxY: 3.25 });
+  });
+});
+
+describe('build mode and live draw', () => {
+  it('edits before play rebuild the world; reset always returns to the construction', () => {
+    const store = new Store(base());
+    const sim = new Simulation(store.doc, createPlanckWorld);
+    store.subscribe((doc) => sim.setScene(doc));
+    store.commit(addBody(store.doc, ball('b1', 0, 3)));
+    expect(sim.state('b1')).toMatchObject({ x: 0, y: 3 });
+    for (let i = 0; i < 120; i++) sim.stepOnce();
+    expect(sim.state('b1')!.y).toBeLessThan(1);
+    sim.reset();
+    expect(sim.state('b1')).toMatchObject({ x: 0, y: 3 });
+    expect(store.doc.bodies.length).toBe(2);
+  });
+
+  it('a body drawn while running joins the running world without disturbing it', () => {
+    const store = new Store(addBody(base(), ball('b1', 0, 3)));
+    const sim = new Simulation(store.doc, createPlanckWorld);
+    store.subscribe((doc) => sim.setScene(doc));
+    for (let i = 0; i < 30; i++) sim.stepOnce();
+    const mid = sim.state('b1')!;
+    expect(sim.live).toBe(true);
+
+    store.commit(addBody(store.doc, plank('p1', 0, 1)));
+    // The falling ball kept its place and speed; time did not restart.
+    expect(sim.state('b1')).toEqual(mid);
+    expect(sim.steps).toBe(30);
+    // Long enough for the rubber ball to stop bouncing and fall asleep on the plank.
+    for (let i = 0; i < 900; i++) sim.stepOnce();
+    expect(sim.state('b1')!.awake).toBe(false);
+    // It landed on the new plank instead of the ground.
+    expect(sim.state('b1')!.y).toBeGreaterThan(1.2);
+
+    // Undoing the live addition takes the plank out again and the ball drops.
+    store.undo();
+    expect(sim.state('p1')).toBeUndefined();
+    for (let i = 0; i < 900; i++) sim.stepOnce();
+    expect(sim.state('b1')!.y).toBeLessThan(0.4);
+
+    // Redo then reset: the plank is part of the construction, where it was drawn.
+    store.redo();
+    sim.reset();
+    expect(sim.state('p1')).toMatchObject({ x: 0, y: 1 });
+    expect(sim.state('b1')).toMatchObject({ x: 0, y: 3 });
+  });
+
+  it('bodies that fall out of the world are parked, not simulated forever', () => {
+    const doc = emptyScene();
+    doc.bodies.push(ball('b1', 0, 0));
+    const sim = new Simulation(doc, createPlanckWorld);
+    for (let i = 0; i < 60 * 12; i++) sim.stepOnce();
+    const y = sim.state('b1')!.y;
+    for (let i = 0; i < 60; i++) sim.stepOnce();
+    expect(sim.state('b1')!.y).toBe(y);
+    expect(y).toBeGreaterThan(-80);
+  });
+});
+
+describe('materials in play', () => {
+  const slide = (material: string) => {
+    const doc = emptyScene();
+    doc.bodies.push({ ...ground('ground', -5, 60, 0), material });
+    doc.bodies.push({ id: 'puck', kind: 'dynamic', material, shapes: [{ type: 'box', hw: 0.3, hh: 0.15 }], pose: { x: 0, y: 0.16, angle: 0 } });
+    doc.world.gravity = [3, -9.8];
+    const sim = new Simulation(doc, createPlanckWorld);
+    for (let i = 0; i < 180; i++) sim.stepOnce();
+    return sim.state('puck')!.x;
+  };
+  const bounce = (material: string) => {
+    const doc = emptyScene();
+    doc.bodies.push(ground('ground', -5, 5, 0));
+    doc.bodies.push({ id: 'ball', kind: 'dynamic', material, shapes: [{ type: 'circle', r: 0.25 }], pose: { x: 0, y: 3, angle: 0 } });
+    const sim = new Simulation(doc, createPlanckWorld);
+    let hit = false;
+    let peak = 0;
+    for (let i = 0; i < 240; i++) {
+      sim.stepOnce();
+      const s = sim.state('ball')!;
+      if (s.vy > 0) hit = true;
+      if (hit) peak = Math.max(peak, s.y);
+    }
+    return peak;
+  };
+
+  it('ice slides where wood and stone grip', () => {
+    expect(slide('ice')).toBeGreaterThan(8);
+    expect(slide('wood')).toBeLessThan(0.5);
+    expect(slide('stone')).toBeLessThan(0.5);
+  });
+
+  it('rubber bounces much higher than wood or stone', () => {
+    const rubber = bounce('rubber');
+    expect(rubber).toBeGreaterThan(1.5);
+    expect(rubber).toBeGreaterThan(bounce('wood') * 2);
+    expect(bounce('stone')).toBeLessThan(0.6);
+  });
+
+  it('on a balanced plank, steel outweighs foam of the same size', () => {
+    const tilt = (left: string, right: string) => {
+      const doc = emptyScene();
+      doc.bodies.push(ground('ground', -5, 5, 0));
+      doc.bodies.push({ id: 'pivot', kind: 'fixed', material: 'stone', shapes: [{ type: 'polygon', points: [[-0.3, 0], [0.3, 0], [0, 0.6]] }], pose: { x: 0, y: 0, angle: 0 } });
+      doc.bodies.push({ id: 'plank', kind: 'dynamic', material: 'wood', shapes: [{ type: 'box', hw: 2, hh: 0.06 }], pose: { x: 0, y: 0.67, angle: 0 } });
+      doc.bodies.push({ id: 'l', kind: 'dynamic', material: left, shapes: [{ type: 'box', hw: 0.25, hh: 0.25 }], pose: { x: -1.5, y: 0.99, angle: 0 } });
+      doc.bodies.push({ id: 'r', kind: 'dynamic', material: right, shapes: [{ type: 'box', hw: 0.25, hh: 0.25 }], pose: { x: 1.5, y: 0.99, angle: 0 } });
+      const sim = new Simulation(doc, createPlanckWorld);
+      for (let i = 0; i < 90; i++) sim.stepOnce();
+      return sim.state('plank')!.angle;
+    };
+    // Positive angle is counter-clockwise: the left end goes down.
+    expect(tilt('steel', 'foam')).toBeGreaterThan(0.1);
+    expect(tilt('foam', 'steel')).toBeLessThan(-0.1);
+    expect(Math.abs(tilt('wood', 'wood'))).toBeLessThan(0.03);
+  });
+
+  it('a ball rolling on flat ground slows down and stops', () => {
+    const doc = emptyScene();
+    doc.bodies.push(ground('ground', -5, 200, 0));
+    doc.bodies.push({ id: 'ramp', kind: 'fixed', material: 'wood', shapes: [{ type: 'polyline', points: [[-3, 2], [0, 0.1]], thickness: 0.1 }], pose: { x: 0, y: 0, angle: 0 } });
+    doc.bodies.push({ id: 'ball', kind: 'dynamic', material: 'wood', shapes: [{ type: 'circle', r: 0.25 }], pose: { x: -2.6, y: 2.2, angle: 0 } });
+    const sim = new Simulation(doc, createPlanckWorld);
+    let top = 0;
+    for (let i = 0; i < 60 * 40; i++) {
+      sim.stepOnce();
+      top = Math.max(top, sim.state('ball')!.vx);
+    }
+    const s = sim.state('ball')!;
+    expect(top).toBeGreaterThan(3);
+    // It coasts a good distance first, then really does stop.
+    expect(s.x).toBeGreaterThan(8);
+    expect(s.x).toBeLessThan(80);
+    expect(s.awake).toBe(false);
+  });
+});

@@ -556,6 +556,25 @@ playing it teaches us.
 
 ---
 
+## 12a. Build log: where the build differs from the plan
+
+**Milestone 1 (drawing and sandbox)**
+
+- **Rolling resistance added.** The engine lets a ball roll on flat ground
+  forever. Anything touching a surface now loses a little spin each moment, so
+  balls coast and then stop. Later "rests in the cup" goals depend on this.
+- **Saving uses the browser's local storage only** (not IndexedDB as well).
+  Scenes are small, and it keeps saving simple and immediate. Revisit if
+  thumbnails or large libraries need more room.
+- **The interface is plain TypeScript, without Preact** so far. It is one
+  toolbar module; Preact comes in with the menus in Milestone 2 if it earns it.
+- **Opening a scene or example is an ordinary undoable edit**, so there are no
+  "are you sure?" prompts: Undo brings the previous page back.
+- **Endpoint snapping moved to Milestone 3**, where it matters for attaching
+  joints. Tidy shapes (straight lines, round circles) and grid snapping are in.
+- **Not yet done from the Milestone 1 list:** none of the core items. Sound,
+  themes and the three complexity levels remain in Milestones 2 and 3 as planned.
+
 ## 13. Risks
 
 | Risk | Mitigation |

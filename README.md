@@ -8,10 +8,14 @@ A web game where you draw shapes and they become physical objects.
 
 ## Status
 
-Milestone 0 (foundations) is in place: the project scaffold, automated testing
-and deployment, the physics engine behind an adapter, the scene format, and a
-camera with mouse, keyboard and touch input. The page currently shows an engine
-test scene. Drawing tools arrive in Milestone 1.
+Milestone 1 (drawing and sandbox) is in place. You can draw freehand lines and
+closed shapes that become physical objects, use line, box, circle and
+multi-corner shape tools, choose moving / fixed / decoration and one of six
+materials, then play, pause, step, slow down and reset. Select, move, rotate,
+resize, duplicate, erase, undo and redo all work, you can keep drawing while
+the simulation runs, and pages are kept in the browser or saved to a file.
+
+Next is Milestone 2: the first ten puzzle levels.
 
 ## Publishing
 

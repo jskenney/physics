@@ -1,4 +1,5 @@
 import { Box, Chain, Circle, Polygon, RevoluteJoint, Vec2, WeldJoint, World, type Body, type Shape } from 'planck';
+import { isSolidPiece } from '../geometry/decompose';
 import { getMaterial } from '../materials/registry';
 import type { BodyDef, SceneDoc, ShapeDef } from '../scene/schema';
 import type { BodyState, PhysicsWorld } from './adapter';
@@ -6,6 +7,10 @@ import { polylineOutline } from './outline';
 
 const VELOCITY_ITERATIONS = 8;
 const POSITION_ITERATIONS = 3;
+/** Spin lost per second by anything touching a surface (rad/s²): makes rolling balls coast to a stop. */
+const ROLLING_RESISTANCE = 5;
+const SPIN_DAMPING = 0.1;
+const AIR_RESISTANCE = 0.02;
 
 /**
  * Turns one scene shape into engine shapes.
@@ -21,6 +26,8 @@ export function toEngineShapes(s: ShapeDef, fixed: boolean): Shape[] {
     case 'box':
       return [new Box(s.hw, s.hh, new Vec2(s.c?.[0] ?? 0, s.c?.[1] ?? 0), s.angle ?? 0)];
     case 'polygon':
+      // The engine silently swaps a degenerate polygon for a 2 m box; never let one through.
+      if (!isSolidPiece(s.points)) return [];
       return [new Polygon(s.points.map(([x, y]) => new Vec2(x, y)))];
     case 'polyline': {
       if (fixed) {
@@ -49,15 +56,14 @@ export function toEngineShapes(s: ShapeDef, fixed: boolean): Shape[] {
 class PlanckWorld implements PhysicsWorld {
   private world: World;
   private bodies = new Map<string, Body>();
+  private floor: number;
 
   constructor(doc: SceneDoc) {
     this.world = new World({ gravity: new Vec2(doc.world.gravity[0], doc.world.gravity[1]) });
     const ground = this.world.createBody();
 
-    for (const def of doc.bodies) {
-      if (def.kind === 'decor') continue;
-      this.bodies.set(def.id, this.createBody(def));
-    }
+    this.floor = doc.world.bounds.minY - 20;
+    for (const def of doc.bodies) this.add(def);
 
     for (const j of doc.joints) {
       const a = this.bodies.get(j.a);
@@ -90,6 +96,9 @@ class PlanckWorld implements PhysicsWorld {
       position: new Vec2(def.pose.x, def.pose.y),
       angle: def.pose.angle,
       bullet: def.props?.bullet ?? false,
+      // A little rolling and air resistance, so balls on flat ground eventually stop.
+      angularDamping: SPIN_DAMPING,
+      linearDamping: AIR_RESISTANCE,
     });
     for (const s of def.shapes) {
       for (const shape of toEngineShapes(s, def.kind === 'fixed')) {
@@ -104,8 +113,34 @@ class PlanckWorld implements PhysicsWorld {
     return body;
   }
 
+  add(def: BodyDef): void {
+    if (def.kind === 'decor' || this.bodies.has(def.id)) return;
+    this.bodies.set(def.id, this.createBody(def));
+  }
+
+  remove(id: string): void {
+    const b = this.bodies.get(id);
+    if (!b) return;
+    // Wake whatever was resting on it; the engine would otherwise leave it asleep in mid-air.
+    for (let c = b.getContactList(); c; c = c.next ?? null) c.other?.setAwake(true);
+    this.world.destroyBody(b);
+    this.bodies.delete(id);
+  }
+
   step(dt: number): void {
+    for (const b of this.bodies.values()) {
+      if (!b.isDynamic() || !b.isAwake()) continue;
+      const w = b.getAngularVelocity();
+      if (w === 0) continue;
+      let touching = false;
+      for (let c = b.getContactList(); c && !touching; c = c.next ?? null) touching = c.contact.isTouching();
+      if (touching) b.setAngularVelocity(Math.abs(w) <= ROLLING_RESISTANCE * dt ? 0 : w - Math.sign(w) * ROLLING_RESISTANCE * dt);
+    }
     this.world.step(dt, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
+    // Anything that has fallen far out of the world stops costing simulation time.
+    for (const b of this.bodies.values()) {
+      if (b.isActive() && b.getPosition().y < this.floor) b.setActive(false);
+    }
   }
 
   get(id: string): BodyState | undefined {
