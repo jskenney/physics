@@ -1,0 +1,560 @@
+# Physics Workshop — Design Interpretation and Build Plan
+
+**Status:** draft for review. Nothing has been built yet.
+**Source:** the `physics.md` brief ("the brief"). Section references like *§5* point into it.
+
+This document says how I read the brief, what I propose to build first, what I
+propose to defer, and the technical design I would build it on. Section 14 lists
+the decisions I need from you before starting.
+
+---
+
+## 1. What we are building
+
+A web game where you **draw a shape and it becomes a physical object**. You use
+drawn objects and mechanical parts (wheels, hinges, ropes, springs, motors) to
+solve open-ended puzzles and to build freely in a sandbox.
+
+The core loop from the brief is the product: **Imagine → Draw → Build → Simulate
+→ Observe → Discover → Improve.** Everything else (modes, campaign, science lab)
+is a different framing of that same loop on the same systems.
+
+### How I read the brief
+
+1. **The drawing engine is the product.** If drawing a ramp and rolling a ball
+   down it does not feel good on a tablet, nothing else matters. It gets the most
+   time and the earliest testing.
+2. **The brief describes a multi-release product, not a first release.** It lists
+   9 game modes, ~29 component types, 8 worlds and 120 levels, and also says
+   (§3.12, §11, §20) to prefer fewer polished systems, to ship 20–25 real levels
+   first, and to unlock things only when their physics exists. I take the second
+   instruction as binding and treat the long lists as the roadmap.
+3. **"Every visible feature must work" (§3.9) is a hard rule.** A mode, tool or
+   component does not appear in the UI until it is functional and tested. The
+   menu grows milestone by milestone.
+4. **An original game in the draw-to-physics genre.** The brief names several
+   existing games as inspiration and also says not to copy them. We share the
+   genre mechanic (drawings become physics objects) and nothing else: the name,
+   art style, characters, levels and interface are our own.
+5. **"Artifact environment" means a static website.** The brief was written for a
+   sandboxed artifact. You have asked for a web game in a GitHub repo, so I read
+   those cautions as: no runtime CDN or network dependencies, everything bundled,
+   works offline once loaded, storage via the browser with JSON export as backup.
+
+### Naming
+
+The brief's title says "Crayon Workshop" and its body says "Physics Workshop". I
+use **Physics Workshop** throughout, which also keeps the name clear of the
+games that inspired it. Easy to change (see §14).
+
+---
+
+## 2. Scope: first release vs. roadmap
+
+### First public release ("v1") — end of Milestone 3
+
+| Area | Included in v1 |
+| --- | --- |
+| Drawing | Freehand (open + closed), line, rectangle, circle, polygon; eraser; select / move / rotate / resize / duplicate; colour; thickness |
+| Drawing assistance | Straight-line assist, circle correction, endpoint snapping, grid snapping (all optional toggles) |
+| Object kinds | Dynamic, fixed, decorative; visually distinct |
+| Physics | Gravity, friction, restitution, density, stacking, sleeping, fast-object tunnelling protection, speed control, single step |
+| Materials | Wood, steel, stone, rubber, foam, ice (behavioural differences, tested) |
+| Components | Ball, weight, wheel + axle, pivot/hinge, fixed joint, anchor, rope, spring, motor |
+| Modes | **Adventure** (24 levels, 3 worlds), **Sandbox**, **Marble Run Studio**, **Inventor Workshop** |
+| Sim controls | Build mode, Live Draw mode, play / pause / reset / restart / slow motion / step, undo / redo, clear |
+| Persistence | Progress, settings, saved scenes and inventions in browser storage; JSON export / import |
+| UI | Tablet-landscape first; desktop and phone supported; zoom / pan; 3 complexity levels; 3 themes |
+| Feedback | Synthesized sound effects, completion celebration, hints |
+| Accessibility | Reduced motion, high contrast, sound toggles, large touch targets, non-colour-only indicators |
+
+### Roadmap (after v1, in this order)
+
+| Milestone | Adds |
+| --- | --- |
+| M4 | Chain Reaction Workshop, Engineering Challenges, Rescue Missions, Level Creator, blueprint library with thumbnails, breakable materials (cardboard, glass), trapdoors, launchers, trampolines, one-way gates, conveyors, sensors + switches |
+| M5 | Science Lab, measurement overlays (vectors, centre of mass, traces, graphs), simulation rewind, wind / fans / thrusters, magnets, buoyancy, gears, pulleys, pistons / sliders, visual automation ("WHEN … THEN …"), Worlds 4–8 as their physics lands |
+| M6 | Remaining themes, music, narration, local profiles, turn-taking play, PWA install / offline, performance and onboarding polish |
+
+### Things I propose **not** to do, or to do differently
+
+- **120 levels is a capacity target, not a commitment.** The level format and
+  world map support it; content is added only when it is distinct and tested.
+- **Fabric / soft materials** (§7 "advanced") are out of scope. Rigid-body
+  engines do them poorly and they would compromise stability.
+- **Narration** uses the browser's built-in speech synthesis if we do it at all.
+  Its quality varies by device, so it is M6 and optional.
+- **Creativity is not auto-judged** (§13 agrees). Achievements are measurable:
+  "solved with ≤ 3 objects", "solved using a motor", "solved 3 different ways"
+  (different component sets), "chain of 5 distinct events".
+- **Simulation rewind is view-only and bounded** (last ~30 s). You can scrub and
+  watch; you cannot resume physics from the middle of a recording.
+- **No online features.** No accounts, analytics, ads, or network calls.
+
+---
+
+## 3. Technology choices
+
+| Concern | Choice | Why |
+| --- | --- | --- |
+| Language / build | TypeScript, Vite | Type safety for a large codebase; output is plain static files |
+| Physics | **Planck.js** (Box2D port, bundled from npm) | See below |
+| Rendering | Canvas 2D for the world; DOM / SVG for menus and toolbars | Canvas suits textured crayon strokes; DOM gives accessible, responsive UI cheaply |
+| UI layer | Preact + signals | ~4 kB, component reuse, no heavy framework |
+| Input | Pointer Events (with coalesced events for smooth strokes) | One path for finger, stylus, mouse |
+| Audio | Web Audio, synthesized | No asset downloads; small |
+| Storage | IndexedDB (scenes, inventions) + localStorage (settings), JSON export / import | Works on any static host |
+| Tests | Vitest (unit + headless physics), Playwright (real pointer input in Chromium) | See §11 |
+| Hosting | GitHub Pages, deployed by a GitHub Action from `main` | Free, static, matches the repo |
+
+### Why Planck.js over Matter.js and Rapier
+
+The brief (§6) asks me to choose an established engine and verify it works. The
+game's hardest requirements are stable stacking, joints that do not explode,
+marbles that roll smoothly on drawn tracks, and fast objects that do not tunnel.
+
+- **Planck.js** is a JavaScript port of Box2D. It has the full joint set this
+  design needs (revolute with motor and limits, weld, distance with spring,
+  rope, prismatic, wheel, pulley, gear), continuous collision for fast bodies,
+  sleeping, solid stacking, and per-contact hooks that make conveyors, one-way
+  gates and breakable parts straightforward. Pure JS, no WASM loading step.
+- **Matter.js** is friendlier but its constraints are soft, stacking is
+  jittery, and it has no continuous collision detection. Those are exactly the
+  failure modes §21 tells us to prevent.
+- **Rapier** is fast and robust but ships as WASM, and lacks gear and pulley
+  joints. Reasonable fallback if Planck performance disappoints.
+
+The engine sits behind a `PhysicsAdapter` interface (§5.1 below), so swapping it
+later touches one module. **Milestone 0 includes a spike that proves the choice**
+(stack of 10 boxes at rest, marble on a drawn curve, motorised car, 200-body
+scene at 60 fps on a mid-range tablet) before anything is built on top of it.
+
+---
+
+## 4. The drawing engine
+
+This is the highest-risk, highest-value system.
+
+### 4.1 Stroke pipeline
+
+```
+pointer events → sample → smooth → simplify → classify → validate → build shape → body
+```
+
+1. **Sample.** Collect pointer positions (including coalesced events) in world
+   coordinates, enforcing a minimum spacing so slow strokes do not flood points.
+2. **Smooth.** Light smoothing to remove finger jitter without rounding
+   intentional corners.
+3. **Simplify.** Ramer–Douglas–Peucker with a tolerance tied to stroke thickness
+   and zoom. Typical result: 10–40 points per stroke.
+4. **Classify.**
+   - *Closed* if the endpoints are near each other relative to stroke length
+     (or the stroke crosses its own start). Closed strokes become **solids**.
+   - Otherwise *open*. Open strokes become **thick lines** (ramps, hooks, tracks).
+   - If shape recognition is enabled: near-straight → line, near-circular →
+     circle, near-rectangular → rectangle. Always optional, always undoable
+     back to the raw stroke.
+5. **Validate.** Reject or repair: too short, too small an area, too many
+   points, zero-length segments, collinear runs.
+6. **Build collision geometry.**
+   - *Closed:* resolve self-intersections by keeping the outer outline, then
+     decompose the (possibly concave) polygon into convex pieces within the
+     engine's vertex limit. All pieces are fixtures on **one compound body**, so
+     mass and centre of mass come out correctly from the true area.
+   - *Open:* one thin box fixture per segment plus a circle at each joint, at the
+     drawn thickness. This is what makes the collision shape match what you see
+     and keeps marbles from snagging at segment joins. Static tracks additionally
+     use a smooth edge chain along the top surface for seamless rolling.
+7. **Fallback.** If decomposition fails, the stroke falls back to its convex
+   hull, and if that fails it is rejected with a gentle "scribble poof"
+   animation. A bad drawing never produces an invisible or unstable body.
+
+### 4.2 Visual vs. physical geometry
+
+Each drawn object keeps **two representations**: the lightly smoothed original
+stroke for rendering (so it still looks like *your* drawing) and the simplified
+geometry for collision. Both are stored in body-local coordinates and move
+together. A debug overlay (Master Inventor) draws the collision outline so any
+mismatch is visible and testable.
+
+### 4.3 Guard rails
+
+- Minimum size and minimum mass for dynamic bodies; maximum velocity clamp.
+- Per-scene caps on bodies and fixtures, with a friendly message near the limit.
+- New dynamic objects drawn overlapping existing ones are allowed (it is how you
+  wedge things) but are depenetrated gently rather than exploding.
+- Small fast bodies (marbles) use continuous collision.
+
+### 4.4 Object kinds
+
+| Kind | Behaviour | Look |
+| --- | --- | --- |
+| Dynamic | Falls, collides | Solid crayon fill |
+| Fixed | Collides, never moves | Hatched fill + small pin marks |
+| Decorative | No physics | Lighter, pencil-only outline |
+
+Selected by a three-way toggle on the toolbar, changeable later in the inspector.
+
+---
+
+## 5. Architecture
+
+### 5.1 Modules
+
+```
+src/
+  core/          app state, event bus, schema versions
+  physics/       PhysicsAdapter interface + Planck implementation
+  scene/         scene document model, serialization, migrations
+  drawing/       stroke pipeline, shape tools, assists
+  construction/  joints, component registry, attach / snap logic
+  materials/     material registry
+  sim/           fixed-step loop, speed control, recording
+  objectives/    goal predicates + evaluator
+  render/        canvas renderer, crayon brush, themes, overlays
+  input/         pointer / gesture manager, camera
+  audio/         synthesized sound manager
+  modes/         mode configs (adventure, sandbox, marble, workshop, …)
+  levels/        level data + world map + reference solutions
+  save/          storage, export / import
+  ui/            menus, toolbar, inspector, HUD (Preact)
+```
+
+Rules that keep it extensible (§3.10, §19):
+
+- **Rendering, input, physics, scene data and app state never import each
+  other's internals.** They communicate through the scene document and events.
+- **A game mode is a configuration, not a code path.** A mode supplies: scene
+  source, allowed tools / materials / components, objectives, budget rules, and
+  HUD options. Sandbox is "everything allowed, no objective"; an adventure level
+  is "this scene, these tools, this goal".
+- **Materials and components are registry entries.** Adding "magnet" means
+  adding one definition (properties, icon, renderer, optional per-step
+  behaviour), not editing the core.
+
+### 5.2 The scene document is the single source of truth
+
+A scene is a plain, versioned JSON document:
+
+```jsonc
+{
+  "schema": 1,
+  "world":   { "gravity": [0, -9.8], "bounds": [...], "theme": "sketchbook" },
+  "bodies":  [ { "id", "kind", "material", "shapes", "stroke", "pose", "props" } ],
+  "joints":  [ { "id", "type", "a", "b", "anchors", "params" } ],
+  "parts":   [ { "id", "type": "motor", "target", "params" } ],
+  "goals":   [ { "type": "bodyInZone", "body": "ball", "zone": "star" } ],
+  "rules":   { "tools": [...], "materials": [...], "budget": {...}, "noDrawZones": [...] }
+}
+```
+
+- **Build mode edits the document.** The physics world is *derived* from it.
+- **Play** instantiates a fresh physics world from the document.
+- **Reset** throws the world away and re-derives it. This is why resetting can
+  never lose your construction (§9), by construction rather than by care.
+- **Undo / redo** is a history of document snapshots (structurally shared, so
+  cheap). It is separate from simulation state, as §9 requires.
+- **Live Draw** adds the new object to both the running world and the document
+  at the pose it was drawn, so it survives reset and is undoable.
+- **Save / load / export / blueprints / custom levels** are all this one format.
+  Schema migrations run on load.
+
+### 5.3 Simulation loop
+
+Fixed timestep (60 Hz physics, sub-stepped solver) driven by an accumulator, so
+behaviour is identical on 60 Hz and 120 Hz displays and reference solutions
+replay deterministically enough to test. Speed control scales how many steps run
+per frame (0.25× to 2×); single-step runs exactly one. Rendering interpolates
+between steps.
+
+### 5.4 Objectives
+
+Goals are declarative predicates evaluated against real physics state each step:
+
+`bodyInZone` · `bodiesTouch` · `allInContainer(n)` · `restingFor(seconds)` ·
+`heightAbove` · `distanceTravelled` · `survives(maxImpulse)` (fragile cargo) ·
+`eventCount(n)` (chain reactions) · `switchSequence` · `withinBudget`
+
+Most require the condition to **hold for a short time** (e.g. the ball rests in
+the cup for 1 s) to avoid false wins from fly-bys (§21). Levels can combine
+goals and mark some as optional stars.
+
+---
+
+## 6. Materials
+
+Starting values, to be tuned by test. These are a *game model*, not real-world
+constants, and the UI will not claim otherwise (§7).
+
+| Material | Density | Friction | Bounce | Notes |
+| --- | --- | --- | --- | --- |
+| Wood | 0.6 | 0.5 | 0.2 | Default |
+| Steel | 7.8 | 0.4 | 0.1 | Heavy |
+| Stone | 2.6 | 0.8 | 0.05 | Heavy, grippy |
+| Rubber | 1.1 | 0.9 | 0.8 | Bouncy |
+| Foam | 0.1 | 0.6 | 0.3 | Very light |
+| Ice | 0.9 | 0.02 | 0.05 | Slippery |
+| Cardboard (M4) | 0.2 | 0.5 | 0.1 | Breaks under load |
+| Glass (M4) | 2.5 | 0.2 | 0.1 | Shatters on impact |
+
+Each material has its own crayon texture and icon shape (not colour alone).
+Breaking (M4) is driven by contact impulse exceeding the material's strength;
+the body splits along its existing convex pieces. Master Inventor exposes
+density / friction / bounce / fixed sliders per object.
+
+---
+
+## 7. Mechanical components
+
+Every component maps to real engine behaviour. Nothing decorative ships.
+
+| Component | Implementation | Milestone |
+| --- | --- | --- |
+| Ball, weight, beam | Prefab bodies | M1 |
+| Pivot / hinge, axle | Revolute joint | M3 |
+| Wheel | Circle body + revolute joint | M3 |
+| Fixed joint | Weld joint | M3 |
+| Anchor | Joint to the world | M3 |
+| Rope | Chain of short links + max-length limit | M3 |
+| Spring | Distance joint with stiffness / damping | M3 |
+| Motor | Revolute joint motor (speed, torque, direction) | M3 |
+| Lever, seesaw | Template: beam + pivot | M3 |
+| Trampoline, launcher, trapdoor, one-way gate, conveyor | Contact hooks / joints | M4 |
+| Switch, sensor, timer | Sensor fixtures + signal wiring | M4 |
+| Fan, thruster, magnet | Per-step force fields | M5 |
+| Gear, pulley, piston, slider, brake | Gear / pulley / prismatic joints | M5 |
+
+**Attaching:** drag a component onto the canvas; valid attachment points on the
+bodies beneath it highlight; dropping over two overlapping bodies joins them,
+over one body joins it to the background. Works identically on freehand shapes.
+
+**Assemblies / blueprints:** a selection of bodies + joints saved as a scene
+fragment. Starter set for v1: simple car, seesaw, pendulum, catapult. Bridge,
+crane, marble launcher and motorised platform follow in M4.
+
+---
+
+## 8. Game modes in v1
+
+**Sandbox.** Blank page, all tools, adjustable gravity, a handful of example
+scenes to take apart. Save / load scenes.
+
+**Adventure.** 24 levels across three worlds (list in §9). World map as a
+sketchbook spread; finishing a level unlocks the next two, so one stuck level
+never blocks progress. Each level stores best solutions and earned stars.
+
+**Marble Run Studio.** Sandbox configuration tuned for tracks: marble dispenser
+with multi-marble and timed release, catcher / goal cup, smooth-track drawing
+on by default. Funnels, loops and branches are drawn, not placed. Elevators and
+gates arrive with motors (M3) and switches (M4).
+
+**Inventor Workshop.** Component-focused sandbox with templates (car, seesaw,
+catapult, pendulum) and short build prompts ("make a car that climbs the hill").
+
+Modes added later appear on the menu only when playable.
+
+---
+
+## 9. Adventure: the first 24 levels
+
+Every level must have **at least two materially different solutions**, each
+recorded as a reference solution and replayed in automated tests (§11).
+
+### World 1 — Doodle Meadows (drawing, gravity, ramps)
+
+| # | Working title | Idea | Two of the ways to solve it |
+| --- | --- | --- | --- |
+| 1 | First Mark | Ball on a ledge, star just below | Draw anything that nudges it; draw a ramp |
+| 2 | Downhill | Star far to the right | Long ramp; staircase of blocks |
+| 3 | Mind the Gap | Small pit between ball and star | Bridge line; fill the pit |
+| 4 | Up and Over | Wall in the way | Ramp over; drop a weight to launch from a slope |
+| 5 | Heavy Drawing | Ball must be pushed uphill slightly | Drop a big shape behind it; draw a wedge under it |
+| 6 | Curveball | Star under an overhang | Curved chute; bounce off a drawn wall |
+| 7 | Catch! | Ball falls; land it in a cup | Funnel; deflector plank |
+| 8 | Two Stars | Collect both stars in one run | One long track; two separate drops |
+| 9 | Slippery | Ice floor, ball overshoots | Draw a stopper; draw a bowl |
+| 10 | Bounce House | Star high up, rubber available | Rubber pad; tall ramp + drop weight |
+
+### World 2 — Tinker Town (wheels, hinges, levers)
+
+| # | Working title | Idea | Two of the ways to solve it |
+| --- | --- | --- | --- |
+| 11 | Wheels On | Deliver a crate down a road | Draw a cart; draw a sled on a ramp |
+| 12 | Seesaw | Lift the ball onto a shelf | Lever + drop weight; ramp + rolling weight |
+| 13 | Swing | Knock the ball with a pendulum | Hinged hammer; drop a block instead |
+| 14 | Drawbridge | Lower a hinged bridge for a cart | Weight on the bridge; knock out its prop |
+| 15 | Hill Climber | Motor car over a bump | Big wheels; long wheelbase; build a ramp |
+| 16 | Flinger | Launch ball over a tall wall | Catapult; spring launcher |
+| 17 | Special Delivery | Carry fragile cargo downhill | Cushioned cart; gentle long ramp |
+| 18 | Clockwork | Motor must tap three bells | Spinning arm; cam pushing a ball along |
+
+### World 3 — Bridgewood Valley (structures, ropes, counterweights)
+
+| # | Working title | Idea | Two of the ways to solve it |
+| --- | --- | --- | --- |
+| 19 | Plank Bridge | Cart must cross a ravine | Beam + supports; arch from below |
+| 20 | Hang On | Wide gap, anchors above | Rope-suspended deck; cantilever with counterweight |
+| 21 | Counterweight | Raise a platform with cargo | Rope over a peg + weight; lever |
+| 22 | Tower Time | Reach a high star, hold 3 s | Stack blocks; braced frame |
+| 23 | Rope Swing | Swing the ball across | Rope pendulum; bridge it anyway |
+| 24 | The Crossing | Fox must reach the far bank | Bridge; raft-like cart on a rope; ramp jump |
+
+Level 24 previews Rescue Missions: the fox is a physical body with a goal zone,
+not a scripted animation (§10.G).
+
+**Hints** are three-step and optional: a nudge ("what could the ball roll
+on?"), a ghost sketch of one possible shape, then a full example solution the
+player can watch. Hints never cost anything.
+
+---
+
+## 10. Look, feel, and interface
+
+### 10.1 Art direction
+
+An illustrated sketchbook, generated procedurally so it stays crisp at any zoom
+and needs no large image assets:
+
+- **Paper:** warm off-white with subtle generated grain, drawn once to an
+  offscreen canvas and tiled.
+- **Crayon strokes:** each stroke is stamped along its path with a grainy brush
+  texture, slight width and opacity variation, and a waxy edge. Fills are loose
+  hatching inside the outline rather than flat colour.
+- **Level scenery:** hand-drawn-style SVG (hills, trees, water, the fox) in a
+  restrained pencil-and-watercolour palette that sits visually *behind* play
+  objects so interactive things always read first.
+- **UI:** paper-tab toolbars, pencil-drawn icons, one display typeface with a
+  hand-lettered feel plus one highly readable body face (both open-licensed and
+  bundled). No emoji icons, no glass effects, no dashboard cards.
+- **Motion:** squash on impact, chalk-dust puffs on collisions, a star that
+  "inks in" on completion. All disabled under reduced motion.
+
+Themes are token sets (paper, ink, grid, palette). v1: **Classic Sketchbook,
+Graph Paper, Chalkboard**. Blueprint, Whiteboard, Watercolour and Dark Lab in M6.
+
+### 10.2 Play screen layout (tablet landscape)
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│ ‹ Menu   Goal: get the ball to the star        ? Hint   ⚙   │
+├───┬──────────────────────────────────────────────────────┬───┤
+│ T │                                                      │ P │
+│ o │                                                      │ a │
+│ o │                    CANVAS                            │ r │
+│ l │                                                      │ t │
+│ s │                                                      │ s │
+├───┴──────────────────────────────────────────────────────┴───┤
+│  ↶ ↷      ▶ Play   ⟲ Reset   ½×   ▸| Step      🗑 Clear      │
+└──────────────────────────────────────────────────────────────┘
+```
+
+(Symbols above are placeholders for drawn icons.) Both side rails collapse to a
+thin tab; the canvas takes everything left over. The inspector appears as a
+small popover next to a selected object, not as a permanent panel. On phones the
+rails become a single bottom sheet.
+
+### 10.3 Complexity levels
+
+| | Little Inventor | Explorer | Master Inventor |
+| --- | --- | --- | --- |
+| Tools | Crayon, eraser, ball, 3 colours | All drawing tools, materials, components | + precise numeric controls, snapping options |
+| Labels | Icons only, large | Icons + short labels | Icons + labels + values |
+| Assists | Shape recognition and snapping on | Optional | Optional, plus grid / angle settings |
+| Extras | Big undo, auto-recover | Hints, explanations | Property sliders, debug / measurement overlays |
+
+A setting, changeable at any time; it never locks content.
+
+### 10.4 Touch and camera
+
+- One finger / stylus / left mouse: the active tool.
+- Two fingers: pan and pinch-zoom. A second finger landing mid-stroke cancels
+  the stroke rather than committing a stray line.
+- Mouse: wheel zooms at the cursor, middle-drag or space-drag pans.
+- Browser scrolling, pull-to-refresh and page zoom are suppressed on the canvas.
+- All input goes through one screen→world transform in the camera module, which
+  is what the "draw while zoomed and panned" tests exercise.
+- Touch targets are at least 44 px; 56 px in Little Inventor.
+
+### 10.5 Sound
+
+Synthesized with Web Audio: soft crayon scratch while drawing (pitch follows
+speed), wooden / metallic / rubbery knocks scaled by impact strength and
+rate-limited so piles do not machine-gun, rolling rumble for marbles, a gentle
+chime on completion. Separate sound and music toggles; music itself is M6.
+
+---
+
+## 11. Testing and quality
+
+Testing is part of each milestone, not a phase at the end.
+
+| Layer | Tool | Covers |
+| --- | --- | --- |
+| Unit | Vitest | Stroke pipeline (closure, simplification, decomposition, degenerate input), serialization round-trips and migrations, objective predicates, undo history |
+| Headless physics | Vitest + Planck (no browser) | Stacking stays at rest; ball rolls a drawn ramp without snagging or tunnelling; joints stay bounded; material ordering (ice slides further than stone, rubber bounces higher than wood) |
+| **Level solvability** | Headless replay | Every level's ≥ 2 reference solutions reach the goal; an *empty* attempt does **not** (guards against false completion) |
+| End-to-end | Playwright, real pointer events | Each item in the brief's §21 list: draw straight / curved ramp, closed irregular shape, bridge a gap, wheel on chassis, hinge, spring, motor, reset keeps construction, undo / redo, save / restore, draw while zoomed and panned, window resize, scribble / huge stroke handling, 200-object scene, mode switching |
+| Performance | Scripted scenes | Frame time budget at 100 / 200 / 400 bodies |
+| Manual | Real tablet + phone | Feel of drawing, palm / multi-touch behaviour, readability |
+
+CI (GitHub Actions) runs type-check, unit, headless physics, level solvability
+and the Playwright suite on every push, and deploys `main` to GitHub Pages only
+when green.
+
+In progress reports I will distinguish **executed tests** from **reasoning**,
+as §21 asks. Real-device touch feel is the one thing I cannot verify myself and
+will need you for.
+
+---
+
+## 12. Milestones
+
+Each milestone ends with a deployed, playable build and a short review with you.
+
+| # | Milestone | Delivers | Done when |
+| --- | --- | --- | --- |
+| **M0** | Foundations | Repo scaffold, CI, Pages deploy, physics-engine spike, scene schema v1, camera + input skeleton | Spike criteria in §3 pass; empty canvas pans and zooms on a tablet |
+| **M1** | Draw and simulate (brief Phase 1) | Stroke pipeline, shape tools, object kinds, 6 materials, build / play / reset / step / speed, Live Draw, undo / redo, select / move / rotate / resize / duplicate / erase, crayon renderer, Sandbox, save / load / export | You can draw a ramp, a bowl and a blob, drop balls on them, reset, undo, zoom and reload without surprises |
+| **M2** | Puzzle game (brief Phase 2) | Objective evaluator, level format, World 1 (10 levels), hints, completion flow, world map, progress saving, main menu, sound effects, complexity levels, first achievements | World 1 is fun start to finish for a first-time player; all reference solutions pass |
+| **M3** | Mechanical workshop (brief Phase 3) → **v1** | Wheels, hinges, welds, anchors, ropes, springs, motors, attach UX, starter blueprints, Worlds 2–3 (14 levels), Inventor Workshop, Marble Run Studio, themes, accessibility pass | Full §21 checklist passes in automated tests |
+| **M4** | Creative modes (Phase 4) | Chain Reactions, Engineering Challenges, Rescue Missions, Level Creator, blueprint library, breakables, sensors / switches and M4 components | Each new mode has real content and tests |
+| **M5** | Education and advanced (Phase 5) | Science Lab, overlays, rewind, forces (wind, magnets, buoyancy), gears / pulleys / pistons, visual automation, further worlds | Each world unlocks only with its physics |
+| **M6** | Polish (Phase 6) | Remaining themes, music, narration, profiles, turn-taking, PWA, onboarding, performance | — |
+
+M0–M3 are the committed plan. M4–M6 will be re-planned after v1 based on what
+playing it teaches us.
+
+---
+
+## 13. Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| Freehand shapes produce unstable or mismatched collision | Validation + fallback chain (§4.1), debug overlay, fuzz tests feeding random scribbles through the pipeline |
+| Marbles snag on drawn-track joints | Rounded segment joins and smooth edge chains; dedicated rolling test |
+| Touch drawing feels laggy or mis-registers | Coalesced pointer events, immediate stroke preview independent of physics, early real-device testing in M1 |
+| Scope creep from the brief's breadth | "Visible means working" rule; menu grows per milestone; roadmap re-planned after v1 |
+| Performance with many drawn objects | Fixture budgets, sleeping, stroke textures cached per object, perf scenes in CI |
+| Levels with only one real solution | Two recorded reference solutions required per level before it ships |
+| Browser storage cleared by the user or OS | Export / import to file; UI says plainly that saves live in this browser |
+
+---
+
+## 14. Decisions I need from you
+
+1. **Name.** "Physics Workshop" (my default), "Crayon Workshop", or something
+   else?
+2. **Scope.** Is v1 = M0–M3 as described in §2 the right first target, or do you
+   want something pulled forward (e.g. Level Creator) or pushed back?
+3. **Stack.** TypeScript + Vite + Planck.js + Preact, with a build step. The
+   alternative is zero-build plain JavaScript files, which is simpler to host
+   but harder to keep reliable at this size. OK to proceed with the former?
+4. **Hosting.** Deploy to GitHub Pages from `main` via GitHub Actions?
+5. **Branching.** Push milestones straight to `main`, or work on a branch and
+   open a pull request per milestone for you to review?
+6. **Devices.** Which tablets / phones will you test on? That sets the
+   performance target and which browser quirks I prioritise.
+7. **Brief in the repo.** Should I commit `physics.md` alongside this file (e.g.
+   as `docs/BRIEF.md`) so the section references resolve?
+8. **Level list.** Any levels in §9 you want changed, cut, or themed differently
+   before I build them?
