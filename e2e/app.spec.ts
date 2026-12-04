@@ -211,6 +211,8 @@ test.describe('drawing becomes physics', () => {
 test.describe('bad input is handled gently', () => {
   test('taps, specks and wild scribbles never break anything', async ({ page }) => {
     desktopOnly();
+    // Sending 1,600 separate pointer moves takes most of the default 30 seconds by itself.
+    test.setTimeout(90_000);
     await page.mouse.click(...(await at(page, 0, 4)));
     await drag(page, [[1, 4], [1.02, 4.01]]);
     expect(await bodies(page)).toHaveLength(0);
