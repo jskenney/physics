@@ -2,26 +2,46 @@ import { describe, expect, it } from 'vitest';
 import { NO_BUILD } from '../src/levels/kit';
 import { attempt, withPieces } from '../src/levels/play';
 import { WORLD1 } from '../src/levels/world1';
+import { MarbleRun, marbleStart, insideCup, CUP, DISPENSER } from '../src/levels/marbles';
+import { PROMPTS } from '../src/levels/prompts';
 import { WORLD2 } from '../src/levels/world2';
+import { WORLD3 } from '../src/levels/world3';
+import { INVENTIONS } from '../src/save/progress';
+import { Simulation } from '../src/sim/simulation';
+import type { LevelDef } from '../src/levels/kit';
 import { Evaluator } from '../src/objectives/evaluator';
 import type { BodyState } from '../src/physics/adapter';
 import { createPlanckWorld } from '../src/physics/planck';
 import { emptyScene, validateScene, type GoalDef } from '../src/scene/schema';
 
-const LEVELS = [...WORLD1, ...WORLD2];
+const LEVELS = [...WORLD1, ...WORLD2, ...WORLD3];
 
 describe('Adventure levels', () => {
-  it('has ten levels in World 1 and eight in World 2, numbered in order with unique ids', () => {
+  it('has ten levels in World 1, eight in World 2 and six in World 3, numbered in order with unique ids', () => {
     expect(WORLD1).toHaveLength(10);
     expect(WORLD2).toHaveLength(8);
-    expect(new Set(LEVELS.map((l) => l.id)).size).toBe(18);
+    expect(WORLD3).toHaveLength(6);
+    for (const l of WORLD3) expect(l.world).toBe(3);
+    expect(new Set(LEVELS.map((l) => l.id)).size).toBe(24);
     LEVELS.forEach((l, i) => expect(l.number).toBe(i + 1));
     for (const l of WORLD1) expect(l.world).toBe(1);
     for (const l of WORLD2) expect(l.world).toBe(2);
   });
 
-  for (const level of LEVELS) {
-    describe(`${level.number}. ${level.title}`, () => {
+  for (const level of LEVELS) checkLevel(level, 2);
+});
+
+describe('Inventor Workshop challenges', () => {
+  it('are numbered in order, have unique ids, and match the count the achievement asks for', () => {
+    expect(PROMPTS).toHaveLength(INVENTIONS);
+    PROMPTS.forEach((p, i) => expect(p.number).toBe(i + 1));
+    expect(new Set([...LEVELS, ...PROMPTS].map((l) => l.id)).size).toBe(LEVELS.length + PROMPTS.length);
+  });
+  for (const prompt of PROMPTS) checkLevel(prompt, 1);
+});
+
+function checkLevel(level: LevelDef, solutions: number) {
+    describe(`${level.id} ${level.title}`, () => {
       it('is a valid scene with a ball and a goal', () => {
         const doc = level.scene();
         expect(() => validateScene(JSON.parse(JSON.stringify(doc)))).not.toThrow();
@@ -33,8 +53,8 @@ describe('Adventure levels', () => {
         expect(attempt(level, NO_BUILD, createPlanckWorld, 25).solved).toBe(false);
       });
 
-      it('has at least two different solutions, built only from allowed materials and parts', () => {
-        expect(level.solutions.length).toBeGreaterThanOrEqual(2);
+      it('has recorded solutions, built only from allowed materials and parts', () => {
+        expect(level.solutions.length).toBeGreaterThanOrEqual(solutions);
         for (const s of level.solutions) {
           const build = s.build();
           for (const b of build.bodies) expect(level.rules.materials).toContain(b.material);
@@ -57,8 +77,7 @@ describe('Adventure levels', () => {
         expect(withPieces(level, NO_BUILD).bodies.length).toBe(level.scene().bodies.length);
       });
     });
-  }
-});
+}
 
 describe('goal evaluator', () => {
   const doc = emptyScene();
@@ -110,10 +129,84 @@ describe('goal evaluator', () => {
 
 describe('level scenery', () => {
   it('is all locked, so players cannot erase the puzzle itself', () => {
-    for (const level of LEVELS) {
+    for (const level of [...LEVELS, ...PROMPTS]) {
       const doc = level.scene();
       for (const b of doc.bodies) expect(b.locked, `${level.id} ${b.id}`).toBe(true);
       for (const j of doc.joints) expect(j.locked, `${level.id} ${j.id}`).toBe(true);
     }
+  });
+});
+
+describe('Marble Run Studio', () => {
+  const play = (count: number, gap: number, change: (doc: ReturnType<typeof marbleStart>) => ReturnType<typeof marbleStart> = (d) => d) => {
+    const doc = validateScene(change(marbleStart()));
+    const sim = new Simulation(doc, createPlanckWorld);
+    const run = new MarbleRun();
+    run.count = count;
+    run.gap = gap;
+    const cheers: number[] = [];
+    for (let i = 0; i < 60 * 45 && !run.complete; i++) {
+      sim.stepOnce();
+      cheers.push(run.step(doc, sim).length);
+    }
+    return { run, sim, cheers };
+  };
+
+  it('the starting run is a valid scene with a dispenser and a cup', () => {
+    const doc = validateScene(JSON.parse(JSON.stringify(marbleStart())));
+    expect(doc.bodies.find((b) => b.id === DISPENSER)?.kind).toBe('decor');
+    expect(doc.bodies.find((b) => b.id === CUP)?.kind).toBe('fixed');
+  });
+
+  for (const [count, gap] of [[1, 1], [3, 1], [5, 0.4], [10, 0.4], [10, 2]] as const) {
+    it(`brings ${count} marble(s) home through the starting run, released ${gap} s apart`, () => {
+      const { run, cheers } = play(count, gap);
+      expect(run.released).toHaveLength(count);
+      expect(run.home.size).toBe(count);
+      // Each marble is counted exactly once.
+      expect(cheers.reduce((a, b) => a + b, 0)).toBe(count);
+    });
+  }
+
+  it('releases marbles on time, one per gap, and never more than asked for', () => {
+    const doc = validateScene(marbleStart());
+    const sim = new Simulation(doc, createPlanckWorld);
+    const run = new MarbleRun();
+    run.count = 3;
+    run.gap = 2;
+    const at: number[] = [];
+    for (let i = 0; i < 60 * 8; i++) {
+      sim.stepOnce();
+      const before = run.released.length;
+      run.step(doc, sim);
+      if (run.released.length > before) at.push(sim.time);
+    }
+    expect(at.map((t) => Math.round(t))).toEqual([0, 2, 4]);
+    run.reset();
+    expect(run.released).toEqual([]);
+    expect(run.home.size).toBe(0);
+  });
+
+  it('lets nothing go without a dispenser, and counts nothing without a cup', () => {
+    expect(play(3, 0.4, (d) => ({ ...d, bodies: d.bodies.filter((b) => b.id !== DISPENSER) })).run.released).toHaveLength(0);
+    const noCup = play(3, 0.4, (d) => ({ ...d, bodies: d.bodies.filter((b) => b.id !== CUP) })).run;
+    expect(noCup.released).toHaveLength(3);
+    expect(noCup.home.size).toBe(0);
+  });
+
+  it('marbles leave no trace in the construction: a reset clears them away', () => {
+    const { run, sim } = play(3, 0.4);
+    const id = run.released[0]!.id;
+    expect(sim.state(id)).toBeDefined();
+    sim.reset();
+    expect(sim.state(id)).toBeUndefined();
+  });
+
+  it('knows the inside of the cup wherever it has been moved or turned', () => {
+    expect(insideCup({ x: 0, y: 0, angle: 0 }, { x: 0.5, y: 0.5 })).toBe(true);
+    expect(insideCup({ x: 0, y: 0, angle: 0 }, { x: 1.2, y: 0.5 })).toBe(false);
+    expect(insideCup({ x: 0, y: 0, angle: 0 }, { x: 0, y: -0.2 })).toBe(false);
+    expect(insideCup({ x: 10, y: 3, angle: Math.PI / 2 }, { x: 9.5, y: 3.4 })).toBe(true);
+    expect(insideCup({ x: 10, y: 3, angle: Math.PI / 2 }, { x: 10.5, y: 3.4 })).toBe(false);
   });
 });

@@ -1,3 +1,5 @@
+import type { ThemeId } from '../render/theme';
+
 export type Complexity = 'little' | 'explorer' | 'master';
 
 export interface LevelRecord {
@@ -19,15 +21,26 @@ export interface Progress {
   drawn: number;
   /** Total parts (wheels, pins, glue, motors, springs, ropes) ever attached. */
   parts: number;
+  /** Inventor Workshop challenges finished. */
+  inventions: string[];
+  /** Most marbles ever brought home in one Marble Run. */
+  marbles: number;
 }
 
 export interface Prefs {
   sound: boolean;
   complexity: Complexity;
+  theme: ThemeId;
+  /** Stronger outlines and darker text. */
+  contrast: boolean;
+  /** Larger buttons everywhere. */
+  bigButtons: boolean;
+  /** Still pictures instead of small animations; null follows the device's own setting. */
+  reduceMotion: boolean | null;
 }
 
-export const emptyProgress = (): Progress => ({ levels: {}, unaided: [], achievements: {}, drawn: 0, parts: 0 });
-export const defaultPrefs = (): Prefs => ({ sound: true, complexity: 'explorer' });
+export const emptyProgress = (): Progress => ({ levels: {}, unaided: [], achievements: {}, drawn: 0, parts: 0, inventions: [], marbles: 0 });
+export const defaultPrefs = (): Prefs => ({ sound: true, complexity: 'explorer', theme: 'sketchbook', contrast: false, bigButtons: false, reduceMotion: null });
 
 const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : fallback);
 
@@ -45,6 +58,8 @@ export function parseProgress(json: string | null): Progress {
     for (const [id, t] of Object.entries(raw.achievements ?? {})) if (typeof t === 'number') p.achievements[id] = t;
     p.drawn = Math.floor(num(raw.drawn, 0));
     p.parts = Math.floor(num(raw.parts, 0));
+    if (Array.isArray(raw.inventions)) p.inventions = [...new Set(raw.inventions.filter((x): x is string => typeof x === 'string'))];
+    p.marbles = Math.floor(num(raw.marbles, 0));
   } catch {
     /* unreadable: start fresh */
   }
@@ -58,6 +73,10 @@ export function parsePrefs(json: string | null): Prefs {
     if (raw && typeof raw === 'object') {
       if (typeof raw.sound === 'boolean') p.sound = raw.sound;
       if (raw.complexity === 'little' || raw.complexity === 'explorer' || raw.complexity === 'master') p.complexity = raw.complexity;
+      if (raw.theme === 'sketchbook' || raw.theme === 'graph' || raw.theme === 'chalk') p.theme = raw.theme;
+      if (typeof raw.contrast === 'boolean') p.contrast = raw.contrast;
+      if (typeof raw.bigButtons === 'boolean') p.bigButtons = raw.bigButtons;
+      if (typeof raw.reduceMotion === 'boolean') p.reduceMotion = raw.reduceMotion;
     }
   } catch {
     /* defaults */
@@ -106,11 +125,17 @@ const allOf = (p: Progress, order: string[], world: string) => {
 };
 const solvedCount = (p: Progress, order: string[]) => order.filter((id) => p.levels[id]).length;
 
+/** How many Inventor Workshop challenges there are. */
+export const INVENTIONS = 3;
+
 export const ACHIEVEMENTS: Achievement[] = [
   { id: 'first-mark', title: 'First Mark', how: 'Solve your first puzzle.', earned: (p, o) => solvedCount(p, o) >= 1 },
   { id: 'halfway', title: 'Getting the Hang of It', how: 'Solve five puzzles.', earned: (p, o) => solvedCount(p, o) >= 5 },
   { id: 'meadow-master', title: 'Meadow Master', how: 'Solve every puzzle in Doodle Meadows.', earned: (p, o) => allOf(p, o, 'w1-') },
   { id: 'town-tinkerer', title: 'Town Tinkerer', how: 'Solve every puzzle in Tinker Town.', earned: (p, o) => allOf(p, o, 'w2-') },
+  { id: 'valley-builder', title: 'Valley Builder', how: 'Solve every puzzle in Bridgewood Valley.', earned: (p, o) => allOf(p, o, 'w3-') },
+  { id: 'inventor', title: 'Inventor', how: 'Finish every Inventor Workshop challenge.', earned: (p) => p.inventions.length >= INVENTIONS },
+  { id: 'marble-maestro', title: 'Marble Maestro', how: 'Bring five marbles home in one Marble Run.', earned: (p) => p.marbles >= 5 },
   { id: 'engineer', title: 'Engineer', how: 'Attach twenty-five parts.', earned: (p) => p.parts >= 25 },
   { id: 'less-is-more', title: 'Less Is More', how: 'Solve a puzzle with a single drawing.', earned: (p) => Object.values(p.levels).some((r) => r.bestPieces === 1) },
   { id: 'my-own-way', title: 'My Own Way', how: 'Solve three puzzles without opening a hint.', earned: (p) => p.unaided.length >= 3 },

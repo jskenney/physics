@@ -14,6 +14,25 @@ export const SPRING_HZ = 3;
 export const SPRING_DAMPING = 0.3;
 const SLIPPERY = 0.1;
 const AIR_RESISTANCE = 0.02;
+/** Ropes are chains of short links, so they hang, swing and wrap round things. */
+const ROPE_LINK = 0.25;
+const ROPE_MAX_LINKS = 48;
+const ROPE_HALF_WIDTH = 0.035;
+/** Mass per metre: light next to anything it carries, heavy enough to hang properly. */
+const ROPE_WEIGHT = 0.04;
+const ROPE_FRICTION = 0.05;
+/**
+ * Rope links touch only the fixed landscape: a rope drapes over a peg or a
+ * cliff edge, but never tangles with, or blocks, the things that move.
+ */
+const FIXED_CATEGORY = 0x4;
+const ROPE_CATEGORY = 0x2;
+
+interface Rope {
+  a: Body;
+  b: Body;
+  links: Body[];
+}
 
 /**
  * Turns one scene shape into engine shapes.
@@ -61,6 +80,7 @@ class PlanckWorld implements PhysicsWorld {
   private bodies = new Map<string, Body>();
   private floor: number;
   private impact = 0;
+  private ropes = new Map<string, Rope>();
 
   constructor(doc: SceneDoc) {
     this.world = new World({ gravity: new Vec2(doc.world.gravity[0], doc.world.gravity[1]) });
@@ -71,11 +91,20 @@ class PlanckWorld implements PhysicsWorld {
       c.setFriction(Math.min(a, b) < SLIPPERY ? Math.min(a, b) : Math.sqrt(a * b));
       // How hard the two things met, for sound: their closing speed along the contact normal.
       const n = c.getWorldManifold(null)?.normal;
-      if (n) {
+      if (n && !c.getFixtureA().getUserData() && !c.getFixtureB().getUserData()) {
         const va = c.getFixtureA().getBody().getLinearVelocity();
         const vb = c.getFixtureB().getBody().getLinearVelocity();
         this.impact = Math.max(this.impact, Math.abs((va.x - vb.x) * n.x + (va.y - vb.y) * n.y));
       }
+    });
+    // A rope passes freely through the landscape it is tied to.
+    this.world.on('pre-solve', (c) => {
+      const fa = c.getFixtureA();
+      const fb = c.getFixtureB();
+      const ra = fa.getUserData() as Rope | null;
+      const rb = fb.getUserData() as Rope | null;
+      if (ra && (ra.a === fb.getBody() || ra.b === fb.getBody())) c.setEnabled(false);
+      if (rb && (rb.a === fa.getBody() || rb.b === fa.getBody())) c.setEnabled(false);
     });
     const ground = this.world.createBody();
 
@@ -109,9 +138,41 @@ class PlanckWorld implements PhysicsWorld {
           this.world.createJoint(new DistanceJoint({ frequencyHz: j.params?.stiffness ?? SPRING_HZ, dampingRatio: j.params?.damping ?? SPRING_DAMPING, collideConnected: true }, a, b, anchor, other));
         } else {
           this.world.createJoint(new RopeJoint({ maxLength: length, collideConnected: true, bodyA: a, bodyB: b, localAnchorA: a.getLocalPoint(anchor), localAnchorB: b.getLocalPoint(other) }));
+          this.addLinks(j.id, a, b, anchor, other, length);
         }
       }
     }
+  }
+
+  /**
+   * Hang a chain of links between the two ends of a rope. The single length
+   * limit made alongside keeps the rope from stretching under a heavy load.
+   */
+  private addLinks(id: string, a: Body, b: Body, from: Vec2, to: Vec2, length: number): void {
+    const n = Math.min(ROPE_MAX_LINKS, Math.round(length / ROPE_LINK));
+    if (n < 2) return;
+    const rope: Rope = { a, b, links: [] };
+    const seg = length / n;
+    const angle = Math.atan2(to.y - from.y, to.x - from.x);
+    const at = (t: number) => new Vec2(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
+    let prev = a;
+    for (let i = 0; i < n; i++) {
+      const link = this.world.createBody({ type: 'dynamic', position: at((i + 0.5) / n), angle, linearDamping: 0.2, angularDamping: 0.6 });
+      link.createFixture({
+        shape: new Box(seg / 2, ROPE_HALF_WIDTH),
+        density: ROPE_WEIGHT / (ROPE_HALF_WIDTH * 2),
+        friction: ROPE_FRICTION,
+        restitution: 0,
+        filterCategoryBits: ROPE_CATEGORY,
+        filterMaskBits: FIXED_CATEGORY,
+        userData: rope,
+      });
+      this.world.createJoint(new RevoluteJoint({}, prev, link, at(i / n)));
+      rope.links.push(link);
+      prev = link;
+    }
+    this.world.createJoint(new RevoluteJoint({}, prev, b, to));
+    this.ropes.set(id, rope);
   }
 
   private createBody(def: BodyDef): Body {
@@ -132,6 +193,7 @@ class PlanckWorld implements PhysicsWorld {
           density: def.props?.density ?? mat.density,
           friction: def.props?.friction ?? mat.friction,
           restitution: def.props?.restitution ?? mat.restitution,
+          ...(def.kind === 'fixed' ? { filterCategoryBits: FIXED_CATEGORY } : {}),
         });
       }
     }
@@ -148,6 +210,12 @@ class PlanckWorld implements PhysicsWorld {
     if (!b) return;
     // Wake whatever was resting on it; the engine would otherwise leave it asleep in mid-air.
     for (let c = b.getContactList(); c; c = c.next ?? null) c.other?.setAwake(true);
+    // A rope goes with either thing it was tied to.
+    for (const [key, rope] of this.ropes) {
+      if (rope.a !== b && rope.b !== b) continue;
+      for (const link of rope.links) this.world.destroyBody(link);
+      this.ropes.delete(key);
+    }
     this.world.destroyBody(b);
     this.bodies.delete(id);
   }
@@ -176,6 +244,15 @@ class PlanckWorld implements PhysicsWorld {
     return { x: p.x, y: p.y, angle: b.getAngle(), vx: v.x, vy: v.y, omega: b.getAngularVelocity(), awake: b.isAwake() };
   }
 
+  ropePath(id: string): [number, number][] | undefined {
+    const rope = this.ropes.get(id);
+    if (!rope) return undefined;
+    return rope.links.map((l) => {
+      const p = l.getPosition();
+      return [p.x, p.y];
+    });
+  }
+
   takeImpact(): number {
     const v = this.impact;
     this.impact = 0;
@@ -187,6 +264,7 @@ class PlanckWorld implements PhysicsWorld {
   }
 
   destroy(): void {
+    this.ropes.clear();
     this.bodies.clear();
   }
 }

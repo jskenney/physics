@@ -6,8 +6,8 @@ import { jointEnds, selectionBounds } from '../scene/edit';
 import type { BodyDef, GoalDef, Pose, SceneDoc, ShapeDef, Vec } from '../scene/schema';
 import { selectionHandles, type Overlay } from '../tools/tools';
 import { paintSprite, type Sprite } from './crayon';
+import { getTheme, type Theme } from './theme';
 
-const PAPER = '#f6f1e4';
 const SELECT = '#2f6fb3';
 const MAX_REPAINTS_PER_FRAME = 4;
 
@@ -19,6 +19,8 @@ export interface Poof {
 export interface Frame {
   doc: SceneDoc;
   poseOf: (id: string) => Pose | undefined;
+  /** The links of a rope while the simulation runs. */
+  ropeOf?: (jointId: string) => [number, number][] | undefined;
   overlays: Overlay[];
   selection: Set<string>;
   previewColor: string;
@@ -41,18 +43,18 @@ export interface GoalView {
   fraction: number;
 }
 
-function paperTile(): HTMLCanvasElement {
+function paperTile(theme: Theme): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = c.height = 256;
   const g = c.getContext('2d')!;
-  g.fillStyle = PAPER;
+  g.fillStyle = theme.paper;
   g.fillRect(0, 0, 256, 256);
   const rnd = seeded(11);
   for (let i = 0; i < 2600; i++) {
-    g.fillStyle = rnd() > 0.5 ? 'rgba(120, 96, 60, 0.05)' : 'rgba(255, 255, 255, 0.35)';
+    g.fillStyle = rnd() > 0.5 ? theme.grain[0] : theme.grain[1];
     g.fillRect(rnd() * 256, rnd() * 256, 1 + rnd() * 1.5, 1 + rnd() * 1.5);
   }
-  g.strokeStyle = 'rgba(120, 96, 60, 0.045)';
+  g.strokeStyle = theme.grain[0];
   for (let i = 0; i < 46; i++) {
     const x = rnd() * 256;
     const y = rnd() * 256;
@@ -70,7 +72,10 @@ function paperTile(): HTMLCanvasElement {
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
   private dpr = 1;
-  private paper: CanvasPattern;
+  private paper!: CanvasPattern;
+  private theme = getTheme('sketchbook');
+  /** High contrast: heavier lines for parts and goals. */
+  private bold = 1;
   private sprites = new WeakMap<ShapeDef[], Map<string, Sprite>>();
 
   constructor(
@@ -78,7 +83,13 @@ export class Renderer {
     private camera: Camera,
   ) {
     this.ctx = canvas.getContext('2d')!;
-    this.paper = this.ctx.createPattern(paperTile(), 'repeat')!;
+    this.setLook('sketchbook', false);
+  }
+
+  setLook(themeId: string, contrast: boolean): void {
+    this.theme = getTheme(themeId);
+    this.bold = contrast ? 1.7 : 1;
+    this.paper = this.ctx.createPattern(paperTile(this.theme), 'repeat')!;
   }
 
   resize(): void {
@@ -122,7 +133,8 @@ export class Renderer {
     ctx.fillStyle = this.paper;
     ctx.fillRect(-ox - 256, -oy - 256, cam.width + 512, cam.height + 512);
     ctx.restore();
-    if (f.showGrid) this.drawGrid();
+    if (f.showGrid) this.drawGrid(this.theme.grid, 1);
+    else if (this.theme.ruled) this.drawGrid(this.theme.ruled, 0.55);
 
     ctx.save();
     ctx.translate(cam.width / 2, cam.height / 2);
@@ -157,13 +169,13 @@ export class Renderer {
     this.drawPoofs(f);
   }
 
-  private drawGrid(): void {
+  private drawGrid(rgb: string, strength: number): void {
     const { ctx, camera: cam } = this;
-    const step = cam.zoom >= 60 ? GRID : cam.zoom >= 22 ? 1 : 5;
+    const step = cam.zoom >= 60 && strength === 1 ? GRID : cam.zoom >= 22 ? 1 : 5;
     const [x0, y1] = cam.screenToWorld(0, 0);
     const [x1, y0] = cam.screenToWorld(cam.width, cam.height);
     ctx.lineWidth = 1;
-    const style = (v: number) => (Math.abs(v / 5 - Math.round(v / 5)) < 1e-6 ? 'rgba(74, 110, 150, 0.3)' : Math.abs(v - Math.round(v)) < 1e-6 ? 'rgba(74, 110, 150, 0.17)' : 'rgba(74, 110, 150, 0.08)');
+    const style = (v: number) => `rgba(${rgb}, ${(Math.abs(v / 5 - Math.round(v / 5)) < 1e-6 ? 0.3 : Math.abs(v - Math.round(v)) < 1e-6 ? 0.17 : 0.08) * strength * this.bold})`;
     for (let x = Math.floor(x0 / step) * step; x <= x1; x += step) {
       const sx = Math.round(cam.worldToScreen(x, 0)[0]) + 0.5;
       ctx.strokeStyle = style(x);
@@ -186,13 +198,15 @@ export class Renderer {
   private drawJoints(f: Frame): void {
     const { ctx } = this;
     const px = 1 / this.camera.zoom;
-    const r = Math.max(0.1, 6 * px);
+    const ink = this.theme.ink;
     for (const j of f.doc.joints) {
+      // The level's own machinery is drawn smaller, so it does not hide what it drives.
+      const r = Math.max(0.1, 6 * px) * (j.locked ? 0.6 : 1);
       const e = jointEnds(f.doc, j, (b) => f.poseOf(b.id) ?? b.pose);
       const picked = f.joint === j.id;
       ctx.save();
-      ctx.lineWidth = Math.max(0.035, 2 * px);
-      ctx.strokeStyle = picked ? SELECT : '#2f2a25';
+      ctx.lineWidth = Math.max(0.035, 2 * px) * this.bold;
+      ctx.strokeStyle = picked ? SELECT : ink;
       if (e.b) {
         const dx = e.b[0] - e.a[0];
         const dy = e.b[1] - e.a[1];
@@ -206,18 +220,30 @@ export class Renderer {
             const side = (i % 2 ? 1 : -1) * 0.14;
             ctx.lineTo(e.a[0] + dx * t - (dy / len) * side, e.a[1] + dy * t + (dx / len) * side);
           }
-          ctx.strokeStyle = picked ? SELECT : '#47525d';
+          ctx.strokeStyle = picked ? SELECT : this.theme.spring;
           ctx.lineTo(e.b[0], e.b[1]);
         } else {
-          ctx.lineWidth = Math.max(0.06, 3 * px);
-          ctx.strokeStyle = picked ? SELECT : '#8a5a2b';
-          // A rope shorter than its length hangs slack.
-          const full = j.anchorB ? Math.hypot(j.anchorB[0] - j.anchor[0], j.anchorB[1] - j.anchor[1]) : len;
-          const sag = full > len ? Math.sqrt(full * full - len * len) * 0.6 : 0;
-          ctx.quadraticCurveTo((e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2 - sag, e.b[0], e.b[1]);
+          ctx.lineWidth = Math.max(0.06, 3 * px) * this.bold;
+          ctx.strokeStyle = picked ? SELECT : this.theme.rope;
+          const links = f.ropeOf?.(j.id);
+          if (links && links.length > 1) {
+            // Through the middle of every link, rounding the corners between them.
+            const pts = [e.a, ...links, e.b];
+            for (let i = 1; i < pts.length - 1; i++) {
+              const p = pts[i]!;
+              const q = pts[i + 1]!;
+              if (i === pts.length - 2) ctx.quadraticCurveTo(p[0], p[1], q[0], q[1]);
+              else ctx.quadraticCurveTo(p[0], p[1], (p[0] + q[0]) / 2, (p[1] + q[1]) / 2);
+            }
+          } else {
+            // A short rope has no links: when its ends are closer than its length it hangs slack.
+            const full = j.anchorB ? Math.hypot(j.anchorB[0] - j.anchor[0], j.anchorB[1] - j.anchor[1]) : len;
+            const sag = full > len ? Math.sqrt(full * full - len * len) * 0.6 : 0;
+            ctx.quadraticCurveTo((e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2 - sag, e.b[0], e.b[1]);
+          }
         }
         ctx.stroke();
-        ctx.fillStyle = '#2f2a25';
+        ctx.fillStyle = ink;
         for (const p of [e.a, e.b]) {
           ctx.beginPath();
           ctx.arc(p[0], p[1], r * 0.55, 0, Math.PI * 2);
@@ -231,12 +257,12 @@ export class Renderer {
         ctx.strokeRect(-r * 0.8, -r * 0.8, r * 1.6, r * 1.6);
       } else {
         const motor = j.params?.motor ?? false;
-        ctx.fillStyle = motor ? '#d2553f' : '#fff';
+        ctx.fillStyle = motor ? '#d2553f' : this.theme.hub;
         ctx.beginPath();
         ctx.arc(e.a[0], e.a[1], r, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = motor ? '#fff' : '#2f2a25';
+        ctx.fillStyle = motor ? '#fff' : ink;
         ctx.beginPath();
         ctx.arc(e.a[0], e.a[1], r * 0.35, 0, Math.PI * 2);
         ctx.fill();
@@ -246,7 +272,7 @@ export class Renderer {
           const R = r * 1.9;
           const a0 = Math.PI * 0.15;
           const a1 = Math.PI * 1.1;
-          ctx.strokeStyle = picked ? SELECT : '#8f3020';
+          ctx.strokeStyle = picked ? SELECT : this.theme.id === 'chalk' ? '#ff9d8a' : '#8f3020';
           ctx.beginPath();
           ctx.arc(e.a[0], e.a[1], R, a0, a1);
           ctx.stroke();
@@ -260,7 +286,7 @@ export class Renderer {
           ctx.lineTo(tx + Math.cos(tip) * r * 0.6, ty + Math.sin(tip) * r * 0.6);
           ctx.lineTo(tx - Math.cos(tip) * r * 0.6, ty - Math.sin(tip) * r * 0.6);
           ctx.closePath();
-          ctx.fillStyle = picked ? SELECT : '#8f3020';
+          ctx.fillStyle = picked ? SELECT : this.theme.id === 'chalk' ? '#ff9d8a' : '#8f3020';
           ctx.fill();
         }
       }
@@ -269,13 +295,28 @@ export class Renderer {
   }
 
   /** Stars, target zones and hint sketches, in world coordinates. */
+  /** A tick mark centred on a point, in world units. */
+  private tick(x: number, y: number, size: number, dark: boolean): void {
+    const { ctx } = this;
+    ctx.save();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = dark ? '#d9ffd4' : '#2c6a27';
+    ctx.lineWidth = Math.max(size * 0.28, 3 / this.camera.zoom) * Math.min(this.bold, 1.3);
+    ctx.beginPath();
+    ctx.moveTo(x - size, y);
+    ctx.lineTo(x - size * 0.3, y - size * 0.7);
+    ctx.lineTo(x + size, y + size * 0.8);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   private drawGoals(f: Frame): void {
     const { ctx } = this;
     const px = 1 / this.camera.zoom;
     for (const g of f.ghost ?? []) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(47, 111, 179, 0.75)';
-      ctx.lineWidth = 3 * px;
+      ctx.strokeStyle = this.theme.id === 'chalk' ? 'rgba(150, 205, 255, 0.9)' : 'rgba(47, 111, 179, 0.75)';
+      ctx.lineWidth = 3 * px * this.bold;
       ctx.setLineDash([9 * px, 7 * px]);
       ctx.beginPath();
       g.points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
@@ -283,6 +324,7 @@ export class Renderer {
       ctx.stroke();
       ctx.restore();
     }
+    const dark = this.theme.id === 'chalk';
     for (const { goal, done, fraction } of f.goals ?? []) {
       const z = goal.zone;
       ctx.save();
@@ -299,10 +341,12 @@ export class Renderer {
         ctx.closePath();
         ctx.globalAlpha = done ? 0.35 : 1;
         ctx.fillStyle = done ? '#fff6cf' : '#f4c531';
-        ctx.strokeStyle = '#8a6410';
-        ctx.lineWidth = 2.5 * px;
+        ctx.strokeStyle = dark ? '#ffe9a6' : '#8a6410';
+        ctx.lineWidth = 2.5 * px * this.bold;
         ctx.fill();
         ctx.stroke();
+        ctx.globalAlpha = 1;
+        if (done) this.tick(0, 0, R * 0.55, dark);
       } else {
         const b = z.shape === 'circle' ? { minX: z.x - z.r, maxX: z.x + z.r, minY: z.y - z.r, maxY: z.y + z.r } : z;
         const w = b.maxX - b.minX;
@@ -312,10 +356,12 @@ export class Renderer {
           ctx.fillStyle = 'rgba(95, 165, 90, 0.45)';
           ctx.fillRect(b.minX, b.minY, w * fraction, b.maxY - b.minY);
         }
-        ctx.strokeStyle = done ? '#3f7a3a' : '#8a6410';
-        ctx.lineWidth = 2.5 * px;
-        ctx.setLineDash([8 * px, 6 * px]);
+        ctx.strokeStyle = done ? (dark ? '#a8e6a1' : '#3f7a3a') : dark ? '#ffe9a6' : '#8a6410';
+        ctx.lineWidth = 2.5 * px * this.bold;
+        // Finished goals change shape as well as colour: a solid edge and a tick.
+        if (!done) ctx.setLineDash([8 * px, 6 * px]);
         ctx.strokeRect(b.minX, b.minY, w, b.maxY - b.minY);
+        if (done) this.tick((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, Math.min(w, b.maxY - b.minY) * 0.28, dark);
       }
       ctx.restore();
     }

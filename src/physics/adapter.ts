@@ -22,6 +22,8 @@ export interface PhysicsWorld {
   remove(id: string): void;
   /** Hardest knock (closing speed, m/s) since this was last asked; asking clears it. */
   takeImpact(): number;
+  /** Where the middle of each link of a rope is now, end to end; undefined for a rope too short to have links. */
+  ropePath(jointId: string): [number, number][] | undefined;
   destroy(): void;
 }
 

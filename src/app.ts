@@ -7,12 +7,15 @@ import { BLUEPRINTS, insertBuild } from './levels/blueprints';
 import { EXAMPLES } from './levels/examples';
 import type { Build, LevelDef } from './levels/kit';
 import { sketchOf, WORLD1 } from './levels/world1';
+import { CUP, cup, DISPENSER, dispenser, MarbleRun, marbleStart, MARBLE_COUNTS, MARBLE_GAPS } from './levels/marbles';
+import { PROMPTS } from './levels/prompts';
 import { WORLD2 } from './levels/world2';
+import { WORLD3 } from './levels/world3';
 import { allMaterials } from './materials/registry';
 import { Evaluator } from './objectives/evaluator';
 import { createPlanckWorld } from './physics/planck';
 import { previewColorFor, Renderer, type Poof } from './render/renderer';
-import { award, emptyProgress, isUnlocked, parsePrefs, parseProgress, recordSolve } from './save/progress';
+import { award, emptyProgress, isUnlocked, parsePrefs, parseProgress, recordSolve, type Prefs } from './save/progress';
 import { exportScene, importScene, Storage } from './save/storage';
 import { bodyBounds, duplicateBodies, removeBodies, removeJoints, unionBounds, updateBodies } from './scene/edit';
 import { validateScene, type BodyDef, type SceneDoc, type Vec } from './scene/schema';
@@ -27,7 +30,7 @@ const TOOL_KEYS: Record<string, ToolId> = {
   Digit1: 'crayon', Digit2: 'line', Digit3: 'rect', Digit4: 'circle', Digit5: 'polygon', Digit6: 'select', Digit7: 'eraser',
 };
 
-const LEVELS = [...WORLD1, ...WORLD2];
+const LEVELS = [...WORLD1, ...WORLD2, ...WORLD3];
 const ORDER = LEVELS.map((l) => l.id);
 const LITTLE_TOOLS: ToolId[] = ['crayon', 'circle', 'select', 'eraser', 'wheel', 'pin'];
 const ALL_TOOLS: ToolId[] = [...DRAW_TOOLS, ...PART_TOOLS];
@@ -35,6 +38,8 @@ const ALL_TOOLS: ToolId[] = [...DRAW_TOOLS, ...PART_TOOLS];
 /** One visit to a puzzle. */
 interface Session {
   level: LevelDef;
+  /** An Inventor Workshop challenge rather than an Adventure puzzle. */
+  prompt: boolean;
   /** 0 none, 1 words, 2 sketch, 3 worked example. */
   hintStep: number;
   celebrated: boolean;
@@ -48,14 +53,21 @@ export function startApp(root: HTMLElement) {
   const sim = new Simulation(store.doc, createPlanckWorld);
   const camera = new Camera();
   const sound = new Sound();
-  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const systemReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let reducedMotion = systemReducedMotion;
   let poofs: Poof[] = [];
   let saveTimer = 0;
   let progress = parseProgress(storage.get('progress'));
   let prefs = parsePrefs(storage.get('prefs'));
   sound.enabled = prefs.sound;
-  /** The puzzle on the page, or null when the page is the sandbox. */
+  /** The puzzle or challenge on the page, or null when the page is a free one. */
   let session: Session | null = null;
+  /** Which free page is (or was last) open. */
+  let page: 'sandbox' | 'marbles' = 'sandbox';
+  const run = new MarbleRun();
+  let runCheered = false;
+  let pendingBlueprint: string | null = null;
+  const inMarbles = () => !session && page === 'marbles';
   let judge = new Evaluator(store.doc.goals, store.doc);
   /** What the sandbox was set to draw, kept while a puzzle borrows the settings. */
   let sandboxPick = { kind: settings.kind, material: settings.material };
@@ -71,6 +83,8 @@ export function startApp(root: HTMLElement) {
   }
 
   const userBodies = (doc: SceneDoc) => doc.bodies.filter((b) => !b.locked);
+  /** What Clear removes: in the Marble Run Studio the dispenser and the cup stay. */
+  const clearable = (doc: SceneDoc) => userBodies(doc).filter((b) => !inMarbles() || (b.id !== DISPENSER && b.id !== CUP));
   const userJoints = (doc: SceneDoc) => doc.joints.filter((j) => !j.locked);
 
   const actions: UiActions = {
@@ -127,7 +141,7 @@ export function startApp(root: HTMLElement) {
       sim.speed = s;
     },
     clear() {
-      const ids = new Set(userBodies(store.doc).map((b) => b.id));
+      const ids = new Set(clearable(store.doc).map((b) => b.id));
       const parts = new Set(userJoints(store.doc).map((j) => j.id));
       if (ids.size + parts.size === 0) return;
       sim.reset();
@@ -198,7 +212,7 @@ export function startApp(root: HTMLElement) {
     },
     addBlueprint(id) {
       const bp = BLUEPRINTS.find((b) => b.id === id);
-      if (!bp || session) return;
+      if (!bp || (session && !session.prompt)) return;
       sim.reset();
       const out = insertBuild(store.doc, bp.build(), camera.x, Math.max(0, camera.y - 3));
       if (!out) return ui.toast('This page is full. Erase something to make room.');
@@ -206,6 +220,26 @@ export function startApp(root: HTMLElement) {
       actions.setTool('select');
       store.select(out.ids);
       ui.toast(`${bp.name} added. Drag it where you want it, then press Play.`);
+    },
+    setMarbles(change) {
+      if (change.count && MARBLE_COUNTS.includes(change.count)) run.count = change.count;
+      if (change.gap && MARBLE_GAPS.some((g) => g.seconds === change.gap)) run.gap = change.gap;
+      // A run already under way starts again with the new numbers.
+      if (sim.live) sim.reset();
+      saveNow();
+      refresh();
+    },
+    marbleRestore() {
+      if (!inMarbles()) return;
+      const has = (id: string) => store.doc.bodies.some((b) => b.id === id);
+      const add = [...(has(DISPENSER) ? [] : [dispenser(camera.x - 4, camera.y + 4)]), ...(has(CUP) ? [] : [cup(camera.x + 4, camera.y - 4)])];
+      if (add.length === 0) return;
+      sim.reset();
+      store.commit({ ...store.doc, bodies: [...store.doc.bodies, ...add] });
+      ui.toast('Back on the page. Use Select to move them.');
+    },
+    marbleFresh() {
+      if (inMarbles()) replaceScene(marbleStart(), 'Starting run loaded. Undo brings your page back.');
     },
     hint() {
       if (!session) return;
@@ -251,13 +285,19 @@ export function startApp(root: HTMLElement) {
     const level = session.level;
     const pieces = userBodies(store.doc).length + userJoints(store.doc).length;
     const time = judge.finishedAt ?? sim.time;
-    progress = recordSolve(progress, level.id, { pieces, time, hinted: session.hintStep > 0 });
+    if (session.prompt) progress = progress.inventions.includes(level.id) ? progress : { ...progress, inventions: [...progress.inventions, level.id] };
+    else progress = recordSolve(progress, level.id, { pieces, time, hinted: session.hintStep > 0 });
     const fresh = grant();
     saveProgress();
     sound.win();
-    const next = LEVELS[LEVELS.indexOf(level) + 1];
     ui.hideHint();
-    ui.showWin({ title: level.title, pieces, time, fresh, next: next ? `#/level/${next.id}` : null });
+    if (session.prompt) {
+      const next = PROMPTS[PROMPTS.indexOf(level) + 1];
+      ui.showWin({ title: level.title, pieces, time, fresh, next: next ? { href: `#/inventor/${next.id}`, label: 'Next challenge' } : null, home: { href: '#/inventor', label: 'Workshop' } });
+    } else {
+      const next = LEVELS[LEVELS.indexOf(level) + 1];
+      ui.showWin({ title: level.title, pieces, time, fresh, next: next ? { href: `#/level/${next.id}`, label: 'Next puzzle' } : null, home: { href: '#/map', label: 'Map' } });
+    }
   }
 
   sim.onStep = () => {
@@ -268,16 +308,53 @@ export function startApp(root: HTMLElement) {
       if (z && !reducedMotion) poofs.push({ at: z.shape === 'circle' ? [z.x, z.y] : [(z.minX + z.maxX) / 2, (z.minY + z.maxY) / 2], born: performance.now() });
     }
     if (judge.complete) celebrate();
+    if (inMarbles()) marbleStep();
   };
   sim.onReset = () => {
+    run.reset();
+    runCheered = false;
     judge.reset();
     if (session) session.celebrated = false;
     ui.hideWin();
   };
 
+  /** Marble Run Studio: let marbles go on time, count them home, and cheer when they all are. */
+  function marbleStep() {
+    const before = run.released.length;
+    const fresh = run.step(store.doc, sim);
+    const cupNow = sim.state(CUP) ?? store.doc.bodies.find((b) => b.id === CUP)?.pose;
+    for (let i = 0; i < fresh.length; i++) {
+      sound.star();
+      if (cupNow && !reducedMotion) poofs.push({ at: [cupNow.x, cupNow.y + 0.6], born: performance.now() });
+    }
+    if (run.complete && !runCheered) {
+      runCheered = true;
+      sound.win();
+      const all = run.count === 1 ? 'The marble is home!' : `All ${run.count} marbles are home!`;
+      if (run.count > progress.marbles) {
+        progress = { ...progress, marbles: run.count };
+        const earned = grant();
+        saveProgress();
+        ui.toast(earned.length ? `${all} New in your notebook: ${earned.join(', ')}` : all);
+      } else ui.toast(all);
+    }
+    if (fresh.length || run.released.length !== before) refresh();
+  }
+
+  function applyPrefs() {
+    reducedMotion = prefs.reduceMotion ?? systemReducedMotion;
+    const html = document.documentElement;
+    html.dataset.theme = prefs.theme;
+    html.dataset.contrast = prefs.contrast ? 'high' : 'normal';
+    html.dataset.big = prefs.bigButtons ? 'on' : 'off';
+    html.dataset.motion = reducedMotion ? 'reduced' : 'full';
+    renderer.setLook(prefs.theme, prefs.contrast);
+  }
+
   const ui = buildUi(root, actions);
   const renderer = new Renderer(ui.canvas, camera);
   const input = new InputManager(ui.canvas, camera);
+  applyPrefs();
 
   const toolCtx: ToolContext = {
     camera,
@@ -345,7 +422,27 @@ export function startApp(root: HTMLElement) {
       selectionCount: sel.length,
       userBodies: userBodies(store.doc).length + userJoints(store.doc).length,
       storageAvailable: storage.available,
-      level: session ? { number: session.level.number, title: session.level.title, goal: session.level.goal } : null,
+      page: session
+        ? {
+            title: session.prompt ? `Challenge ${session.level.number}: ${session.level.title}` : `${session.level.number}. ${session.level.title}`,
+            back: session.prompt ? { href: '#/inventor', label: 'Workshop' } : { href: '#/map', label: 'Map' },
+            goal: session.level.goal,
+            puzzle: true,
+            scenes: false,
+            machines: session.prompt,
+            marbles: null,
+          }
+        : page === 'marbles'
+          ? {
+              title: 'Marble Run Studio',
+              back: { href: '#/', label: 'Menu' },
+              goal: sim.live ? `Marbles home: ${run.home.size} of ${run.count}` : `Press Play to let ${run.count === 1 ? 'a marble' : `${run.count} marbles`} go`,
+              puzzle: false,
+              scenes: true,
+              machines: true,
+              marbles: { count: run.count, gap: run.gap, missing: !store.doc.bodies.some((b) => b.id === DISPENSER) || !store.doc.bodies.some((b) => b.id === CUP) },
+            }
+          : { title: 'Sandbox', back: { href: '#/', label: 'Menu' }, goal: null, puzzle: false, scenes: true, machines: true, marbles: null },
       tools: allowedTools(),
       materials: allowedMaterials(),
       complexity: prefs.complexity,
@@ -365,7 +462,24 @@ export function startApp(root: HTMLElement) {
     clearTimeout(saveTimer);
     saveTimer = 0;
     if (session) storage.set(`level:${session.level.id}`, JSON.stringify({ bodies: userBodies(store.doc), joints: userJoints(store.doc) }));
+    else if (page === 'marbles') storage.set('marbles', JSON.stringify({ doc: store.doc, count: run.count, gap: run.gap }));
     else storage.saveAuto(store.doc);
+  }
+
+  /** The Marble Run page as it was left, or the starting run. */
+  function savedMarbles(): SceneDoc {
+    try {
+      const raw = JSON.parse(storage.get('marbles') ?? 'null') as { doc?: unknown; count?: number; gap?: number } | null;
+      if (raw?.doc) {
+        const doc = validateScene(raw.doc as SceneDoc);
+        if (raw.count && MARBLE_COUNTS.includes(raw.count)) run.count = raw.count;
+        if (raw.gap && MARBLE_GAPS.some((g) => g.seconds === raw.gap)) run.gap = raw.gap;
+        return doc;
+      }
+    } catch {
+      /* unreadable: start again */
+    }
+    return marbleStart();
   }
 
   /** What the player had built in a puzzle last time, if it still fits the puzzle. */
@@ -403,11 +517,16 @@ export function startApp(root: HTMLElement) {
     if (!allowedMaterials().includes(settings.material)) settings.material = allowedMaterials()[0]!;
   }
 
-  function enterLevel(level: LevelDef) {
+  /** Remember what the sandbox was set to draw before another page borrows the settings. */
+  function stashPick() {
+    if (!session && page === 'sandbox') sandboxPick = { kind: settings.kind, material: settings.material };
+  }
+
+  function enterLevel(level: LevelDef, prompt: boolean) {
     leavePage();
-    if (!session) sandboxPick = { kind: settings.kind, material: settings.material };
+    stashPick();
     const base = level.scene();
-    session = { level, hintStep: 0, celebrated: false, ghost: [] };
+    session = { level, prompt, hintStep: 0, celebrated: false, ghost: [] };
     sim.reset();
     const mine = savedPieces(level, base);
     store.load({ ...base, bodies: [...base.bodies, ...mine.bodies], joints: [...base.joints, ...mine.joints] });
@@ -417,14 +536,23 @@ export function startApp(root: HTMLElement) {
     refresh();
   }
 
-  function enterSandbox() {
-    if (session) {
+  function enterPage(which: 'sandbox' | 'marbles') {
+    if (session || page !== which) {
       leavePage();
+      stashPick();
       session = null;
+      page = which;
       sim.reset();
-      store.load(storage.loadAuto() ?? EXAMPLES[0]!.build());
-      settings.kind = sandboxPick.kind;
-      settings.material = sandboxPick.material;
+      if (which === 'marbles') {
+        store.load(savedMarbles());
+        // Tracks stay where they are drawn.
+        settings.kind = 'fixed';
+        settings.material = 'wood';
+      } else {
+        store.load(storage.loadAuto() ?? EXAMPLES[0]!.build());
+        settings.kind = sandboxPick.kind;
+        settings.material = sandboxPick.material;
+      }
     }
     fitTools();
     fit();
@@ -433,7 +561,7 @@ export function startApp(root: HTMLElement) {
 
   const screens = buildScreens(
     ui.screen,
-    () => ({ progress, prefs, levels: LEVELS, storageAvailable: storage.available }),
+    () => ({ progress, prefs, levels: LEVELS, prompts: PROMPTS, storageAvailable: storage.available, systemReducedMotion }),
     {
       setSound(on) {
         prefs = { ...prefs, sound: on };
@@ -447,29 +575,48 @@ export function startApp(root: HTMLElement) {
         fitTools();
         refresh();
       },
+      setPrefs(change: Partial<Prefs>) {
+        prefs = { ...prefs, ...change };
+        storage.set('prefs', JSON.stringify(prefs));
+        applyPrefs();
+      },
+      openTemplate(id) {
+        pendingBlueprint = id;
+        location.hash = '#/sandbox';
+      },
       eraseProgress() {
         progress = emptyProgress();
         saveProgress();
-        for (const id of ORDER) storage.set(`level:${id}`, '{}');
+        for (const id of [...ORDER, ...PROMPTS.map((p) => p.id)]) storage.set(`level:${id}`, '{}');
       },
     },
   );
 
+  /** While a full-page screen is up, the workshop behind it is out of reach of the keyboard and screen readers. */
+  function setBehind(hidden: boolean) {
+    root.querySelectorAll<HTMLElement>(':scope > .bar, :scope > .stage').forEach((el) => (el.inert = hidden));
+  }
+
   function route() {
     const r = parseRoute(location.hash);
-    if (r.name === 'level') {
-      const level = LEVELS.find((l) => l.id === r.id);
-      if (!level || !isUnlocked(ORDER, progress, level.id)) return location.replace('#/map');
+    if (r.name === 'level' || r.name === 'prompt') {
+      const level = r.name === 'level' ? LEVELS.find((l) => l.id === r.id) : PROMPTS.find((l) => l.id === r.id);
+      if (!level || (r.name === 'level' && !isUnlocked(ORDER, progress, level.id))) return location.replace(r.name === 'level' ? '#/map' : '#/inventor');
       screens.hide();
-      enterLevel(level);
+      setBehind(false);
+      enterLevel(level, r.name === 'prompt');
       ui.canvas.focus({ preventScroll: true });
-    } else if (r.name === 'sandbox') {
+    } else if (r.name === 'sandbox' || r.name === 'marbles') {
       screens.hide();
-      enterSandbox();
+      setBehind(false);
+      enterPage(r.name);
+      if (pendingBlueprint && r.name === 'sandbox') actions.addBlueprint(pendingBlueprint);
+      pendingBlueprint = null;
       ui.canvas.focus({ preventScroll: true });
     } else {
       leavePage();
       refresh();
+      setBehind(true);
       screens.show(r);
     }
   }
@@ -513,6 +660,7 @@ export function startApp(root: HTMLElement) {
     else if (e.code === 'Escape') {
       tools[settings.tool].cancel();
       store.select([]);
+      ui.hideHint();
     } else if (e.code === 'Enter') tools[settings.tool].confirm?.();
     else if (e.code === 'KeyR') actions.reset();
     else if (e.code === 'Period') actions.step();
@@ -544,9 +692,11 @@ export function startApp(root: HTMLElement) {
     last = now;
     poofs = poofs.filter((p) => now - p.born < 450);
     renderer.draw({
-      doc: store.doc,
+      // Marbles in flight are part of the run, not of the construction.
+      doc: run.released.length ? { ...store.doc, bodies: [...store.doc.bodies, ...run.released] } : store.doc,
       // While building, draw straight from the document so drags are instant.
       poseOf: (id) => (sim.live ? sim.renderPose(id) : undefined),
+      ropeOf: (id) => (sim.live ? sim.ropePath(id) : undefined),
       overlays: tools[settings.tool].overlay(),
       selection: store.selection,
       previewColor: previewColorFor(settings.material, settings.color),
@@ -572,5 +722,5 @@ export function startApp(root: HTMLElement) {
   if (!storage.available) ui.toast('This browser is blocking storage, so your page will not be kept. Use Scenes → Save to a file.');
 
   // Handle for automated browser tests.
-  return { camera, sim, store, settings, actions, sound, judge: () => judge, progress: () => progress, prefs: () => prefs };
+  return { camera, sim, store, settings, actions, sound, judge: () => judge, progress: () => progress, prefs: () => prefs, marbles: () => ({ count: run.count, gap: run.gap, released: run.released.length, home: run.home.size }) };
 }

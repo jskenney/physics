@@ -1,12 +1,16 @@
 import type { LevelDef } from '../levels/kit';
+import { BLUEPRINTS } from '../levels/blueprints';
+import { THEMES } from '../render/theme';
 import { ACHIEVEMENTS, isUnlocked, nextUp, type Complexity, type Prefs, type Progress } from '../save/progress';
 
-export type Route = { name: 'menu' | 'map' | 'sandbox' | 'notebook' | 'settings' } | { name: 'level'; id: string };
+export type Route = { name: 'menu' | 'map' | 'sandbox' | 'marbles' | 'inventor' | 'notebook' | 'settings' } | { name: 'level' | 'prompt'; id: string };
+type ScreenName = 'menu' | 'map' | 'inventor' | 'notebook' | 'settings';
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   if (parts[0] === 'level' && parts[1]) return { name: 'level', id: parts[1] };
-  if (parts[0] === 'map' || parts[0] === 'sandbox' || parts[0] === 'notebook' || parts[0] === 'settings') return { name: parts[0] };
+  if (parts[0] === 'inventor' && parts[1]) return { name: 'prompt', id: parts[1] };
+  if (parts[0] === 'map' || parts[0] === 'sandbox' || parts[0] === 'marbles' || parts[0] === 'inventor' || parts[0] === 'notebook' || parts[0] === 'settings') return { name: parts[0] };
   return { name: 'menu' };
 }
 
@@ -14,18 +18,26 @@ export interface ScreenData {
   progress: Progress;
   prefs: Prefs;
   levels: LevelDef[];
+  /** Inventor Workshop challenges. */
+  prompts: LevelDef[];
   storageAvailable: boolean;
+  /** Whether the device itself asks for less motion. */
+  systemReducedMotion: boolean;
 }
 
 export interface ScreenActions {
   setSound(on: boolean): void;
   setComplexity(c: Complexity): void;
+  setPrefs(change: Partial<Prefs>): void;
+  /** Open the sandbox with a ready-made machine on the page. */
+  openTemplate(id: string): void;
   eraseProgress(): void;
 }
 
 const WORLDS = [
   { n: 1, name: 'Doodle Meadows', about: 'Drawing, gravity and ramps.' },
   { n: 2, name: 'Tinker Town', about: 'Wheels, pins, glue, motors and ropes.' },
+  { n: 3, name: 'Bridgewood Valley', about: 'Bridges, hanging ropes and weights that lift.' },
 ];
 
 const COMPLEXITY: { id: Complexity; label: string; about: string }[] = [
@@ -36,10 +48,10 @@ const COMPLEXITY: { id: Complexity; label: string; about: string }[] = [
 
 /** The full-page screens that sit in front of the workshop: menu, map, notebook and settings. */
 export function buildScreens(el: HTMLElement, data: () => ScreenData, act: ScreenActions) {
-  let current: Route['name'] | null = null;
+  let current: ScreenName | null = null;
   let confirmErase = false;
 
-  const head = (title: string, back = '#/', backLabel = 'Menu') => `<div class="screen-head"><a class="btn" href="${back}">‹ ${backLabel}</a><h2>${title}</h2></div>`;
+  const head = (title: string, back = '#/', backLabel = 'Menu') => `<div class="screen-head"><a class="btn" href="${back}">‹ ${backLabel}</a><h2 tabindex="-1">${title}</h2></div>`;
 
   function menu(d: ScreenData): string {
     const order = d.levels.map((l) => l.id);
@@ -49,14 +61,16 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
     const resume = started && nextLevel ? `<a class="btn primary big" href="#/level/${nextLevel.id}" data-menu="continue">Continue<small>Puzzle ${nextLevel.number}: ${nextLevel.title}</small></a>` : '';
     return `
       <div class="menu">
-        <h1 class="logo">Physics Workshop</h1>
+        <h1 class="logo" tabindex="-1">Physics Workshop</h1>
         <p class="tagline">Draw it. Press Play. See what really happens.</p>
         <nav class="menu-list" aria-label="Main menu">
           ${resume}
           <a class="btn big ${resume ? '' : 'primary'}" href="#/map" data-menu="adventure">Adventure<small>${Object.keys(d.progress.levels).length} of ${d.levels.length} puzzles solved</small></a>
           <a class="btn big" href="#/sandbox" data-menu="sandbox">Sandbox<small>A blank page to build anything</small></a>
+          <a class="btn big" href="#/marbles" data-menu="marbles">Marble Run Studio<small>Draw tracks and send marbles home</small></a>
+          <a class="btn big" href="#/inventor" data-menu="inventor">Inventor Workshop<small>${d.progress.inventions.filter((id) => d.prompts.some((p) => p.id === id)).length} of ${d.prompts.length} challenges done</small></a>
           <a class="btn big" href="#/notebook" data-menu="notebook">Inventor’s Notebook<small>${Object.keys(d.progress.achievements).length} of ${ACHIEVEMENTS.length} achievements</small></a>
-          <a class="btn big" href="#/settings" data-menu="settings">Settings<small>Sound and how much is on screen</small></a>
+          <a class="btn big" href="#/settings" data-menu="settings">Settings<small>Sound, looks and how much is on screen</small></a>
         </nav>
         ${d.storageAvailable ? '' : '<p class="note">This browser is blocking storage, so progress will not be kept after you close the page.</p>'}
       </div>`;
@@ -81,6 +95,22 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
       ${WORLDS.map((w) => `<h3 class="world">World ${w.n}: ${w.name}</h3><p class="note">${w.about}</p><ol class="trail">${nodes(w.n)}</ol>`).join('')}`;
   }
 
+  function inventor(d: ScreenData): string {
+    const nodes = d.prompts
+      .map((p) => {
+        const done = d.progress.inventions.includes(p.id);
+        return `<li><a class="node ${done ? 'solved' : ''}" href="#/inventor/${p.id}" data-prompt="${p.id}"><b>${p.number}</b><span class="node-title">${p.title}</span><span class="node-state">${done ? '★ Done' : 'Open'}</span></a></li>`;
+      })
+      .join('');
+    return `${head('Inventor Workshop')}
+      <p class="note">Every tool, every material and the ready-made machines. There is no single right answer to any of these.</p>
+      <h3>Challenges</h3>
+      <ol class="trail flat">${nodes}</ol>
+      <h3>Start from a ready-made machine</h3>
+      <p class="note">Opens the Sandbox with the machine on the page, ready to take apart and change.</p>
+      <div class="row">${BLUEPRINTS.map((b) => `<button type="button" class="btn" data-template="${b.id}">${b.name}</button>`).join('')}</div>`;
+  }
+
   function notebook(d: ScreenData): string {
     const order = d.levels.map((l) => l.id);
     const badges = ACHIEVEMENTS.map((a) => {
@@ -103,9 +133,22 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
   }
 
   function settings(d: ScreenData): string {
+    const still = d.prefs.reduceMotion ?? d.systemReducedMotion;
+    const toggle = (key: string, on: boolean, label: string, about: string) =>
+      `<button type="button" class="choice" role="switch" data-pref="${key}" aria-checked="${on}"><b>${label}: ${on ? 'on' : 'off'}</b><span>${about}</span></button>`;
     return `${head('Settings')}
       <h3>Sound</h3>
       <div class="row"><button type="button" class="btn" data-sound aria-pressed="${d.prefs.sound}">${d.prefs.sound ? 'Sound is on' : 'Sound is off'}</button></div>
+      <h3>Page style</h3>
+      <div class="choices" role="radiogroup" aria-label="Page style">
+        ${THEMES.map((t) => `<button type="button" class="choice" role="radio" data-theme-choice="${t.id}" aria-checked="${d.prefs.theme === t.id}"><b><i class="paper-chip" style="background:${t.paper}"></i>${t.label}</b><span>${t.about}</span></button>`).join('')}
+      </div>
+      <h3>Easier to see and use</h3>
+      <div class="choices">
+        ${toggle('contrast', d.prefs.contrast, 'High contrast', 'Darker text and heavier outlines, on the page and around it.')}
+        ${toggle('bigButtons', d.prefs.bigButtons, 'Bigger buttons', 'Larger buttons and tools, easier to press with a finger.')}
+        ${toggle('reduceMotion', still, 'Less motion', 'No bobbing stars, dust puffs or sliding panels. The physics itself is never changed.')}
+      </div>
       <h3>How much is on screen</h3>
       <div class="choices" role="radiogroup" aria-label="Complexity">
         ${COMPLEXITY.map((c) => `<button type="button" class="choice" role="radio" data-complexity="${c.id}" aria-checked="${d.prefs.complexity === c.id}"><b>${c.label}</b><span>${c.about}</span></button>`).join('')}
@@ -113,14 +156,18 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
       <p class="note">You can change this whenever you like. It never locks any puzzle.</p>
       <h3>Progress</h3>
       <div class="row"><button type="button" class="btn" data-erase>${confirmErase ? 'Really erase? Click again to confirm' : 'Erase puzzle progress'}</button></div>
-      <p class="note">Progress is kept in this browser only. Erasing removes solved puzzles and achievements, not your saved sandbox scenes.</p>`;
+      <p class="note">Progress is kept in this browser only. Erasing removes solved puzzles, challenges and achievements, not your saved sandbox scenes.</p>`;
   }
 
   function render() {
     if (!current) return;
     const d = data();
-    const body = current === 'map' ? map(d) : current === 'notebook' ? notebook(d) : current === 'settings' ? settings(d) : menu(d);
+    const body = current === 'map' ? map(d) : current === 'inventor' ? inventor(d) : current === 'notebook' ? notebook(d) : current === 'settings' ? settings(d) : menu(d);
+    // Keep the keyboard where it was when a setting redraws the page.
+    const active = document.activeElement instanceof HTMLElement && el.contains(document.activeElement) ? document.activeElement : null;
+    const marker = active ? ['data-pref', 'data-theme-choice', 'data-complexity', 'data-sound', 'data-erase'].map((a) => (active.hasAttribute(a) ? `[${a}="${active.getAttribute(a)}"]` : '')).find(Boolean) : null;
     el.innerHTML = `<div class="sheet ${current}">${body}</div>`;
+    if (marker) el.querySelector<HTMLElement>(marker)?.focus();
   }
 
   el.addEventListener('click', (e) => {
@@ -128,6 +175,9 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
     if (!b) return;
     if (b.dataset.sound !== undefined) act.setSound(!data().prefs.sound);
     else if (b.dataset.complexity) act.setComplexity(b.dataset.complexity as Complexity);
+    else if (b.dataset.themeChoice) act.setPrefs({ theme: b.dataset.themeChoice as Prefs['theme'] });
+    else if (b.dataset.pref) act.setPrefs({ [b.dataset.pref]: b.getAttribute('aria-checked') !== 'true' });
+    else if (b.dataset.template) return act.openTemplate(b.dataset.template);
     else if (b.dataset.erase !== undefined) {
       if (confirmErase) act.eraseProgress();
       confirmErase = !confirmErase;
@@ -138,12 +188,14 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
 
   return {
     show(route: Route) {
-      if (route.name === 'level' || route.name === 'sandbox') return;
+      if (route.name === 'level' || route.name === 'prompt' || route.name === 'sandbox' || route.name === 'marbles') return;
       current = route.name;
       confirmErase = false;
       el.hidden = false;
       render();
       el.scrollTop = 0;
+      // Start keyboard and screen-reader users at the top of the new page.
+      el.querySelector<HTMLElement>('h1, h2')?.focus({ preventScroll: true });
     },
     hide() {
       current = null;

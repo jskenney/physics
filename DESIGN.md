@@ -614,9 +614,8 @@ playing it teaches us.
   page). Spring and Rope are a drag from one thing to another or to the empty
   page. Wheel drags out a circle that pins itself to what is under its centre.
   This works the same with a mouse and a finger.
-- **A rope is a single length limit, not a chain of links.** It stops a body
-  at its length and hangs slack when shorter, but it does not wrap around
-  pegs. World 3's "rope over a peg" puzzle will need linked ropes.
+- **A rope was a single length limit at this point**; linked ropes arrived in
+  the second half (below).
 - **Springs hold and cushion but do not launch.** A light board on springs
   returns little of a falling ball's energy in this engine, so the planned
   spring-launcher puzzles were replaced (see below). Springs are in the
@@ -634,6 +633,48 @@ playing it teaches us.
   while the simulation is running (drawing while it runs still works).
 - **The eraser takes one thing per stop.** Holding it still used to eat
   through everything stacked under the cursor.
+
+**Milestone 3, second half (World 3, the two studios, page styles, accessibility)**
+
+- **Ropes are now chains of links.** A rope hangs, swings and drapes over the
+  fixed landscape (pegs, cliff edges). Its links touch only fixed things:
+  moving things pass through a rope, so a ball can roll across a bridge hung
+  on ropes without being caught by them. A single length limit alongside the
+  links keeps a rope from stretching under a heavy load. A rope is still
+  drawn as one straight drag between two points, so it cannot be threaded
+  over a peg while building; it only drapes once things move.
+- **World 3 differs from the table in §9.** 21 Counterweight is a crane (a
+  crate hangs by a rope from a pivoting jib; weigh down the short end) rather
+  than a rope over a peg, for the reason above. 23 Rope Swing, already used
+  in World 2, became Wrecking Ball. 19 and 24 use a small self-driving
+  delivery cart instead of the ball. Each puzzle has two recorded solutions.
+- **Marble Run Studio.** A separate page with its own autosave. A dispenser
+  lets go 1, 3, 5 or 10 marbles, a chosen time apart, and a cup counts them
+  home. Marbles belong to the run, not to the drawing: Reset clears them and
+  nothing is added to the page. The dispenser and cup are ordinary drawings
+  that can be moved; Clear keeps them, and a button puts them back if erased.
+  Drawing defaults to fixed pieces, so tracks stay put. Elevators and gates
+  are built from motors; there are no special track pieces.
+- **Inventor Workshop.** Three build challenges (Hill Climb, Clear the Table,
+  Ring the Bell) with every tool, every material and the ready-made machines,
+  judged from the physics like Adventure puzzles and with the same hints, but
+  kept apart from Adventure progress. The screen also opens the Sandbox with
+  a chosen machine on the page. Each challenge has one recorded solution
+  rather than two, since the point is that there are many.
+- **Page styles.** Classic Sketchbook, Graph Paper and Chalkboard, chosen in
+  Settings. A style changes colours on the page and around it and nothing
+  else. The toolbars stay light in every style so their labels stay readable.
+- **Accessibility.** Settings has High contrast, Bigger buttons and Less
+  motion (which follows the device's own setting until changed), next to the
+  sound switch. Finished goals show a tick and a solid outline as well as a
+  colour change; chosen tools and options are bold as well as coloured. Every
+  control has a name for screen readers, the menus work from the keyboard,
+  the workshop behind a menu cannot take the keyboard, and solving a puzzle
+  moves the keyboard to the result. The drawing page itself is a canvas: what
+  is drawn on it is not described to a screen reader.
+- **Not verified by me:** real touch hardware, real screen readers (only the
+  markup they rely on is tested), and colour choices against measured
+  contrast ratios.
 
 ## 13. Risks
 

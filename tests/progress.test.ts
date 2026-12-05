@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { sketchOf, WORLD1 } from '../src/levels/world1';
 import { WORLD2 } from '../src/levels/world2';
-import { ACHIEVEMENTS, award, emptyProgress, isUnlocked, nextUp, parsePrefs, parseProgress, recordSolve } from '../src/save/progress';
+import { WORLD3 } from '../src/levels/world3';
+import { PROMPTS } from '../src/levels/prompts';
+import { ACHIEVEMENTS, award, defaultPrefs, emptyProgress, isUnlocked, nextUp, parsePrefs, parseProgress, recordSolve } from '../src/save/progress';
 import { parseRoute } from '../src/ui/screens';
 
 const order = ['a', 'b', 'c', 'd', 'e'];
@@ -56,8 +58,12 @@ describe('saved data', () => {
     for (const junk of [null, '', 'not json', '42', '[]', '{"levels":7}', '{"levels":{"a":null,"b":{"solved":"x"}},"unaided":["q",3],"drawn":-4}']) {
       expect(parseProgress(junk)).toEqual(emptyProgress());
     }
-    expect(parsePrefs('{"sound":"loud","complexity":"wizard"}')).toEqual({ sound: true, complexity: 'explorer' });
-    expect(parsePrefs('{"sound":false,"complexity":"little"}')).toEqual({ sound: false, complexity: 'little' });
+    expect(parsePrefs('{"sound":"loud","complexity":"wizard"}')).toEqual(defaultPrefs());
+    expect(parsePrefs('{"sound":false,"complexity":"little"}')).toEqual({ ...defaultPrefs(), sound: false, complexity: 'little' });
+    expect(parsePrefs('{"theme":"chalk","contrast":true,"bigButtons":true,"reduceMotion":false}')).toEqual({ ...defaultPrefs(), theme: 'chalk', contrast: true, bigButtons: true, reduceMotion: false });
+    // Anything unrecognised falls back to the default rather than breaking the page.
+    expect(parsePrefs('{"theme":"neon","contrast":"yes","reduceMotion":"sometimes"}')).toEqual(defaultPrefs());
+    expect(defaultPrefs().reduceMotion).toBeNull();
   });
 });
 
@@ -87,6 +93,11 @@ describe('achievements', () => {
     expect(award(solve(emptyProgress(), 'w2-01'), worlds, 1).fresh.map((a) => a.id)).toContain('town-tinkerer');
     expect(ids({ ...emptyProgress(), parts: 24 })).toEqual([]);
     expect(ids({ ...emptyProgress(), parts: 25 })).toEqual(['engineer']);
+    expect(award(solve(emptyProgress(), 'w3-01'), ['w1-01', 'w3-01'], 1).fresh.map((a) => a.id)).toContain('valley-builder');
+    expect(ids({ ...emptyProgress(), inventions: ['inv-01', 'inv-02'] })).toEqual([]);
+    expect(ids({ ...emptyProgress(), inventions: ['inv-01', 'inv-02', 'inv-03'] })).toEqual(['inventor']);
+    expect(ids({ ...emptyProgress(), marbles: 3 })).toEqual([]);
+    expect(ids({ ...emptyProgress(), marbles: 5 })).toEqual(['marble-maestro']);
   });
   it('are granted once', () => {
     const first = award(solve(), order, 1);
@@ -106,10 +117,13 @@ describe('routes and hints', () => {
     expect(parseRoute('#/map')).toEqual({ name: 'map' });
     expect(parseRoute('#/level/w1-03')).toEqual({ name: 'level', id: 'w1-03' });
     expect(parseRoute('#/level')).toEqual({ name: 'menu' });
+    expect(parseRoute('#/marbles')).toEqual({ name: 'marbles' });
+    expect(parseRoute('#/inventor')).toEqual({ name: 'inventor' });
+    expect(parseRoute('#/inventor/inv-02')).toEqual({ name: 'prompt', id: 'inv-02' });
     expect(parseRoute('#/whatever')).toEqual({ name: 'menu' });
   });
   it('every level has a hint in words and a sketch of every piece of its worked example', () => {
-    for (const level of [...WORLD1, ...WORLD2]) {
+    for (const level of [...WORLD1, ...WORLD2, ...WORLD3, ...PROMPTS]) {
       expect(level.hint.length).toBeGreaterThan(20);
       const build = level.solutions[0]!.build();
       const sketch = sketchOf(build);

@@ -12,7 +12,7 @@ const game = (page: Page) => page.evaluateHandle(() => (window as unknown as { _
 const mine = async (page: Page) => (await game(page)).evaluate((g) => g.store.doc.bodies.filter((b) => !b.locked));
 const parts = async (page: Page) => (await game(page)).evaluate((g) => g.store.doc.joints.filter((j) => !j.locked));
 const KEY = 'physics-workshop:v1:progress';
-const LEVELS = ['w1-01', 'w1-02', 'w1-03', 'w1-04', 'w1-05', 'w1-06', 'w1-07', 'w1-08', 'w1-09', 'w1-10', 'w2-01', 'w2-02', 'w2-03', 'w2-04', 'w2-05', 'w2-06', 'w2-07', 'w2-08'];
+const LEVELS = ['w1-01', 'w1-02', 'w1-03', 'w1-04', 'w1-05', 'w1-06', 'w1-07', 'w1-08', 'w1-09', 'w1-10', 'w2-01', 'w2-02', 'w2-03', 'w2-04', 'w2-05', 'w2-06', 'w2-07', 'w2-08', 'w3-01', 'w3-02', 'w3-03', 'w3-04', 'w3-05', 'w3-06'];
 
 async function open(page: Page, hash = '') {
   await page.goto(`./${hash}`);
@@ -52,13 +52,14 @@ test('the menu leads to every mode, and a new player has only the first puzzle o
   await open(page);
   await expect(page.locator('.logo')).toHaveText('Physics Workshop');
   await expect(page.locator('[data-menu="continue"]')).toHaveCount(0);
-  for (const [item, hash] of [['sandbox', '#/sandbox'], ['notebook', '#/notebook'], ['settings', '#/settings'], ['adventure', '#/map']] as const) {
+  for (const [item, hash] of [['sandbox', '#/sandbox'], ['marbles', '#/marbles'], ['inventor', '#/inventor'], ['notebook', '#/notebook'], ['settings', '#/settings'], ['adventure', '#/map']] as const) {
     await open(page);
     await page.locator(`[data-menu="${item}"]`).click();
     await expect(page).toHaveURL(new RegExp(`${hash}$`));
   }
   await expect(page.locator('a.node')).toHaveCount(1);
-  await expect(page.locator('.node.locked')).toHaveCount(17);
+  await expect(page.locator('.node.locked')).toHaveCount(23);
+  await expect(page.locator('h3.world')).toHaveText(['World 1: Doodle Meadows', 'World 2: Tinker Town', 'World 3: Bridgewood Valley']);
   // A locked puzzle cannot be opened by typing its address either.
   await open(page, '#/level/w1-07');
   await expect(page).toHaveURL(/#\/map$/);
@@ -172,7 +173,7 @@ for (const id of LEVELS) {
     await page.locator('#play').click();
     await expect(solvedCard(page)).toBeVisible({ timeout: 30_000 });
     const next = page.locator('#win-next');
-    if (id === 'w2-08') await expect(next).toBeHidden();
+    if (id === 'w3-06') await expect(next).toBeHidden();
     else {
       await next.click();
       await expect(page).toHaveURL(new RegExp(`#/level/${LEVELS[LEVELS.indexOf(id) + 1]}$`));

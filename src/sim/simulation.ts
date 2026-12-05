@@ -1,5 +1,5 @@
 import type { PhysicsFactory, PhysicsWorld } from '../physics/adapter';
-import type { Pose, SceneDoc } from '../scene/schema';
+import type { BodyDef, Pose, SceneDoc } from '../scene/schema';
 
 export const STEP = 1 / 60;
 const MAX_FRAME = 0.1;
@@ -100,6 +100,20 @@ export class Simulation {
 
   takeImpact(): number {
     return this.world.takeImpact();
+  }
+
+  /**
+   * Drop a passing body into the running world. It is not part of the
+   * construction, so the next reset clears it away.
+   */
+  spawn(def: BodyDef): void {
+    this.rebuildIfNeeded();
+    this.world.add(def);
+  }
+
+  ropePath(jointId: string) {
+    this.rebuildIfNeeded();
+    return this.world.ropePath(jointId);
   }
 
   state(id: string) {

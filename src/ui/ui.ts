@@ -1,6 +1,7 @@
 import { CRAYON_COLORS, THICKNESSES, type Settings, type ToolId } from '../core/settings';
 import { BLUEPRINTS } from '../levels/blueprints';
 import { EXAMPLES } from '../levels/examples';
+import { MARBLE_COUNTS, MARBLE_GAPS } from '../levels/marbles';
 import { allMaterials, getMaterial } from '../materials/registry';
 import type { Complexity } from '../save/progress';
 import type { SavedScene } from '../save/storage';
@@ -36,6 +37,10 @@ export interface UiActions {
   setPart(change: { motor?: 'off' | 'cw' | 'ccw'; speed?: number; stiffness?: number }): void;
   deletePart(): void;
   addBlueprint(id: string): void;
+  setMarbles(change: { count?: number; gap?: number }): void;
+  /** Put the dispenser and the cup back if they have been erased. */
+  marbleRestore(): void;
+  marbleFresh(): void;
   hint(): void;
   hintMore(): void;
   replay(): void;
@@ -52,8 +57,20 @@ export interface UiState {
   selectionCount: number;
   userBodies: number;
   storageAvailable: boolean;
-  /** The puzzle being played, or null in the sandbox. */
-  level: { number: number; title: string; goal: string } | null;
+  /** What kind of page this is and how its header reads. */
+  page: {
+    title: string;
+    back: { href: string; label: string };
+    /** Shown beside the title: a puzzle's goal, or the marble count. */
+    goal: string | null;
+    /** A puzzle or challenge: fixed scenery, a goal, hints, and only moving drawings. */
+    puzzle: boolean;
+    /** Opening, saving and example scenes are on offer. */
+    scenes: boolean;
+    /** Ready-made machines are on offer. */
+    machines: boolean;
+    marbles: { count: number; gap: number; missing: boolean } | null;
+  };
   /** Tools and materials on offer right now. */
   tools: ToolId[];
   materials: string[];
@@ -74,8 +91,9 @@ export interface WinView {
   pieces: number;
   time: number;
   fresh: string[];
-  /** Where "Next puzzle" goes, or null after the last one. */
-  next: string | null;
+  /** Where the "next" button goes and what it says, or null after the last one. */
+  next: { href: string; label: string } | null;
+  home: { href: string; label: string };
 }
 
 const TOOLS: { id: ToolId; label: string; key: string }[] = [
@@ -116,7 +134,8 @@ export function buildUi(root: HTMLElement, act: UiActions) {
       <a class="btn" id="back" href="#/" title="Leave this page (your work is kept)">‹ <span id="back-label">Menu</span></a>
       <h1 id="title">Sandbox</h1>
       <button type="button" class="btn" data-act="scenes" title="Open, save and example scenes">${icon('scenes', 20)}<span>Scenes</span></button>
-      <span class="chip" id="mode">Building</span>
+      <button type="button" class="btn" data-act="machines" title="Add a ready-made machine to take apart" hidden>${icon('scenes', 20)}<span>Machines</span></button>
+      <span class="chip" id="mode" role="status">Building</span>
       <span class="goal" id="goal" hidden></span>
       <span class="spacer"></span>
       <span class="note" id="tip"></span>
@@ -134,6 +153,22 @@ export function buildUi(root: HTMLElement, act: UiActions) {
       <aside class="rail right" aria-label="Object properties">
         <button type="button" class="rail-tab" data-collapse="right" title="Hide or show properties" aria-label="Hide or show properties">${icon('chevron', 16)}</button>
         <div class="rail-body">
+          <div id="marble-only" hidden>
+            <h2>Marble run</h2>
+            <h3>Marbles each run</h3>
+            <div class="group grid2" role="group" aria-label="Marbles each run">
+              ${MARBLE_COUNTS.map((n) => `<button type="button" class="opt" data-marbles="${n}" aria-pressed="false">${n}</button>`).join('')}
+            </div>
+            <h3>Time between marbles</h3>
+            <div class="group" role="group" aria-label="Time between marbles">
+              ${MARBLE_GAPS.map((g) => `<button type="button" class="opt" data-gap="${g.seconds}" title="${g.seconds} seconds apart" aria-pressed="false">${g.label}</button>`).join('')}
+            </div>
+            <div class="group">
+              <button type="button" class="opt wide" data-act="marbleRestore" id="marble-restore" title="Put the dispenser and the cup back on the page" hidden>${icon('undo', 20)}<span>Put back dispenser and cup</span></button>
+              <button type="button" class="opt wide" data-act="marbleFresh" title="Swap the page for the starting marble run (Undo brings yours back)">${icon('reset', 20)}<span>Starting run</span></button>
+            </div>
+            <hr />
+          </div>
           <h2 id="panel-title">Next drawing</h2>
           <div id="look">
           <div class="group" role="group" aria-label="Kind">
@@ -200,10 +235,10 @@ export function buildUi(root: HTMLElement, act: UiActions) {
       </aside>
       <section class="card" id="hint" aria-label="Hint" hidden>
         <p id="hint-text"></p>
-        <div class="row"><button type="button" class="btn" data-act="hintMore" id="hint-more"></button><button type="button" class="btn" data-act="hintClose">Close</button></div>
+        <div class="row"><button type="button" class="btn" data-act="hintMore" id="hint-more">More help</button><button type="button" class="btn" data-act="hintClose">Close</button></div>
       </section>
       <section class="card" id="win" aria-label="Puzzle solved" hidden>
-        <h2>★ Solved!</h2>
+        <h2 tabindex="-1">★ Solved!</h2>
         <p id="win-stats"></p>
         <p id="win-fresh" class="fresh" hidden></p>
         <div class="row">
@@ -238,10 +273,13 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     <div id="screen" class="screen" hidden></div>
     <dialog id="scenes" aria-labelledby="scenes-title">
       <div class="dialog-head"><h2 id="scenes-title">Scenes</h2><button type="button" class="btn sq" data-act="closeScenes" aria-label="Close">${icon('close')}</button></div>
+      <div class="scenes-only">
       <h3>Examples to take apart</h3>
       <div class="row">${EXAMPLES.map((e) => `<button type="button" class="btn" data-example="${e.id}">${e.name}</button>`).join('')}</div>
+      </div>
       <h3>Ready-made machines to add</h3>
       <div class="row">${BLUEPRINTS.map((b) => `<button type="button" class="btn" data-blueprint="${b.id}">${b.name}</button>`).join('')}</div>
+      <div class="scenes-only">
       <h3>Saved in this browser</h3>
       <p class="note" id="storage-note"></p>
       <form class="row" id="save-form"><input id="save-name" type="text" maxlength="40" placeholder="Name this scene" aria-label="Scene name" required /><button type="submit" class="btn primary">Save</button></form>
@@ -250,7 +288,8 @@ export function buildUi(root: HTMLElement, act: UiActions) {
       <div class="row">
         <button type="button" class="btn" data-act="export">Save to a file</button>
         <button type="button" class="btn" data-act="import">Open a file</button>
-        <input id="import-file" type="file" accept=".json,application/json" hidden />
+        <input id="import-file" type="file" accept=".json,application/json" aria-label="Scene file to open" hidden />
+      </div>
       </div>
     </dialog>`;
 
@@ -292,9 +331,17 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     fresh.textContent = w.fresh.length ? `New in your notebook: ${w.fresh.join(', ')}` : '';
     const next = $<HTMLAnchorElement>('#win-next');
     next.hidden = w.next === null;
-    if (w.next) next.href = w.next;
-    $('#win-map').classList.toggle('primary', w.next === null);
+    if (w.next) {
+      next.href = w.next.href;
+      next.textContent = w.next.label;
+    }
+    const home = $<HTMLAnchorElement>('#win-map');
+    home.href = w.home.href;
+    home.textContent = w.home.label;
+    home.classList.toggle('primary', w.next === null);
     $('#win').hidden = false;
+    // Announce the win and put the keyboard on it.
+    $('#win h2').focus({ preventScroll: true });
   }
   function hideWin() {
     $('#win').hidden = true;
@@ -326,8 +373,17 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     deletePart: act.deletePart,
     scenes: () => {
       renderSaved();
+      dialog.dataset.only = '';
+      $('#scenes-title').textContent = 'Scenes';
       dialog.showModal();
     },
+    machines: () => {
+      dialog.dataset.only = 'machines';
+      $('#scenes-title').textContent = 'Machines';
+      dialog.showModal();
+    },
+    marbleRestore: act.marbleRestore,
+    marbleFresh: act.marbleFresh,
     closeScenes: () => closeDialog(),
     export: act.exportScene,
     import: () => fileInput.click(),
@@ -352,6 +408,8 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     else if (d.motor) act.setPart({ motor: d.motor as 'off' | 'cw' | 'ccw' });
     else if (d.speed) act.setPart({ speed: Number(d.speed) });
     else if (d.stiff) act.setPart({ stiffness: Number(d.stiff) });
+    else if (d.marbles) act.setMarbles({ count: Number(d.marbles) });
+    else if (d.gap) act.setMarbles({ gap: Number(d.gap) });
     else if (d.blueprint) {
       act.addBlueprint(d.blueprint);
       closeDialog();
@@ -402,15 +460,17 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     root.dataset.complexity = s.complexity;
     root.querySelectorAll<HTMLElement>('[data-tool]').forEach((el) => (el.hidden = !s.tools.includes(el.dataset.tool as ToolId)));
     root.querySelectorAll<HTMLElement>('[data-material]').forEach((el) => (el.hidden = !s.materials.includes(el.dataset.material!)));
-    root.querySelectorAll<HTMLElement>('[data-kind]').forEach((el) => (el.hidden = s.level !== null || (s.complexity === 'little' && el.dataset.kind === 'decor')));
-    $('#title').textContent = s.level ? `${s.level.number}. ${s.level.title}` : 'Sandbox';
-    $('#back-label').textContent = s.level ? 'Map' : 'Menu';
-    $<HTMLAnchorElement>('#back').href = s.level ? '#/map' : '#/';
-    $('[data-act="scenes"]').hidden = s.level !== null;
-    $('#hint-button').hidden = s.level === null;
+    const page = s.page;
+    root.querySelectorAll<HTMLElement>('[data-kind]').forEach((el) => (el.hidden = page.puzzle || (s.complexity === 'little' && el.dataset.kind === 'decor')));
+    $('#title').textContent = page.title;
+    $('#back-label').textContent = page.back.label;
+    $<HTMLAnchorElement>('#back').href = page.back.href;
+    $('[data-act="scenes"]').hidden = !page.scenes;
+    $('[data-act="machines"]').hidden = !page.machines || page.scenes;
+    $('#hint-button').hidden = !page.puzzle;
     const goal = $('#goal');
-    goal.hidden = s.level === null;
-    goal.textContent = s.level?.goal ?? '';
+    goal.hidden = page.goal === null;
+    if (goal.textContent !== (page.goal ?? '')) goal.textContent = page.goal ?? '';
     const values = $('#values');
     const m = s.shown.material ? getMaterial(s.shown.material) : null;
     values.hidden = s.complexity !== 'master' || !m;
@@ -429,13 +489,20 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     const mode = $('#mode');
     mode.textContent = s.playing ? 'Running' : s.live ? 'Paused' : 'Building';
     mode.dataset.mode = s.playing ? 'run' : s.live ? 'pause' : 'build';
-    $('#tip').hidden = s.level !== null;
+    $('#tip').hidden = page.goal !== null;
     $('#tip').textContent = s.live ? 'You can keep drawing while it runs' : 'Scroll to zoom · right-drag or hold Space to move the page';
     const selecting = s.selectionCount > 0;
     const part = s.part;
     $('#panel-title').textContent = part ? `Selected: ${PART_NAMES[part.type]}` : selecting ? `Selected (${s.selectionCount})` : 'Next drawing';
     $('#selection-only').hidden = !selecting;
     $('#draw-only').hidden = selecting || part !== null;
+    $('#marble-only').hidden = page.marbles === null;
+    if (page.marbles) {
+      const m = page.marbles;
+      press('[data-marbles]', (el) => Number(el.dataset.marbles) === m.count);
+      press('[data-gap]', (el) => Number(el.dataset.gap) === m.gap);
+      $('#marble-restore').hidden = !m.missing;
+    }
     $('#part-only').hidden = part === null;
     $('#look').hidden = part !== null;
     if (part) {
@@ -447,7 +514,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
       press('[data-speed]', (el) => Number(el.dataset.speed) === part.speed);
       press('[data-stiff]', (el) => Number(el.dataset.stiff) === part.stiffness);
     }
-    $('#empty').hidden = s.userBodies > 0 || s.live || s.level !== null;
+    $('#empty').hidden = s.userBodies > 0 || s.live || page.puzzle || page.marbles !== null;
     $('#storage-note').textContent = s.storageAvailable
       ? 'Your page is kept automatically in this browser. Clearing browser data removes it, so save important scenes to a file too.'
       : 'This browser is blocking storage, so nothing can be kept here. Use “Save to a file” instead.';

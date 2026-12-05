@@ -366,6 +366,48 @@ describe('parts', () => {
     expect(Math.abs(sprung.vy)).toBeLessThan(0.2);
   });
 
+  it('a long rope is a chain of links that hangs, and never stretches past its length', () => {
+    const sim = run(scene([ballAt('b', 3, 7)], [{ id: 'j', type: 'rope', a: 'b', b: null, anchor: [3, 7], anchorB: [0, 7] }]), 0);
+    expect(sim.ropePath('j')!.length).toBe(12);
+    let farthest = 0;
+    for (let i = 0; i < 240; i++) {
+      sim.stepOnce();
+      const s = sim.state('b')!;
+      farthest = Math.max(farthest, Math.hypot(s.x, s.y - 7));
+    }
+    expect(farthest).toBeLessThan(3.08);
+    // The links run from one end to the other without gaps.
+    const path = [[sim.state('b')!.x, sim.state('b')!.y], ...sim.ropePath('j')!, [0, 7]] as [number, number][];
+    for (let i = 1; i < path.length; i++) expect(Math.hypot(path[i]![0] - path[i - 1]![0], path[i]![1] - path[i - 1]![1])).toBeLessThan(0.4);
+    // A very short rope is a plain length limit with no links.
+    expect(run(scene([ballAt('b', 0.3, 7)], [{ id: 'j', type: 'rope', a: 'b', b: null, anchor: [0.3, 7], anchorB: [0, 7] }]), 0).ropePath('j')).toBeUndefined();
+    expect(sim.ropePath('nothing')).toBeUndefined();
+  });
+
+  it('a rope drapes over a fixed peg instead of passing through it, and moving things pass through a rope', () => {
+    const peg: B = { id: 'peg', kind: 'fixed', material: 'stone', shapes: [{ type: 'circle', r: 0.4 }], pose: { x: 0, y: 5, angle: 0 } };
+    const weight: B = { id: 'w', kind: 'dynamic', material: 'stone', shapes: [{ type: 'box', hw: 0.4, hh: 0.4 }], pose: { x: 3, y: 6, angle: 0 } };
+    // Tied to the page on the left, running over the peg to a weight on the right.
+    const sim = run(scene([peg, weight], [{ id: 'j', type: 'rope', a: 'w', b: null, anchor: [3, 6], anchorB: [-3, 6] }]), 6);
+    const s = sim.state('w')!;
+    // Without the peg the weight would hang straight below the left end, at x = -3.
+    expect(s.x).toBeGreaterThan(-0.2);
+    expect(s.y).toBeLessThan(5);
+    for (const [x, y] of sim.ropePath('j')!) expect(Math.hypot(x, y - 5)).toBeGreaterThan(0.33);
+    // A ball dropped straight through a slack rope is not caught by it.
+    const through = run(scene([ground, ballAt('end', 2, 4), ballAt('faller', 1, 8)], [{ id: 'j', type: 'rope', a: 'end', b: null, anchor: [2, 4], anchorB: [0, 4] }]), 4);
+    expect(through.state('faller')!.y).toBeLessThan(0.5);
+  });
+
+  it('erasing a roped thing while the simulation runs takes its rope with it', () => {
+    const doc = scene([ballAt('b', 2, 7)], [{ id: 'j', type: 'rope', a: 'b', b: null, anchor: [2, 7], anchorB: [0, 7] }]);
+    const sim = run(doc, 0.5);
+    expect(sim.ropePath('j')).toBeDefined();
+    sim.setScene({ ...doc, bodies: [], joints: [] });
+    expect(sim.ropePath('j')).toBeUndefined();
+    expect(() => sim.stepOnce()).not.toThrow();
+  });
+
   it('a motor turns a wheel and drives a car along the ground', () => {
     const car = BLUEPRINTS.find((b) => b.id === 'car')!.build();
     const placed = insertBuild(scene([ground], []), car, 0, 0)!;
