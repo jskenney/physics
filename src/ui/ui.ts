@@ -471,6 +471,9 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     const goal = $('#goal');
     goal.hidden = page.goal === null;
     if (goal.textContent !== (page.goal ?? '')) goal.textContent = page.goal ?? '';
+    // On a narrow screen the goal is cut short; the full sentence is still there to read.
+    goal.title = page.goal ?? '';
+    $('#title').title = page.title;
     const values = $('#values');
     const m = s.shown.material ? getMaterial(s.shown.material) : null;
     values.hidden = s.complexity !== 'master' || !m;

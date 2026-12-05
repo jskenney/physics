@@ -415,3 +415,11 @@ dialog[data-only='machines'] .scenes-only { display: none; }
 a:focus-visible { outline: 3px solid var(--select); outline-offset: 2px; }
 
 .rail hr { border: 0; border-top: 1.5px solid var(--edge); margin: 12px 0; }
+
+/* The top bar never pushes its last button off the screen: the title and the goal give way first. */
+.bar.top > * { flex: none; }
+.bar.top > h1 { flex: 0 1 auto; min-width: 3ch; overflow: hidden; text-overflow: ellipsis; }
+.bar.top > .goal { flex: 0 1 auto; min-width: 6ch; }
+.bar.top > .spacer { flex: 1 1 0; }
+.bar.top > #tip { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#app { grid-template-columns: minmax(0, 1fr); }

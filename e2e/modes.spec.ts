@@ -368,3 +368,24 @@ test.describe('keyboard and screen readers', () => {
     await expect(page.locator('#win h2')).toBeFocused();
   });
 });
+
+test('the top bar keeps every button on screen, however narrow the window or long the goal', async ({ page }) => {
+  for (const width of [1180, 1024, 820]) {
+    await page.setViewportSize({ width, height: 720 });
+    for (const hash of ['#/inventor/inv-02', '#/level/w1-01', '#/marbles', '#/sandbox']) {
+      await open(page, hash);
+      // Wider letters stand in for a device whose font is wider than this one's.
+      await page.addStyleTag({ content: '.bar.top { letter-spacing: 0.08em; }' });
+      const outside = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('.bar.top > *')]
+          .filter((el) => el.getBoundingClientRect().width > 0 && (el.getBoundingClientRect().right > innerWidth + 0.5 || el.getBoundingClientRect().left < 0))
+          .map((el) => el.id || el.dataset.act || el.tagName),
+      );
+      expect(outside, `${hash} at ${width}`).toEqual([]);
+    }
+  }
+  await open(page, '#/inventor/inv-02');
+  await expect(page.locator('#goal')).toHaveAttribute('title', 'Knock the ball off the table and into the yard on the right.');
+  await page.locator('#hint-button').click();
+  await expect(page.locator('#hint')).toBeVisible();
+});
