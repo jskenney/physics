@@ -6,6 +6,8 @@ export interface BodyState extends Pose {
   vy: number;
   omega: number;
   awake: boolean;
+  /** The hardest knock the body took in the latest step, as the sudden change of speed (m/s) it would cause. */
+  knock: number;
 }
 
 /**
@@ -22,6 +24,8 @@ export interface PhysicsWorld {
   remove(id: string): void;
   /** Hardest knock (closing speed, m/s) since this was last asked; asking clears it. */
   takeImpact(): number;
+  /** Bodies that broke since this was last asked, with the pieces that replaced them; asking clears it. */
+  takeBreaks(): { id: string; pieces: BodyDef[] }[];
   /** Where the middle of each link of a rope is now, end to end; undefined for a rope too short to have links. */
   ropePath(jointId: string): [number, number][] | undefined;
   destroy(): void;

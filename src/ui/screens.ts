@@ -1,16 +1,22 @@
 import type { LevelDef } from '../levels/kit';
+import { doneIn, SETS, setOf, type ChallengeSet } from '../levels/sets';
 import { BLUEPRINTS } from '../levels/blueprints';
 import { THEMES } from '../render/theme';
 import { ACHIEVEMENTS, isUnlocked, nextUp, type Complexity, type Prefs, type Progress } from '../save/progress';
 
-export type Route = { name: 'menu' | 'map' | 'sandbox' | 'marbles' | 'inventor' | 'notebook' | 'settings' } | { name: 'level' | 'prompt'; id: string };
-type ScreenName = 'menu' | 'map' | 'inventor' | 'notebook' | 'settings';
+export type Route =
+  | { name: 'menu' | 'map' | 'sandbox' | 'marbles' | 'notebook' | 'settings' }
+  | { name: 'set'; set: ChallengeSet['id'] }
+  | { name: 'level'; id: string }
+  | { name: 'prompt'; set: ChallengeSet['id']; id: string };
+type ScreenName = 'menu' | 'map' | 'notebook' | 'settings' | ChallengeSet['id'];
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   if (parts[0] === 'level' && parts[1]) return { name: 'level', id: parts[1] };
-  if (parts[0] === 'inventor' && parts[1]) return { name: 'prompt', id: parts[1] };
-  if (parts[0] === 'map' || parts[0] === 'sandbox' || parts[0] === 'marbles' || parts[0] === 'inventor' || parts[0] === 'notebook' || parts[0] === 'settings') return { name: parts[0] };
+  const set = setOf(parts[0] ?? '');
+  if (set) return parts[1] ? { name: 'prompt', set: set.id, id: parts[1] } : { name: 'set', set: set.id };
+  if (parts[0] === 'map' || parts[0] === 'sandbox' || parts[0] === 'marbles' || parts[0] === 'notebook' || parts[0] === 'settings') return { name: parts[0] };
   return { name: 'menu' };
 }
 
@@ -18,8 +24,6 @@ export interface ScreenData {
   progress: Progress;
   prefs: Prefs;
   levels: LevelDef[];
-  /** Inventor Workshop challenges. */
-  prompts: LevelDef[];
   storageAvailable: boolean;
   /** Whether the device itself asks for less motion. */
   systemReducedMotion: boolean;
@@ -68,7 +72,7 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
           <a class="btn big ${resume ? '' : 'primary'}" href="#/map" data-menu="adventure">Adventure<small>${Object.keys(d.progress.levels).length} of ${d.levels.length} puzzles solved</small></a>
           <a class="btn big" href="#/sandbox" data-menu="sandbox">Sandbox<small>A blank page to build anything</small></a>
           <a class="btn big" href="#/marbles" data-menu="marbles">Marble Run Studio<small>Draw tracks and send marbles home</small></a>
-          <a class="btn big" href="#/inventor" data-menu="inventor">Inventor Workshop<small>${d.progress.inventions.filter((id) => d.prompts.some((p) => p.id === id)).length} of ${d.prompts.length} challenges done</small></a>
+          ${SETS.map((s) => `<a class="btn big" href="#/${s.id}" data-menu="${s.id}">${s.name}<small>${doneIn(s, d.progress.inventions)} of ${s.levels.length} ${s.noun.toLowerCase()}s done</small></a>`).join('')}
           <a class="btn big" href="#/notebook" data-menu="notebook">Inventor’s Notebook<small>${Object.keys(d.progress.achievements).length} of ${ACHIEVEMENTS.length} achievements</small></a>
           <a class="btn big" href="#/settings" data-menu="settings">Settings<small>Sound, looks and how much is on screen</small></a>
         </nav>
@@ -95,20 +99,24 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
       ${WORLDS.map((w) => `<h3 class="world">World ${w.n}: ${w.name}</h3><p class="note">${w.about}</p><ol class="trail">${nodes(w.n)}</ol>`).join('')}`;
   }
 
-  function inventor(d: ScreenData): string {
-    const nodes = d.prompts
+  function challenges(d: ScreenData, set: ChallengeSet): string {
+    const nodes = set.levels
       .map((p) => {
         const done = d.progress.inventions.includes(p.id);
-        return `<li><a class="node ${done ? 'solved' : ''}" href="#/inventor/${p.id}" data-prompt="${p.id}"><b>${p.number}</b><span class="node-title">${p.title}</span><span class="node-state">${done ? '★ Done' : 'Open'}</span></a></li>`;
+        const limit = p.rules.maxPieces ? `<span class="node-state">Up to ${p.rules.maxPieces} pieces</span>` : '';
+        return `<li><a class="node ${done ? 'solved' : ''}" href="#/${set.id}/${p.id}" data-prompt="${p.id}"><b>${p.number}</b><span class="node-title">${p.title}</span>${limit}<span class="node-state">${done ? '★ Done' : 'Open'}</span></a></li>`;
       })
       .join('');
-    return `${head('Inventor Workshop')}
-      <p class="note">Every tool, every material and the ready-made machines. There is no single right answer to any of these.</p>
-      <h3>Challenges</h3>
-      <ol class="trail flat">${nodes}</ol>
-      <h3>Start from a ready-made machine</h3>
+    const machines = set.machines
+      ? `<h3>Start from a ready-made machine</h3>
       <p class="note">Opens the Sandbox with the machine on the page, ready to take apart and change.</p>
-      <div class="row">${BLUEPRINTS.map((b) => `<button type="button" class="btn" data-template="${b.id}">${b.name}</button>`).join('')}</div>`;
+      <div class="row">${BLUEPRINTS.map((b) => `<button type="button" class="btn" data-template="${b.id}">${b.name}</button>`).join('')}</div>`
+      : '';
+    return `${head(set.name)}
+      <p class="note">${set.about}</p>
+      <h3>${set.noun}s</h3>
+      <ol class="trail flat">${nodes}</ol>
+      ${machines}`;
   }
 
   function notebook(d: ScreenData): string {
@@ -162,7 +170,8 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
   function render() {
     if (!current) return;
     const d = data();
-    const body = current === 'map' ? map(d) : current === 'inventor' ? inventor(d) : current === 'notebook' ? notebook(d) : current === 'settings' ? settings(d) : menu(d);
+    const set = setOf(current);
+    const body = set ? challenges(d, set) : current === 'map' ? map(d) : current === 'notebook' ? notebook(d) : current === 'settings' ? settings(d) : menu(d);
     // Keep the keyboard where it was when a setting redraws the page.
     const active = document.activeElement instanceof HTMLElement && el.contains(document.activeElement) ? document.activeElement : null;
     const marker = active ? ['data-pref', 'data-theme-choice', 'data-complexity', 'data-sound', 'data-erase'].map((a) => (active.hasAttribute(a) ? `[${a}="${active.getAttribute(a)}"]` : '')).find(Boolean) : null;
@@ -189,7 +198,7 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
   return {
     show(route: Route) {
       if (route.name === 'level' || route.name === 'prompt' || route.name === 'sandbox' || route.name === 'marbles') return;
-      current = route.name;
+      current = route.name === 'set' ? route.set : route.name;
       confirmErase = false;
       el.hidden = false;
       render();

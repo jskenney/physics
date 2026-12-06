@@ -22,7 +22,14 @@ export interface LevelDef {
   /** One short sentence shown while playing. */
   goal: string;
   scene: () => SceneDoc;
-  rules: { tools: ToolId[]; materials: string[] };
+  rules: {
+    tools: ToolId[];
+    materials: string[];
+    /** Most drawings and parts the player may use, if limited. */
+    maxPieces?: number;
+    /** Where the player's things must be when built, if not anywhere. */
+    area?: { minX: number; minY: number; maxX: number; maxY: number };
+  };
   /** A gentle nudge in words. The sketch and worked example come from the first solution. */
   hint: string;
   /** At least two materially different ways to solve it, used by tests and by hints. */
@@ -146,3 +153,8 @@ export function wheel(c: Vec, r: number, on: Ref, material = 'wood', speed?: num
 /** What the Motor tool makes. */
 export const MOTOR_SPEED = 5;
 export const MOTOR_TORQUE = 60;
+
+/** A round character or special object: a physical ball with a face drawn on it. */
+export function creature(id: string, look: string, x: number, y: number, r: number, color: string, props: BodyDef['props'] = {}): BodyDef {
+  return { id, kind: 'dynamic', material: 'wood', color, locked: true, look, shapes: [{ type: 'circle', r }], pose: { x, y, angle: 0 }, props };
+}

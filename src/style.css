@@ -268,6 +268,9 @@ a.btn.primary { color: #fff; }
 .card p { margin: 0 0 10px; line-height: 1.4; }
 .card h2 { font-size: 1.4rem; margin: 0 0 6px; color: var(--accent-dark); }
 #win { top: 18%; text-align: center; }
+#fail { top: 64px; text-align: center; border-color: #a5402d; }
+#fail .row { justify-content: center; }
+#pieces.full { background: #fdf0c8; border-color: #c49a2c; color: #5a4409; }
 #win .row { justify-content: center; }
 .fresh { font-weight: 600; color: #6d5310; }
 
@@ -295,6 +298,11 @@ a.btn.primary { color: #fff; }
 .logo:focus, .screen-head h2:focus, #win h2:focus { outline: none; }
 .tagline { margin: 6px 0 26px; }
 .menu-list { display: grid; gap: 12px; }
+@media (min-width: 680px) {
+  .menu { max-width: 720px; }
+  .menu-list { grid-template-columns: 1fr 1fr; }
+  .menu-list [data-menu="continue"] { grid-column: 1 / -1; }
+}
 .btn.big { height: auto; min-height: 64px; padding: 10px 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 1.15rem; font-weight: 600; border-radius: 16px; }
 .btn.big small { font-weight: 400; font-size: 0.82rem; opacity: 0.85; }
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { sketchOf, WORLD1 } from '../src/levels/world1';
 import { WORLD2 } from '../src/levels/world2';
 import { WORLD3 } from '../src/levels/world3';
-import { PROMPTS } from '../src/levels/prompts';
+import { SETS } from '../src/levels/sets';
 import { ACHIEVEMENTS, award, defaultPrefs, emptyProgress, isUnlocked, nextUp, parsePrefs, parseProgress, recordSolve } from '../src/save/progress';
 import { parseRoute } from '../src/ui/screens';
 
@@ -96,6 +96,10 @@ describe('achievements', () => {
     expect(award(solve(emptyProgress(), 'w3-01'), ['w1-01', 'w3-01'], 1).fresh.map((a) => a.id)).toContain('valley-builder');
     expect(ids({ ...emptyProgress(), inventions: ['inv-01', 'inv-02'] })).toEqual([]);
     expect(ids({ ...emptyProgress(), inventions: ['inv-01', 'inv-02', 'inv-03'] })).toEqual(['inventor']);
+    // Each set of challenges has its own achievement; finishing one set never earns another's.
+    expect(ids({ ...emptyProgress(), inventions: ['eng-01', 'eng-02', 'eng-03', 'res-01', 'res-02'] })).toEqual([]);
+    expect(ids({ ...emptyProgress(), inventions: ['eng-01', 'eng-02', 'eng-03', 'eng-04'] })).toEqual(['chief-engineer']);
+    expect(ids({ ...emptyProgress(), inventions: ['res-01', 'res-02', 'res-03'] })).toEqual(['animal-rescuer']);
     expect(ids({ ...emptyProgress(), marbles: 3 })).toEqual([]);
     expect(ids({ ...emptyProgress(), marbles: 5 })).toEqual(['marble-maestro']);
   });
@@ -118,12 +122,14 @@ describe('routes and hints', () => {
     expect(parseRoute('#/level/w1-03')).toEqual({ name: 'level', id: 'w1-03' });
     expect(parseRoute('#/level')).toEqual({ name: 'menu' });
     expect(parseRoute('#/marbles')).toEqual({ name: 'marbles' });
-    expect(parseRoute('#/inventor')).toEqual({ name: 'inventor' });
-    expect(parseRoute('#/inventor/inv-02')).toEqual({ name: 'prompt', id: 'inv-02' });
+    expect(parseRoute('#/inventor')).toEqual({ name: 'set', set: 'inventor' });
+    expect(parseRoute('#/inventor/inv-02')).toEqual({ name: 'prompt', set: 'inventor', id: 'inv-02' });
+    expect(parseRoute('#/engineering')).toEqual({ name: 'set', set: 'engineering' });
+    expect(parseRoute('#/rescue/res-01')).toEqual({ name: 'prompt', set: 'rescue', id: 'res-01' });
     expect(parseRoute('#/whatever')).toEqual({ name: 'menu' });
   });
   it('every level has a hint in words and a sketch of every piece of its worked example', () => {
-    for (const level of [...WORLD1, ...WORLD2, ...WORLD3, ...PROMPTS]) {
+    for (const level of [...WORLD1, ...WORLD2, ...WORLD3, ...SETS.flatMap((s) => s.levels)]) {
       expect(level.hint.length).toBeGreaterThan(20);
       const build = level.solutions[0]!.build();
       const sketch = sketchOf(build);

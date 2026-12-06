@@ -9,6 +9,8 @@ export interface Attempt {
   /** Simulated seconds until every goal was met (or the time limit). */
   time: number;
   ball: { x: number; y: number };
+  /** Why the attempt was lost, if something broke or was bumped too hard. */
+  failed: 'broke' | 'bumped' | null;
 }
 
 /** A level's scene with the player's objects added. */
@@ -23,10 +25,11 @@ export function attempt(level: LevelDef, build: Build, factory: PhysicsFactory, 
   const sim = new Simulation(doc, factory);
   const judge = new Evaluator(doc.goals, doc);
   const steps = Math.round(seconds / STEP);
-  for (let i = 0; i < steps && !judge.complete; i++) {
+  const mine = build.bodies.filter((b) => b.kind === 'dynamic').map((b) => b.id);
+  for (let i = 0; i < steps && !judge.complete && !judge.failed; i++) {
     sim.stepOnce();
-    judge.step((id) => sim.state(id), STEP, sim.time);
+    judge.step((id) => sim.state(id), STEP, sim.time, mine);
   }
-  const b = sim.state(doc.goals[0]?.body ?? 'ball') ?? { x: 0, y: 0 };
-  return { solved: judge.complete, time: judge.finishedAt ?? sim.time, ball: { x: b.x, y: b.y } };
+  const b = sim.state(doc.goals[0]?.body ?? 'ball') ?? sim.state(mine[0] ?? '') ?? { x: 0, y: 0 };
+  return { solved: judge.complete, time: judge.finishedAt ?? sim.time, ball: { x: b.x, y: b.y }, failed: judge.failed?.why ?? null };
 }

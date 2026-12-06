@@ -1,6 +1,13 @@
 import type { BodyState } from '../physics/adapter';
 import { bodyBounds } from '../scene/edit';
-import type { GoalDef, SceneDoc } from '../scene/schema';
+import { MINE, type GoalDef, type SceneDoc } from '../scene/schema';
+
+/** Why an attempt can no longer succeed until it is reset. */
+export interface Failure {
+  goal: string;
+  body: string;
+  why: 'broke' | 'bumped';
+}
 
 export interface GoalProgress {
   done: boolean;
@@ -21,6 +28,10 @@ export class Evaluator {
   justDone: string[] = [];
   /** Simulated seconds when the last goal was met, once all are. */
   finishedAt: number | null = null;
+  /** Set when something that had to arrive safely did not; nothing more is judged until reset. */
+  failed: Failure | null = null;
+  /** Bodies seen alive, so a later disappearance means they broke. */
+  private seen = new Set<string>();
 
   constructor(private goals: GoalDef[], doc: SceneDoc) {
     for (const g of goals) {
@@ -38,6 +49,8 @@ export class Evaluator {
     this.held.clear();
     this.justDone = [];
     this.finishedAt = null;
+    this.failed = null;
+    this.seen.clear();
     for (const g of this.goals) this.progress.set(g.id, { done: false, fraction: 0 });
   }
 
@@ -45,24 +58,45 @@ export class Evaluator {
     return this.goals.length > 0 && this.goals.every((g) => this.progress.get(g.id)!.done);
   }
 
-  step(get: (id: string) => BodyState | undefined, dt: number, time: number): void {
+  /**
+   * `mine` lists the moving things the player has made, for goals about
+   * "anything you built".
+   */
+  step(get: (id: string) => BodyState | undefined, dt: number, time: number, mine: string[] = []): void {
     this.justDone = [];
-    if (this.finishedAt !== null) return;
+    if (this.finishedAt !== null || this.failed) return;
     for (const g of this.goals) {
       const p = this.progress.get(g.id)!;
       if (p.done) continue;
-      const s = get(g.body);
-      if (!s) continue;
       const z = g.zone;
+      let hit = false;
+      let resting = false;
+      for (const id of g.body === MINE ? mine : [g.body]) {
+        const s = get(id);
+        if (!s) {
+          // It was there and now it is not: it broke.
+          if (g.body !== MINE && this.seen.has(id)) this.failed = { goal: g.id, body: id, why: 'broke' };
+          continue;
+        }
+        this.seen.add(id);
+        if (g.gentle !== undefined && s.knock > g.gentle) {
+          this.failed = { goal: g.id, body: id, why: 'bumped' };
+          break;
+        }
+        if (g.type === 'reach') {
+          const reach = this.radius.get(id) ?? 0;
+          hit ||= z.shape === 'circle' ? Math.hypot(s.x - z.x, s.y - z.y) <= z.r + reach : s.x >= z.minX - reach && s.x <= z.maxX + reach && s.y >= z.minY - reach && s.y <= z.maxY + reach;
+        } else {
+          const inside = z.shape === 'circle' ? Math.hypot(s.x - z.x, s.y - z.y) <= z.r : s.x >= z.minX && s.x <= z.maxX && s.y >= z.minY && s.y <= z.maxY;
+          resting ||= inside && Math.hypot(s.vx, s.vy) <= (g.maxSpeed ?? 0.3);
+        }
+      }
+      if (this.failed) return;
       if (g.type === 'reach') {
-        const reach = this.radius.get(g.body) ?? 0;
-        const hit = z.shape === 'circle' ? Math.hypot(s.x - z.x, s.y - z.y) <= z.r + reach : s.x >= z.minX - reach && s.x <= z.maxX + reach && s.y >= z.minY - reach && s.y <= z.maxY + reach;
         if (hit) this.finish(g.id, p);
       } else {
-        const inside = z.shape === 'circle' ? Math.hypot(s.x - z.x, s.y - z.y) <= z.r : s.x >= z.minX && s.x <= z.maxX && s.y >= z.minY && s.y <= z.maxY;
-        const calm = Math.hypot(s.vx, s.vy) <= (g.maxSpeed ?? 0.3);
         const need = g.seconds ?? 1;
-        const t = inside && calm ? (this.held.get(g.id) ?? 0) + dt : 0;
+        const t = resting ? (this.held.get(g.id) ?? 0) + dt : 0;
         this.held.set(g.id, t);
         p.fraction = Math.min(1, t / need);
         if (t >= need) this.finish(g.id, p);

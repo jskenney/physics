@@ -79,7 +79,7 @@ abstract class BaseTool implements Tool {
       this.ctx.toast('This page is full. Erase something to draw more.');
       return;
     }
-    store.commit(
+    const kept = store.commit(
       addBody(store.doc, {
         id: nextId(store.doc),
         kind: settings.kind,
@@ -90,7 +90,7 @@ abstract class BaseTool implements Tool {
         ...(result.stroke ? { stroke: result.stroke } : {}),
       }),
     );
-    this.ctx.placed();
+    if (kept) this.ctx.placed();
   }
 
   abstract down(sx: number, sy: number, e: PointerEvent): void;
@@ -514,7 +514,7 @@ class PinTool extends PartTool {
   }
 
   private finish(next: SceneDoc) {
-    this.ctx.store.commit(next);
+    if (!this.ctx.store.commit(next)) return;
     this.ctx.store.selectJoint(next.joints[next.joints.length - 1]!.id);
     this.ctx.placed('part');
   }
@@ -557,7 +557,7 @@ class LinkTool extends PartTool {
     }
     const next = this.add(store.doc, { type: this.kind, a: ends.a.id, b: ends.b?.id ?? null, anchor: ends.pa, anchorB: ends.pb });
     if (!next) return;
-    store.commit(next);
+    if (!store.commit(next)) return;
     store.selectJoint(next.joints[next.joints.length - 1]!.id);
     this.ctx.placed('part');
   }
@@ -600,7 +600,7 @@ class WheelTool extends PartTool {
     let next = addBody(store.doc, { id, kind: 'dynamic', material: settings.material, ...(settings.color ? { color: settings.color } : {}), shapes: made.shapes, pose: made.pose });
     if (on) next = this.add(next, { type: 'revolute', a: id, b: on.id, anchor: [made.pose.x, made.pose.y] }) ?? next;
     else this.ctx.toast('This wheel is loose. Draw wheels on top of something to attach them.');
-    store.commit(next);
+    if (!store.commit(next)) return;
     this.ctx.placed('drawing');
     if (on) this.ctx.placed('part');
   }

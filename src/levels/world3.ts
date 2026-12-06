@@ -6,7 +6,7 @@ const rules = (parts: ToolId[], materials: string[] = ['wood', 'stone']) => ({ t
 const SCENERY = '#c9803d';
 
 /** A little delivery cart that drives itself to the right as soon as time starts. */
-function cart(x: number, y: number): { bodies: BodyDef[]; joints: JointDef[] } {
+export function cart(x: number, y: number): { bodies: BodyDef[]; joints: JointDef[] } {
   const r = 0.34;
   const wheelAt = (id: string, wx: number): BodyDef => ({ id, kind: 'dynamic', material: 'rubber', color: '#5b5550', locked: true, shapes: [{ type: 'circle', r }], pose: { x: wx, y: y + r, angle: 0 } });
   const drive = (id: string, wheel: string, wx: number): JointDef => ({ id, type: 'revolute', a: wheel, b: 'cart', anchor: [wx, y + r], locked: true, params: { motor: true, motorSpeed: -5, maxTorque: 40 } });

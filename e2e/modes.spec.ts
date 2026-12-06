@@ -157,7 +157,7 @@ test.describe('Inventor Workshop', () => {
       await expect(page.locator('#goal')).toBeVisible();
       // Every tool and material, and the machines, are on offer; only moving things can be drawn.
       await expect(page.locator('[data-tool]:visible')).toHaveCount(13);
-      await expect(page.locator('[data-material]:visible')).toHaveCount(6);
+      await expect(page.locator('[data-material]:visible')).toHaveCount(8);
       await expect(page.locator('[data-act="machines"]')).toBeVisible();
       await expect(page.locator('[data-act="scenes"]')).toBeHidden();
       await expect(page.locator('[data-kind]:visible')).toHaveCount(0);
@@ -317,16 +317,14 @@ test.describe('keyboard and screen readers', () => {
     await open(page);
     await expect(page.locator('.logo')).toBeFocused();
     const seen: string[] = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 8; i++) {
       await page.keyboard.press('Tab');
       seen.push((await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.menu)) ?? '');
     }
-    expect(seen).toEqual(['adventure', 'sandbox', 'marbles', 'inventor', 'notebook', 'settings']);
+    expect(seen).toEqual(['adventure', 'sandbox', 'marbles', 'inventor', 'engineering', 'rescue', 'notebook', 'settings']);
     // Nothing behind the menu takes the keyboard.
     expect(await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('#app > .bar, #app > .stage')].every((el) => el.inert))).toBe(true);
-    await page.keyboard.press('Shift+Tab');
-    await page.keyboard.press('Shift+Tab');
-    await page.keyboard.press('Shift+Tab');
+    for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/#\/marbles$/);
     await expect(page.locator('#world')).toBeFocused();

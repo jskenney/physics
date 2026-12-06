@@ -68,6 +68,25 @@ export class Sound {
     this.tone(ac, 150 + 90 * (1 - hard), 60, 0.07 + 0.06 * hard, 0.04 + 0.12 * hard, 'sine');
   }
 
+  /** Something snapped or shattered. */
+  crack(glassy = false): void {
+    const ac = this.audio('crack');
+    if (!ac) return;
+    if (glassy) [2100, 2900, 3700].forEach((f, i) => this.tone(ac, f, f * 0.7, 0.09, 0.05, 'triangle', i * 0.025));
+    else {
+      this.tone(ac, 320, 90, 0.07, 0.12, 'square');
+      this.tone(ac, 210, 70, 0.1, 0.08, 'sawtooth', 0.03);
+    }
+  }
+
+  /** An attempt went wrong. */
+  oops(): void {
+    const ac = this.audio('oops');
+    if (!ac) return;
+    this.tone(ac, 330, 247, 0.18, 0.08, 'triangle');
+    this.tone(ac, 247, 185, 0.26, 0.08, 'triangle', 0.16);
+  }
+
   /** One goal was met. */
   star(): void {
     const ac = this.audio('star');

@@ -4,6 +4,10 @@ import { getMaterial } from '../materials/registry';
 import type { BodyDef, SceneDoc, ShapeDef } from '../scene/schema';
 import type { BodyState, PhysicsWorld } from './adapter';
 import { polylineOutline } from './outline';
+import { shatter } from './shatter';
+
+/** Most loose pieces from broken things at once; past this, things stop breaking. */
+const MAX_FRAGMENTS = 160;
 
 const VELOCITY_ITERATIONS = 8;
 const POSITION_ITERATIONS = 3;
@@ -81,6 +85,13 @@ class PlanckWorld implements PhysicsWorld {
   private floor: number;
   private impact = 0;
   private ropes = new Map<string, Rope>();
+  private defs = new Map<string, BodyDef>();
+  /** Hardest knock (impulse, N·s) each body took in the latest step. */
+  private knocks = new Map<Body, number>();
+  /** What each body weighs, or would weigh if it were free to move. */
+  private weights = new Map<Body, number>();
+  private breaks: { id: string; pieces: BodyDef[] }[] = [];
+  private fragments = 0;
 
   constructor(doc: SceneDoc) {
     this.world = new World({ gravity: new Vec2(doc.world.gravity[0], doc.world.gravity[1]) });
@@ -105,6 +116,14 @@ class PlanckWorld implements PhysicsWorld {
       const rb = fb.getUserData() as Rope | null;
       if (ra && (ra.a === fb.getBody() || ra.b === fb.getBody())) c.setEnabled(false);
       if (rb && (rb.a === fa.getBody() || rb.b === fa.getBody())) c.setEnabled(false);
+    });
+    this.world.on('post-solve', (c, impulse) => {
+      if (c.getFixtureA().getUserData() || c.getFixtureB().getUserData()) return;
+      let hit = 0;
+      for (const n of impulse.normalImpulses) hit += n;
+      for (const body of [c.getFixtureA().getBody(), c.getFixtureB().getBody()]) {
+        if (hit > (this.knocks.get(body) ?? 0)) this.knocks.set(body, hit);
+      }
     });
     const ground = this.world.createBody();
 
@@ -183,11 +202,15 @@ class PlanckWorld implements PhysicsWorld {
       angle: def.pose.angle,
       bullet: def.props?.bullet ?? false,
       // A little rolling and air resistance, so balls on flat ground eventually stop.
-      angularDamping: SPIN_DAMPING,
-      linearDamping: AIR_RESISTANCE,
+      angularDamping: SPIN_DAMPING + (def.props?.drag ?? 0),
+      linearDamping: AIR_RESISTANCE + (def.props?.drag ?? 0),
     });
+    let weight = 0;
+    const md = { mass: 0, center: new Vec2(), I: 0 };
     for (const s of def.shapes) {
       for (const shape of toEngineShapes(s, def.kind === 'fixed')) {
+        shape.computeMass(md, def.props?.density ?? mat.density);
+        weight += md.mass;
         body.createFixture({
           shape,
           density: def.props?.density ?? mat.density,
@@ -197,12 +220,14 @@ class PlanckWorld implements PhysicsWorld {
         });
       }
     }
+    this.weights.set(body, Math.max(weight, 0.02));
     return body;
   }
 
   add(def: BodyDef): void {
     if (def.kind === 'decor' || this.bodies.has(def.id)) return;
     this.bodies.set(def.id, this.createBody(def));
+    this.defs.set(def.id, def);
   }
 
   remove(id: string): void {
@@ -216,8 +241,10 @@ class PlanckWorld implements PhysicsWorld {
       for (const link of rope.links) this.world.destroyBody(link);
       this.ropes.delete(key);
     }
+    this.weights.delete(b);
     this.world.destroyBody(b);
     this.bodies.delete(id);
+    this.defs.delete(id);
   }
 
   step(dt: number): void {
@@ -229,11 +256,47 @@ class PlanckWorld implements PhysicsWorld {
       for (let c = b.getContactList(); c && !touching; c = c.next ?? null) touching = c.contact.isTouching();
       if (touching) b.setAngularVelocity(Math.abs(w) <= ROLLING_RESISTANCE * dt ? 0 : w - Math.sign(w) * ROLLING_RESISTANCE * dt);
     }
+    this.knocks.clear();
     this.world.step(dt, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
+    this.breakWhatWasHitTooHard();
     // Anything that has fallen far out of the world stops costing simulation time.
     for (const b of this.bodies.values()) {
       if (b.isActive() && b.getPosition().y < this.floor) b.setActive(false);
     }
+  }
+
+  private breakWhatWasHitTooHard(): void {
+    for (const [body, hit] of this.knocks) {
+      const id = [...this.bodies].find(([, b]) => b === body)?.[0];
+      const def = id ? this.defs.get(id) : undefined;
+      if (!id || !def) continue;
+      const strength = def.props?.strength ?? getMaterial(def.material).strength ?? 0;
+      if (strength <= 0 || hit / this.weights.get(body)! <= strength) continue;
+      const pieces = shatter(def);
+      if (pieces.length < 2 || this.fragments + pieces.length > MAX_FRAGMENTS) continue;
+      const p = body.getPosition();
+      const pose = { x: p.x, y: p.y, angle: body.getAngle() };
+      const v = body.getLinearVelocity().clone();
+      const w = body.getAngularVelocity();
+      this.remove(id);
+      const placed = pieces.map((piece) => ({ ...piece, pose }));
+      for (const piece of placed) {
+        this.add(piece);
+        const made = this.bodies.get(piece.id)!;
+        // Each piece carries on with the motion its part of the body had.
+        const c = made.getWorldCenter();
+        made.setLinearVelocity(new Vec2(v.x - w * (c.y - p.y), v.y + w * (c.x - p.x)));
+        made.setAngularVelocity(w);
+      }
+      this.fragments += placed.length;
+      this.breaks.push({ id, pieces: placed });
+    }
+  }
+
+  takeBreaks(): { id: string; pieces: BodyDef[] }[] {
+    const out = this.breaks;
+    this.breaks = [];
+    return out;
   }
 
   get(id: string): BodyState | undefined {
@@ -241,7 +304,7 @@ class PlanckWorld implements PhysicsWorld {
     if (!b) return undefined;
     const p = b.getPosition();
     const v = b.getLinearVelocity();
-    return { x: p.x, y: p.y, angle: b.getAngle(), vx: v.x, vy: v.y, omega: b.getAngularVelocity(), awake: b.isAwake() };
+    return { x: p.x, y: p.y, angle: b.getAngle(), vx: v.x, vy: v.y, omega: b.getAngularVelocity(), awake: b.isAwake(), knock: (this.knocks.get(b) ?? 0) / this.weights.get(b)! };
   }
 
   ropePath(id: string): [number, number][] | undefined {

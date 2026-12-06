@@ -8,11 +8,14 @@ A web game where you draw shapes and they become physical objects.
 
 ## Status
 
-Milestones 1 to 3 are in place, which is the planned version 1.
+Milestones 1 to 3 (the planned version 1) are in place, and so is the first
+half of Milestone 4: breakable materials, Engineering Challenges and Rescue
+Missions.
 
 **Sandbox.** Draw freehand lines and closed shapes that become physical
 objects, use line, box, circle and multi-corner shape tools, choose moving /
-fixed / decoration and one of six materials, then play, pause, step, slow down
+fixed / decoration and one of eight materials (glass and cardboard break
+when hit hard enough), then play, pause, step, slow down
 and reset. Select, move, rotate, resize, duplicate, erase, undo and redo all
 work, you can keep drawing while the simulation runs, and pages are kept in
 the browser or saved to a file.
@@ -36,11 +39,22 @@ how many marbles and how far apart they are let go, and see how many get home.
 **Inventor Workshop.** Three open build challenges with every tool, material
 and ready-made machine on offer.
 
+**Engineering Challenges.** Four builds to a specification with a limit on
+how many pieces may be used: a tall tower, an egg drop, a cargo run and a
+long drive from a marked building space.
+
+**Rescue Missions.** Three animals to bring somewhere safe (a hedgehog, a
+turtle and a fox). They must arrive gently: a hard bump fails the attempt,
+and the game says so.
+
 **Settings.** Sound; three page styles (Classic Sketchbook, Graph Paper,
 Chalkboard); high contrast, bigger buttons and less motion; and three
 complexity levels. Progress and settings are kept in this browser.
 
-Next, when wanted, is Milestone 4 (see [DESIGN.md](DESIGN.md) §12).
+Next, when wanted, is the second half of Milestone 4: switches and sensors,
+trapdoors, conveyors, launchers and the like, the Chain Reaction Workshop, the
+Level Creator and a blueprint library (see [DESIGN.md](DESIGN.md) §12 and
+§12a).
 
 ## Publishing
 

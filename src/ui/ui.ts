@@ -63,6 +63,8 @@ export interface UiState {
     back: { href: string; label: string };
     /** Shown beside the title: a puzzle's goal, or the marble count. */
     goal: string | null;
+    /** A limit on how many pieces may be used, and how many are. */
+    pieces: { used: number; max: number } | null;
     /** A puzzle or challenge: fixed scenery, a goal, hints, and only moving drawings. */
     puzzle: boolean;
     /** Opening, saving and example scenes are on offer. */
@@ -237,6 +239,10 @@ export function buildUi(root: HTMLElement, act: UiActions) {
         <p id="hint-text"></p>
         <div class="row"><button type="button" class="btn" data-act="hintMore" id="hint-more">More help</button><button type="button" class="btn" data-act="hintClose">Close</button></div>
       </section>
+      <section class="card" id="fail" role="alert" hidden>
+        <p id="fail-text"></p>
+        <div class="row"><button type="button" class="btn primary" data-act="failReset">Reset</button><button type="button" class="btn" data-act="failClose">Keep watching</button></div>
+      </section>
       <section class="card" id="win" aria-label="Puzzle solved" hidden>
         <h2 tabindex="-1">★ Solved!</h2>
         <p id="win-stats"></p>
@@ -263,6 +269,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
         </select>
       </label>
       <span class="spacer"></span>
+      <span id="pieces" class="chip" role="status" title="A drawing counts as one piece, and so does each part" hidden></span>
       <span id="clock" class="note">0.0 s</span>
       <button type="button" class="btn sq" data-act="zoomOut" title="Zoom out" aria-label="Zoom out">${icon('zoomOut')}</button>
       <button type="button" class="btn sq" data-act="zoomIn" title="Zoom in" aria-label="Zoom in">${icon('zoomIn')}</button>
@@ -346,6 +353,13 @@ export function buildUi(root: HTMLElement, act: UiActions) {
   function hideWin() {
     $('#win').hidden = true;
   }
+  function showFail(text: string) {
+    $('#fail-text').textContent = text;
+    $('#fail').hidden = false;
+  }
+  function hideFail() {
+    $('#fail').hidden = true;
+  }
 
   function renderSaved() {
     const list = $('#saved-list');
@@ -392,6 +406,8 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     hintClose: () => hideHint(),
     replay: act.replay,
     winClose: () => hideWin(),
+    failClose: () => hideFail(),
+    failReset: act.reset,
   };
 
   root.addEventListener('click', (e) => {
@@ -473,6 +489,11 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     if (goal.textContent !== (page.goal ?? '')) goal.textContent = page.goal ?? '';
     // On a narrow screen the goal is cut short; the full sentence is still there to read.
     goal.title = page.goal ?? '';
+    const pieces = $('#pieces');
+    pieces.hidden = page.pieces === null;
+    const count = page.pieces ? `Pieces: ${page.pieces.used} of ${page.pieces.max}` : '';
+    if (pieces.textContent !== count) pieces.textContent = count;
+    pieces.classList.toggle('full', !!page.pieces && page.pieces.used >= page.pieces.max);
     $('#title').title = page.title;
     const values = $('#values');
     const m = s.shown.material ? getMaterial(s.shown.material) : null;
@@ -524,5 +545,5 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     $<HTMLButtonElement>('#save-form button').disabled = !s.storageAvailable;
   }
 
-  return { canvas, refresh, toast, clock: $('#clock'), dialog, screen: $('#screen'), showHint, hideHint, showWin, hideWin };
+  return { canvas, refresh, toast, clock: $('#clock'), dialog, screen: $('#screen'), showHint, hideHint, showWin, hideWin, showFail, hideFail };
 }

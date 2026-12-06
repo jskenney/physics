@@ -205,7 +205,7 @@ test('the sandbox and puzzles keep their pages apart', async ({ page }) => {
   expect((await mine(page)).length).toBe(sandboxBefore);
   await expect(page.locator('[data-kind="fixed"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('[data-material="steel"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('[data-material]:visible')).toHaveCount(6);
+  await expect(page.locator('[data-material]:visible')).toHaveCount(8);
 });
 
 test('settings: sound can be turned off, complexity changes what is on screen, and both are remembered', async ({ page }) => {

@@ -676,6 +676,49 @@ playing it teaches us.
   markup they rely on is tested), and colour choices against measured
   contrast ratios.
 
+**Milestone 4, first half (breaking, Engineering Challenges, Rescue Missions)**
+
+- **Milestone 4 is split in two**, as Milestone 3 was. This half has the
+  breakable materials and the two modes that need no new machine parts. The
+  second half has sensors, switches and timers, trapdoors, conveyors, one-way
+  gates, trampolines and launchers, the Chain Reaction Workshop, the Level
+  Creator and the blueprint library.
+- **Breaking.** Glass and cardboard are new materials. Each step the game
+  adds up how hard a thing was hit and divides by its weight, which gives the
+  sudden change of speed in metres per second; this is the same for a small
+  thing and a large one dropped from the same height. Above the material's
+  limit (glass 4, cardboard 7) the thing is replaced by loose pieces cut from
+  its own outline, which keep its speed and cannot break again. Breaking
+  belongs to the run: Reset mends everything and the drawing is never
+  changed. Joints on a broken thing let go. The other six materials do not
+  break.
+- **Gentle arrivals.** A goal can set a limit on the same measure. Going over
+  it, or the goal's object breaking, fails the attempt: the game says why
+  and nothing more is judged until Reset. Rigid things do not cushion in this
+  engine, so what works is what works in life: springs, light trays, and
+  slopes that meet the ground at a shallow angle.
+- **"Anything you built" goals.** A goal can be about whatever the player
+  made rather than a named object (the tower's top, the car that must reach
+  the far end).
+- **Challenge rules.** A challenge can limit the number of pieces (a drawing
+  is one piece and so is each part; a wheel is two, the disc and its pin) and
+  where building is allowed (a dashed box). An edit that breaks a rule is
+  refused with a message and the page is left as it was; a piece dragged out
+  of the box goes back.
+- **Engineering Challenges** (4): Tall Tower, Egg Drop, Cargo Run, Long
+  Drive. One recorded build each. **Rescue Missions** (3): Hedgehog Home,
+  Turtle Crossing, Fox Ferry. Two recorded builds each. Both are judged like
+  Adventure puzzles, have the same hints, are all open from the start, and
+  are counted apart from Adventure progress, with an achievement each.
+- **The animals are objects with a picture on top.** The hedgehog and the fox
+  are balls and the turtle is a box; the egg box is a box that breaks. They do
+  not walk or react. The hedgehog is given some resistance to rolling so that
+  it can come to rest.
+- **The brief's bridge-load and budget-in-money ideas are not here.** The
+  piece limit stands in for a budget, and bridges are in World 3.
+- **Not verified by me:** how fair the bump limits feel to a child, beyond
+  the recorded builds passing and careless ones failing.
+
 ## 13. Risks
 
 | Risk | Mitigation |

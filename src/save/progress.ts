@@ -125,8 +125,11 @@ const allOf = (p: Progress, order: string[], world: string) => {
 };
 const solvedCount = (p: Progress, order: string[]) => order.filter((id) => p.levels[id]).length;
 
+/** How many challenges each stand-alone set has, by the first part of their ids. */
+export const CHALLENGES = { 'inv-': 3, 'eng-': 4, 'res-': 3 } as const;
 /** How many Inventor Workshop challenges there are. */
-export const INVENTIONS = 3;
+export const INVENTIONS = CHALLENGES['inv-'];
+const finished = (p: Progress, prefix: keyof typeof CHALLENGES) => p.inventions.filter((id) => id.startsWith(prefix)).length >= CHALLENGES[prefix];
 
 export const ACHIEVEMENTS: Achievement[] = [
   { id: 'first-mark', title: 'First Mark', how: 'Solve your first puzzle.', earned: (p, o) => solvedCount(p, o) >= 1 },
@@ -134,7 +137,9 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'meadow-master', title: 'Meadow Master', how: 'Solve every puzzle in Doodle Meadows.', earned: (p, o) => allOf(p, o, 'w1-') },
   { id: 'town-tinkerer', title: 'Town Tinkerer', how: 'Solve every puzzle in Tinker Town.', earned: (p, o) => allOf(p, o, 'w2-') },
   { id: 'valley-builder', title: 'Valley Builder', how: 'Solve every puzzle in Bridgewood Valley.', earned: (p, o) => allOf(p, o, 'w3-') },
-  { id: 'inventor', title: 'Inventor', how: 'Finish every Inventor Workshop challenge.', earned: (p) => p.inventions.length >= INVENTIONS },
+  { id: 'inventor', title: 'Inventor', how: 'Finish every Inventor Workshop challenge.', earned: (p) => finished(p, 'inv-') },
+  { id: 'chief-engineer', title: 'Chief Engineer', how: 'Finish every Engineering Challenge.', earned: (p) => finished(p, 'eng-') },
+  { id: 'animal-rescuer', title: 'Animal Rescuer', how: 'Finish every Rescue Mission.', earned: (p) => finished(p, 'res-') },
   { id: 'marble-maestro', title: 'Marble Maestro', how: 'Bring five marbles home in one Marble Run.', earned: (p) => p.marbles >= 5 },
   { id: 'engineer', title: 'Engineer', how: 'Attach twenty-five parts.', earned: (p) => p.parts >= 25 },
   { id: 'less-is-more', title: 'Less Is More', how: 'Solve a puzzle with a single drawing.', earned: (p) => Object.values(p.levels).some((r) => r.bestPieces === 1) },

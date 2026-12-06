@@ -3,16 +3,19 @@ import { NO_BUILD } from '../src/levels/kit';
 import { attempt, withPieces } from '../src/levels/play';
 import { WORLD1 } from '../src/levels/world1';
 import { MarbleRun, marbleStart, insideCup, CUP, DISPENSER } from '../src/levels/marbles';
+import { ENGINEERING, RESCUE } from '../src/levels/missions';
 import { PROMPTS } from '../src/levels/prompts';
+import { breach, pieceCount } from '../src/levels/rules';
+import { SETS } from '../src/levels/sets';
 import { WORLD2 } from '../src/levels/world2';
 import { WORLD3 } from '../src/levels/world3';
-import { INVENTIONS } from '../src/save/progress';
+import { CHALLENGES, INVENTIONS } from '../src/save/progress';
 import { Simulation } from '../src/sim/simulation';
 import type { LevelDef } from '../src/levels/kit';
 import { Evaluator } from '../src/objectives/evaluator';
 import type { BodyState } from '../src/physics/adapter';
 import { createPlanckWorld } from '../src/physics/planck';
-import { emptyScene, validateScene, type GoalDef } from '../src/scene/schema';
+import { emptyScene, MINE, validateScene, type GoalDef } from '../src/scene/schema';
 
 const LEVELS = [...WORLD1, ...WORLD2, ...WORLD3];
 
@@ -40,12 +43,87 @@ describe('Inventor Workshop challenges', () => {
   for (const prompt of PROMPTS) checkLevel(prompt, 1);
 });
 
+describe('Engineering Challenges and Rescue Missions', () => {
+  const all = [...ENGINEERING, ...RESCUE];
+  it('are numbered in order, have unique ids, and match the counts the achievements ask for', () => {
+    expect(ENGINEERING).toHaveLength(CHALLENGES['eng-']);
+    expect(RESCUE).toHaveLength(CHALLENGES['res-']);
+    for (const set of [ENGINEERING, RESCUE]) set.forEach((p, i) => expect(p.number).toBe(i + 1));
+    for (const l of ENGINEERING) expect(l.id.startsWith('eng-')).toBe(true);
+    for (const l of RESCUE) expect(l.id.startsWith('res-')).toBe(true);
+    const everything = [...LEVELS, ...SETS.flatMap((s) => s.levels)];
+    expect(new Set(everything.map((l) => l.id)).size).toBe(everything.length);
+    expect(SETS.map((s) => s.levels.length)).toEqual([PROMPTS.length, ENGINEERING.length, RESCUE.length]);
+  });
+
+  it('every engineering challenge limits the pieces, and every recorded build keeps to the limit and the building space', () => {
+    for (const level of all) {
+      if (level.id.startsWith('eng-')) expect(level.rules.maxPieces, level.id).toBeGreaterThan(0);
+      for (const s of level.solutions) {
+        const base = withPieces(level, NO_BUILD);
+        const built = withPieces(level, s.build());
+        expect(pieceCount(base), level.id).toBe(0);
+        expect(breach(level.rules, built, base), `${level.id}: ${s.name}`).toBeNull();
+      }
+    }
+  });
+
+  it('every rescue asks for a gentle arrival, and a careless attempt is a failure, not just a miss', () => {
+    for (const level of RESCUE) expect(level.scene().goals.every((g) => (g.gentle ?? 0) > 0), level.id).toBe(true);
+    // Hedgehog Home with nothing built: the hedgehog rolls off the cliff and lands hard.
+    const drop = attempt(RESCUE[0]!, NO_BUILD, createPlanckWorld, 20);
+    expect(drop.solved).toBe(false);
+    expect(drop.failed).toBe('bumped');
+    // Egg Drop with a stone slab to land on: the box breaks.
+    const eggs = ENGINEERING[1]!;
+    const hard = attempt(eggs, { bodies: [{ id: 'slab', kind: 'dynamic', material: 'wood', shapes: [{ type: 'box', hw: 2, hh: 0.3 }], pose: { x: 0, y: 0.3, angle: 0 } }], joints: [] }, createPlanckWorld, 20);
+    expect(hard.solved).toBe(false);
+    expect(hard.failed).toBe('broke');
+  });
+
+  for (const level of ENGINEERING) checkLevel(level, 1);
+  for (const level of RESCUE) checkLevel(level, 2);
+});
+
+describe('challenge rules', () => {
+  const body = (id: string, x: number, locked = false) => ({ id, kind: 'dynamic' as const, material: 'wood', shapes: [{ type: 'box' as const, hw: 0.5, hh: 0.5 }], pose: { x, y: 0.5, angle: 0 }, ...(locked ? { locked } : {}) });
+  const doc = (...bodies: ReturnType<typeof body>[]) => ({ ...emptyScene(), bodies });
+
+  it('counts drawings and parts, but not the scenery', () => {
+    const d = { ...doc(body('a', 0), body('b', 2), body('rock', 4, true)), joints: [{ id: 'j1', type: 'weld' as const, a: 'a', b: 'b', anchor: [1, 0.5] as [number, number] }, { id: 'j2', type: 'weld' as const, a: 'rock', b: null, anchor: [4, 0] as [number, number], locked: true }] };
+    expect(pieceCount(d)).toBe(3);
+  });
+
+  it('refuses a piece too many, but never an edit that does not add one', () => {
+    const rules = { tools: [], materials: ['wood'], maxPieces: 2 };
+    const two = doc(body('a', 0), body('b', 2));
+    const three = doc(body('a', 0), body('b', 2), body('c', 4));
+    expect(breach(rules, two, doc(body('a', 0)))).toBeNull();
+    expect(breach(rules, three, two)).toMatch(/2 pieces/);
+    // Already over (an older save, say): moving or erasing is still allowed.
+    expect(breach(rules, doc(body('a', 1), body('b', 2), body('c', 4)), three)).toBeNull();
+    expect(breach(rules, two, three)).toBeNull();
+  });
+
+  it('refuses building or moving outside the building space, and leaves untouched pieces alone', () => {
+    const rules = { tools: [], materials: ['wood'], area: { minX: -2, minY: 0, maxX: 2, maxY: 4 } };
+    const inside = body('a', 0);
+    const start = doc(inside);
+    expect(breach(rules, start, doc())).toBeNull();
+    expect(breach(rules, doc(inside, body('b', 3)), start)).toMatch(/dashed box/);
+    expect(breach(rules, doc({ ...inside, pose: { x: 1.8, y: 0.5, angle: 0 } }), start)).toMatch(/dashed box/);
+    // Something already outside does not block another, allowed edit; scenery never counts.
+    const stray = body('s', 9);
+    expect(breach(rules, doc(stray, inside, body('rock', 9, true)), doc(stray))).toBeNull();
+  });
+});
+
 function checkLevel(level: LevelDef, solutions: number) {
     describe(`${level.id} ${level.title}`, () => {
       it('is a valid scene with a ball and a goal', () => {
         const doc = level.scene();
         expect(() => validateScene(JSON.parse(JSON.stringify(doc)))).not.toThrow();
-        for (const g of doc.goals) expect(doc.bodies.find((b) => b.id === g.body)?.kind).toBe('dynamic');
+        for (const g of doc.goals) if (g.body !== MINE) expect(doc.bodies.find((b) => b.id === g.body)?.kind).toBe('dynamic');
         expect(doc.goals.length).toBeGreaterThan(0);
       });
 
@@ -120,6 +198,45 @@ describe('goal evaluator', () => {
     expect(e.progress.get('star')!.done).toBe(false);
   });
 
+  it('a goal about "anything you built" is met by any one of the player\'s things', () => {
+    const mine: GoalDef = { id: 'far', type: 'reach', body: MINE, zone: { shape: 'box', minX: 4, maxX: 6, minY: -1, maxY: 1 } };
+    const e = new Evaluator([mine], doc);
+    const where: Record<string, number> = { a: 0, b: 5 };
+    const get = (id: string) => (id in where ? ({ x: where[id]!, y: 0, angle: 0, vx: 0, vy: 0, omega: 0, awake: true, knock: 0 } as BodyState) : undefined);
+    e.step(get, 1 / 60, 0.1, []);
+    expect(e.complete).toBe(false);
+    e.step(get, 1 / 60, 0.2, ['a']);
+    expect(e.complete).toBe(false);
+    e.step(get, 1 / 60, 0.3, ['a', 'gone', 'b']);
+    expect(e.complete).toBe(true);
+    expect(e.failed).toBeNull();
+    expect(() => validateScene({ ...doc, goals: [mine] })).not.toThrow();
+  });
+
+  it('a hard knock on something that must arrive gently fails the attempt until reset', () => {
+    const gentle: GoalDef = { ...reach, gentle: 5 };
+    const e = new Evaluator([gentle], doc);
+    const state = (x: number, knock: number) => () => ({ x, y: 0, angle: 0, vx: 0, vy: 0, omega: 0, awake: true, knock }) as BodyState;
+    e.step(state(0, 4.9), 1 / 60, 0.1);
+    expect(e.failed).toBeNull();
+    e.step(state(0, 5.1), 1 / 60, 0.2);
+    expect(e.failed).toEqual({ goal: 'star', body: 'ball', why: 'bumped' });
+    // Arriving afterwards does not count.
+    e.step(state(5, 0), 1 / 60, 0.3);
+    expect(e.complete).toBe(false);
+    e.reset();
+    expect(e.failed).toBeNull();
+    e.step(state(5, 0), 1 / 60, 0.1);
+    expect(e.complete).toBe(true);
+  });
+
+  it('a goal\'s body that breaks fails the attempt', () => {
+    const e = new Evaluator([stay], doc);
+    e.step(at(0, 0), 1 / 60, 0.1);
+    e.step(() => undefined, 1 / 60, 0.2);
+    expect(e.failed).toEqual({ goal: 'nest', body: 'ball', why: 'broke' });
+  });
+
   it('with no goals nothing is ever complete', () => {
     const e = new Evaluator([], doc);
     e.step(at(0, 0), 1 / 60, 0);
@@ -129,7 +246,7 @@ describe('goal evaluator', () => {
 
 describe('level scenery', () => {
   it('is all locked, so players cannot erase the puzzle itself', () => {
-    for (const level of [...LEVELS, ...PROMPTS]) {
+    for (const level of [...LEVELS, ...SETS.flatMap((s) => s.levels)]) {
       const doc = level.scene();
       for (const b of doc.bodies) expect(b.locked, `${level.id} ${b.id}`).toBe(true);
       for (const j of doc.joints) expect(j.locked, `${level.id} ${j.id}`).toBe(true);

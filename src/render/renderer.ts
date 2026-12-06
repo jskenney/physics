@@ -1,3 +1,4 @@
+import { drawLook } from './looks';
 import { CRAYON_COLORS, GRID } from '../core/settings';
 import { seeded } from '../core/rng';
 import type { Camera } from '../input/camera';
@@ -35,6 +36,8 @@ export interface Frame {
   still?: boolean;
   /** The selected part, if any. */
   joint?: string | null;
+  /** The only place the player may build, if a challenge limits it. */
+  area?: { minX: number; minY: number; maxX: number; maxY: number } | null;
 }
 
 export interface GoalView {
@@ -156,7 +159,32 @@ export class Renderer {
       ctx.translate(pose.x, pose.y);
       ctx.rotate(pose.angle);
       ctx.scale(1, -1);
+      // Glass lets the page show through.
+      if (body.material === 'glass' && !body.color) ctx.globalAlpha = 0.72;
       ctx.drawImage(sprite.canvas, b.minX, -b.maxY, b.maxX - b.minX, b.maxY - b.minY);
+      ctx.restore();
+    }
+    // Characters go on top, so that wheels and trays put on them do not hide their faces.
+    for (const body of f.doc.bodies) {
+      if (!body.look) continue;
+      const pose = f.poseOf(body.id) ?? body.pose;
+      ctx.save();
+      ctx.translate(pose.x, pose.y);
+      ctx.rotate(pose.angle);
+      drawLook(ctx, body, 1 / cam.zoom);
+      ctx.restore();
+    }
+    if (f.area) {
+      // Where building is allowed, when a challenge limits it.
+      const a = f.area;
+      const px = 1 / cam.zoom;
+      ctx.save();
+      ctx.strokeStyle = this.theme.id === 'chalk' ? 'rgba(150, 205, 255, 0.9)' : 'rgba(47, 111, 179, 0.8)';
+      ctx.fillStyle = this.theme.id === 'chalk' ? 'rgba(150, 205, 255, 0.07)' : 'rgba(47, 111, 179, 0.06)';
+      ctx.lineWidth = 2.5 * px * this.bold;
+      ctx.setLineDash([3 * px, 7 * px]);
+      ctx.fillRect(a.minX, a.minY, a.maxX - a.minX, a.maxY - a.minY);
+      ctx.strokeRect(a.minX, a.minY, a.maxX - a.minX, a.maxY - a.minY);
       ctx.restore();
     }
 

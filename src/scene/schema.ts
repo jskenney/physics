@@ -38,6 +38,13 @@ export interface BodyProps {
   restitution?: number;
   /** Continuous collision for small fast bodies such as marbles. */
   bullet?: boolean;
+  /** Extra resistance to moving and spinning (per second), for things that should not roll like marbles. */
+  drag?: number;
+  /**
+   * The hardest knock the body survives, as a sudden change of speed (m/s); anything harder breaks
+   * it into pieces. Overrides the material's own strength; 0 means unbreakable.
+   */
+  strength?: number;
 }
 
 export interface BodyDef {
@@ -51,6 +58,8 @@ export interface BodyDef {
   locked?: boolean;
   stroke?: StrokeDef;
   props?: BodyProps;
+  /** A character or special object drawn over the body's shape (an animal, an egg). Looks only. */
+  look?: string;
 }
 
 /** A pin lets two things turn about a point; glue fixes them; springs and ropes join two separate points. */
@@ -91,11 +100,17 @@ export type ZoneDef = { shape: 'circle'; x: number; y: number; r: number } | { s
 export interface GoalDef {
   id: string;
   type: 'reach' | 'stay';
+  /** The body that must get there, or MINE for "anything the player made". */
   body: string;
   zone: ZoneDef;
   seconds?: number;
   maxSpeed?: number;
+  /** The hardest knock (sudden change of speed, m/s) the body may take on the way. A harder one fails the attempt. */
+  gentle?: number;
 }
+
+/** A goal's body when the goal is about whatever the player builds. */
+export const MINE = '@mine';
 
 export interface WorldDef {
   gravity: Vec;
@@ -174,6 +189,11 @@ export function validateScene(doc: SceneDoc): SceneDoc {
       throw new SceneError(`${b.id}: bad pose`);
     if (!Array.isArray(b.shapes) || b.shapes.length === 0) throw new SceneError(`${b.id}: no shapes`);
     b.shapes.forEach((s, i) => checkShape(s, `${b.id}.shapes[${i}]`));
+    if (b.look !== undefined && typeof b.look !== 'string') throw new SceneError(`${b.id}: bad look`);
+    for (const key of ['strength', 'drag'] as const) {
+      const v = b.props?.[key];
+      if (v !== undefined && !(isNum(v) && v >= 0)) throw new SceneError(`${b.id}: bad ${key}`);
+    }
   }
   const jointIds = new Set<string>();
   for (const j of doc.joints) {
@@ -189,7 +209,8 @@ export function validateScene(doc: SceneDoc): SceneDoc {
   if (!Array.isArray(doc.goals)) throw new SceneError('goals missing');
   for (const g of doc.goals) {
     if (g.type !== 'reach' && g.type !== 'stay') throw new SceneError(`goal ${String(g.id)}: unknown type`);
-    if (!ids.has(g.body)) throw new SceneError(`goal ${g.id}: unknown body ${g.body}`);
+    if (g.body !== MINE && !ids.has(g.body)) throw new SceneError(`goal ${g.id}: unknown body ${g.body}`);
+    if (g.gentle !== undefined && !(isNum(g.gentle) && g.gentle > 0)) throw new SceneError(`goal ${g.id}: bad gentle limit`);
     const z = g.zone;
     const nums = z?.shape === 'circle' ? [z.x, z.y, z.r] : z?.shape === 'box' ? [z.minX, z.minY, z.maxX, z.maxY] : [Number.NaN];
     if (!nums.every(isNum)) throw new SceneError(`goal ${g.id}: bad zone`);

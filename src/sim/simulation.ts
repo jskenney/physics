@@ -21,6 +21,10 @@ export class Simulation {
   /** Called after every physics step, and after every reset. */
   onStep: (() => void) | null = null;
   onReset: (() => void) | null = null;
+  /** Things that have broken in this run, and the loose pieces that replaced each. */
+  readonly broken = new Map<string, BodyDef[]>();
+  /** Called when something breaks. */
+  onBreak: ((id: string) => void) | null = null;
 
   constructor(
     private doc: SceneDoc,
@@ -51,7 +55,13 @@ export class Simulation {
       return;
     }
     const now = new Set(doc.bodies.map((b) => b.id));
-    for (const b of prev.bodies) if (!now.has(b.id)) this.world.remove(b.id);
+    for (const b of prev.bodies) {
+      if (now.has(b.id)) continue;
+      this.world.remove(b.id);
+      // Erasing something that had already broken sweeps up its pieces too.
+      for (const piece of this.broken.get(b.id) ?? []) this.world.remove(piece.id);
+      this.broken.delete(b.id);
+    }
     const had = new Set(prev.bodies.map((b) => b.id));
     for (const b of doc.bodies) if (!had.has(b.id)) this.world.add(b);
   }
@@ -59,6 +69,7 @@ export class Simulation {
   private rebuildIfNeeded(): void {
     if (!this.dirty) return;
     this.dirty = false;
+    this.broken.clear();
     this.world.destroy();
     this.world = this.factory(this.doc);
   }
@@ -95,6 +106,11 @@ export class Simulation {
     }
     this.world.step(STEP);
     this.steps++;
+    for (const b of this.world.takeBreaks()) {
+      // A piece of a piece never breaks, so every break is of something in the construction.
+      this.broken.set(b.id, b.pieces);
+      this.onBreak?.(b.id);
+    }
     this.onStep?.();
   }
 

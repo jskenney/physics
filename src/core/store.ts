@@ -20,6 +20,8 @@ export class Store {
   selection = new Set<string>();
   /** A selected part (pin, glue, motor, spring or rope), if any. Never set together with bodies. */
   joint: string | null = null;
+  /** Asked before each edit is recorded; answering false refuses it. Loading, undo and redo are never asked. */
+  guard: ((next: SceneDoc, prev: SceneDoc) => boolean) | null = null;
 
   constructor(public doc: SceneDoc) {}
 
@@ -34,20 +36,26 @@ export class Store {
     for (const fn of this.listeners) fn(this.doc, reason);
   }
 
-  /** Record an edit. */
-  commit(next: SceneDoc): void {
+  /** Record an edit. Returns false, leaving everything as it was, if the page's rules refuse it. */
+  commit(next: SceneDoc): boolean {
     const from = this.base ?? this.doc;
     this.base = null;
     if (next === from) {
       this.doc = next;
       this.emit('commit');
-      return;
+      return true;
+    }
+    if (this.guard && !this.guard(next, from)) {
+      this.doc = from;
+      this.emit('preview');
+      return false;
     }
     this.undoStack.push(from);
     if (this.undoStack.length > MAX_HISTORY) this.undoStack.shift();
     this.redoStack = [];
     this.doc = next;
     this.emit('commit');
+    return true;
   }
 
   /** Show an edit in progress (a drag) without recording it. */

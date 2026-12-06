@@ -8,7 +8,8 @@ import { EXAMPLES } from './levels/examples';
 import type { Build, LevelDef } from './levels/kit';
 import { sketchOf, WORLD1 } from './levels/world1';
 import { CUP, cup, DISPENSER, dispenser, MarbleRun, marbleStart, MARBLE_COUNTS, MARBLE_GAPS } from './levels/marbles';
-import { PROMPTS } from './levels/prompts';
+import { breach, pieceCount } from './levels/rules';
+import { SETS, setOf, type ChallengeSet } from './levels/sets';
 import { WORLD2 } from './levels/world2';
 import { WORLD3 } from './levels/world3';
 import { allMaterials } from './materials/registry';
@@ -34,12 +35,14 @@ const LEVELS = [...WORLD1, ...WORLD2, ...WORLD3];
 const ORDER = LEVELS.map((l) => l.id);
 const LITTLE_TOOLS: ToolId[] = ['crayon', 'circle', 'select', 'eraser', 'wheel', 'pin'];
 const ALL_TOOLS: ToolId[] = [...DRAW_TOOLS, ...PART_TOOLS];
+/** What the way back to a set's page is called on a button. */
+const backLabel = (set: ChallengeSet) => (set.id === 'inventor' ? 'Workshop' : set.noun === 'Mission' ? 'Missions' : 'Challenges');
 
 /** One visit to a puzzle. */
 interface Session {
   level: LevelDef;
-  /** An Inventor Workshop challenge rather than an Adventure puzzle. */
-  prompt: boolean;
+  /** The challenge set it belongs to, or null for an Adventure puzzle. */
+  set: ChallengeSet | null;
   /** 0 none, 1 words, 2 sketch, 3 worked example. */
   hintStep: number;
   celebrated: boolean;
@@ -157,8 +160,7 @@ export function startApp(root: HTMLElement) {
       const d = 0.4;
       const out = duplicateBodies(store.doc, store.selection, d, d);
       if (out.ids.length === 0) return ui.toast('This page is full. Erase something to draw more.');
-      store.commit(out.doc);
-      store.select(out.ids);
+      if (store.commit(out.doc)) store.select(out.ids);
     },
     deleteSelection() {
       if (store.joint) return actions.deletePart();
@@ -212,11 +214,11 @@ export function startApp(root: HTMLElement) {
     },
     addBlueprint(id) {
       const bp = BLUEPRINTS.find((b) => b.id === id);
-      if (!bp || (session && !session.prompt)) return;
+      if (!bp || (session && !session.set?.machines)) return;
       sim.reset();
       const out = insertBuild(store.doc, bp.build(), camera.x, Math.max(0, camera.y - 3));
       if (!out) return ui.toast('This page is full. Erase something to make room.');
-      store.commit(out.doc);
+      if (!store.commit(out.doc)) return;
       actions.setTool('select');
       store.select(out.ids);
       ui.toast(`${bp.name} added. Drag it where you want it, then press Play.`);
@@ -285,23 +287,44 @@ export function startApp(root: HTMLElement) {
     const level = session.level;
     const pieces = userBodies(store.doc).length + userJoints(store.doc).length;
     const time = judge.finishedAt ?? sim.time;
-    if (session.prompt) progress = progress.inventions.includes(level.id) ? progress : { ...progress, inventions: [...progress.inventions, level.id] };
+    const set = session.set;
+    if (set) progress = progress.inventions.includes(level.id) ? progress : { ...progress, inventions: [...progress.inventions, level.id] };
     else progress = recordSolve(progress, level.id, { pieces, time, hinted: session.hintStep > 0 });
     const fresh = grant();
     saveProgress();
     sound.win();
     ui.hideHint();
-    if (session.prompt) {
-      const next = PROMPTS[PROMPTS.indexOf(level) + 1];
-      ui.showWin({ title: level.title, pieces, time, fresh, next: next ? { href: `#/inventor/${next.id}`, label: 'Next challenge' } : null, home: { href: '#/inventor', label: 'Workshop' } });
+    if (set) {
+      const next = set.levels[set.levels.indexOf(level) + 1];
+      ui.showWin({ title: level.title, pieces, time, fresh, next: next ? { href: `#/${set.id}/${next.id}`, label: `Next ${set.noun.toLowerCase()}` } : null, home: { href: `#/${set.id}`, label: backLabel(set) } });
     } else {
       const next = LEVELS[LEVELS.indexOf(level) + 1];
       ui.showWin({ title: level.title, pieces, time, fresh, next: next ? { href: `#/level/${next.id}`, label: 'Next puzzle' } : null, home: { href: '#/map', label: 'Map' } });
     }
   }
 
+  /** The moving things the player made, for goals about "anything you built". Fixed while a run lasts. */
+  let mine: string[] = [];
+  const findMine = () => (mine = store.doc.bodies.filter((b) => !b.locked && b.kind === 'dynamic').map((b) => b.id));
+
+  function tellFailure() {
+    const f = judge.failed;
+    if (!f) return;
+    const body = store.doc.bodies.find((b) => b.id === f.body);
+    const who = body?.look === 'eggs' ? 'The eggs' : body?.look ? `The ${body.look}` : 'It';
+    sound.oops();
+    ui.showFail(f.why === 'broke' ? `${who} broke. Press Reset and try another way.` : `${who} took too hard a bump. Press Reset and try something gentler.`);
+    refresh();
+  }
+
+  sim.onBreak = (id) => {
+    const body = store.doc.bodies.find((b) => b.id === id);
+    sound.crack(body?.material === 'glass');
+  };
   sim.onStep = () => {
-    judge.step((id) => sim.state(id), STEP, sim.time);
+    const wasFailed = judge.failed;
+    judge.step((id) => sim.state(id), STEP, sim.time, mine);
+    if (judge.failed && !wasFailed) tellFailure();
     for (const id of judge.justDone) {
       sound.star();
       const z = store.doc.goals.find((g) => g.id === id)?.zone;
@@ -316,6 +339,7 @@ export function startApp(root: HTMLElement) {
     judge.reset();
     if (session) session.celebrated = false;
     ui.hideWin();
+    ui.hideFail();
   };
 
   /** Marble Run Studio: let marbles go on time, count them home, and cheer when they all are. */
@@ -424,12 +448,13 @@ export function startApp(root: HTMLElement) {
       storageAvailable: storage.available,
       page: session
         ? {
-            title: session.prompt ? `Challenge ${session.level.number}: ${session.level.title}` : `${session.level.number}. ${session.level.title}`,
-            back: session.prompt ? { href: '#/inventor', label: 'Workshop' } : { href: '#/map', label: 'Map' },
+            title: session.set ? `${session.set.noun} ${session.level.number}: ${session.level.title}` : `${session.level.number}. ${session.level.title}`,
+            back: session.set ? { href: `#/${session.set.id}`, label: backLabel(session.set) } : { href: '#/map', label: 'Map' },
             goal: session.level.goal,
+            pieces: session.level.rules.maxPieces ? { used: pieceCount(store.doc), max: session.level.rules.maxPieces } : null,
             puzzle: true,
             scenes: false,
-            machines: session.prompt,
+            machines: !!session.set?.machines,
             marbles: null,
           }
         : page === 'marbles'
@@ -440,9 +465,10 @@ export function startApp(root: HTMLElement) {
               puzzle: false,
               scenes: true,
               machines: true,
+              pieces: null,
               marbles: { count: run.count, gap: run.gap, missing: !store.doc.bodies.some((b) => b.id === DISPENSER) || !store.doc.bodies.some((b) => b.id === CUP) },
             }
-          : { title: 'Sandbox', back: { href: '#/', label: 'Menu' }, goal: null, puzzle: false, scenes: true, machines: true, marbles: null },
+          : { title: 'Sandbox', back: { href: '#/', label: 'Menu' }, goal: null, pieces: null, puzzle: false, scenes: true, machines: true, marbles: null },
       tools: allowedTools(),
       materials: allowedMaterials(),
       complexity: prefs.complexity,
@@ -505,6 +531,7 @@ export function startApp(root: HTMLElement) {
     saveNow();
     ui.hideHint();
     ui.hideWin();
+    ui.hideFail();
     if (ui.dialog.open) ui.dialog.close();
   }
 
@@ -522,11 +549,11 @@ export function startApp(root: HTMLElement) {
     if (!session && page === 'sandbox') sandboxPick = { kind: settings.kind, material: settings.material };
   }
 
-  function enterLevel(level: LevelDef, prompt: boolean) {
+  function enterLevel(level: LevelDef, set: ChallengeSet | null) {
     leavePage();
     stashPick();
     const base = level.scene();
-    session = { level, prompt, hintStep: 0, celebrated: false, ghost: [] };
+    session = { level, set, hintStep: 0, celebrated: false, ghost: [] };
     sim.reset();
     const mine = savedPieces(level, base);
     store.load({ ...base, bodies: [...base.bodies, ...mine.bodies], joints: [...base.joints, ...mine.joints] });
@@ -561,7 +588,7 @@ export function startApp(root: HTMLElement) {
 
   const screens = buildScreens(
     ui.screen,
-    () => ({ progress, prefs, levels: LEVELS, prompts: PROMPTS, storageAvailable: storage.available, systemReducedMotion }),
+    () => ({ progress, prefs, levels: LEVELS, storageAvailable: storage.available, systemReducedMotion }),
     {
       setSound(on) {
         prefs = { ...prefs, sound: on };
@@ -587,7 +614,7 @@ export function startApp(root: HTMLElement) {
       eraseProgress() {
         progress = emptyProgress();
         saveProgress();
-        for (const id of [...ORDER, ...PROMPTS.map((p) => p.id)]) storage.set(`level:${id}`, '{}');
+        for (const id of [...ORDER, ...SETS.flatMap((s) => s.levels.map((l) => l.id))]) storage.set(`level:${id}`, '{}');
       },
     },
   );
@@ -600,11 +627,12 @@ export function startApp(root: HTMLElement) {
   function route() {
     const r = parseRoute(location.hash);
     if (r.name === 'level' || r.name === 'prompt') {
-      const level = r.name === 'level' ? LEVELS.find((l) => l.id === r.id) : PROMPTS.find((l) => l.id === r.id);
-      if (!level || (r.name === 'level' && !isUnlocked(ORDER, progress, level.id))) return location.replace(r.name === 'level' ? '#/map' : '#/inventor');
+      const set = r.name === 'prompt' ? setOf(r.set)! : null;
+      const level = (set ? set.levels : LEVELS).find((l) => l.id === r.id);
+      if (!level || (!set && !isUnlocked(ORDER, progress, level.id))) return location.replace(set ? `#/${set.id}` : '#/map');
       screens.hide();
       setBehind(false);
-      enterLevel(level, r.name === 'prompt');
+      enterLevel(level, set);
       ui.canvas.focus({ preventScroll: true });
     } else if (r.name === 'sandbox' || r.name === 'marbles') {
       screens.hide();
@@ -625,8 +653,20 @@ export function startApp(root: HTMLElement) {
   window.addEventListener('pointerdown', unlock, { capture: true });
   window.addEventListener('keydown', unlock, { capture: true });
 
+  // A challenge's own rules (how many pieces, where to build) are checked on every edit.
+  store.guard = (next, prev) => {
+    const why = session ? breach(session.level.rules, next, prev) : null;
+    if (why) {
+      ui.toast(why);
+      sound.erase();
+    }
+    return !why;
+  };
+
   let bodyCount = store.doc.bodies.length + store.doc.joints.length;
+  findMine();
   store.subscribe((doc, reason) => {
+    if (reason !== 'preview') findMine();
     if (reason === 'load') judge = new Evaluator(doc.goals, doc);
     if (reason === 'commit' && doc.bodies.length + doc.joints.length < bodyCount) sound.erase();
     bodyCount = doc.bodies.length + doc.joints.length;
@@ -685,6 +725,22 @@ export function startApp(root: HTMLElement) {
   route();
   ui.canvas.style.cursor = tools[settings.tool].cursor;
 
+  /** What is on the page right now: the construction, minus anything that has broken, plus loose pieces and marbles. */
+  let shownFor: { doc: SceneDoc; broken: number; marbles: number; out: SceneDoc } | null = null;
+  function shownDoc(): SceneDoc {
+    const doc = store.doc;
+    if (sim.broken.size === 0 && run.released.length === 0) return doc;
+    if (shownFor && shownFor.doc === doc && shownFor.broken === sim.broken.size && shownFor.marbles === run.released.length) return shownFor.out;
+    const gone = sim.broken;
+    const out = {
+      ...doc,
+      bodies: [...doc.bodies.filter((b) => !gone.has(b.id)), ...[...gone.values()].flat(), ...run.released],
+      joints: doc.joints.filter((j) => !gone.has(j.a) && !(j.b !== null && gone.has(j.b))),
+    };
+    shownFor = { doc, broken: gone.size, marbles: run.released.length, out };
+    return out;
+  }
+
   let last = performance.now();
   let wasLive = false;
   function frame(now: number) {
@@ -693,7 +749,7 @@ export function startApp(root: HTMLElement) {
     poofs = poofs.filter((p) => now - p.born < 450);
     renderer.draw({
       // Marbles in flight are part of the run, not of the construction.
-      doc: run.released.length ? { ...store.doc, bodies: [...store.doc.bodies, ...run.released] } : store.doc,
+      doc: shownDoc(),
       // While building, draw straight from the document so drags are instant.
       poseOf: (id) => (sim.live ? sim.renderPose(id) : undefined),
       ropeOf: (id) => (sim.live ? sim.ropePath(id) : undefined),
@@ -706,6 +762,7 @@ export function startApp(root: HTMLElement) {
       now,
       goals: store.doc.goals.map((goal) => ({ goal, done: judge.progress.get(goal.id)?.done ?? false, fraction: judge.progress.get(goal.id)?.fraction ?? 0 })),
       ghost: session?.ghost ?? [],
+      area: sim.live ? null : (session?.level.rules.area ?? null),
       joint: store.joint,
       still: reducedMotion,
     });
