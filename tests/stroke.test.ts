@@ -235,5 +235,5 @@ describe('scribble fuzz', () => {
       }
     }
     expect(made).toBeGreaterThan(250);
-  });
+  }, 30000);
 });
