@@ -1,3 +1,5 @@
+import { bodyBounds } from '../scene/edit';
+import { roleInfo, SIGNAL_COLORS, SIGNAL_NAMES } from '../core/settings';
 import { drawLook } from './looks';
 import { CRAYON_COLORS, GRID } from '../core/settings';
 import { seeded } from '../core/rng';
@@ -36,6 +38,10 @@ export interface Frame {
   still?: boolean;
   /** The selected part, if any. */
   joint?: string | null;
+  /** Which signals are on, while the simulation runs; null while building, when the parts also show their names. */
+  signals?: boolean[] | null;
+  /** Level Creator: the object the goals are about, shown with a ring. */
+  marked?: string | null;
   /** The only place the player may build, if a challenge limits it. */
   area?: { minX: number; minY: number; maxX: number; maxY: number } | null;
 }
@@ -161,6 +167,8 @@ export class Renderer {
       ctx.scale(1, -1);
       // Glass lets the page show through.
       if (body.material === 'glass' && !body.color) ctx.globalAlpha = 0.72;
+      // A sensor is not solid, and looks it.
+      if (body.props?.role === 'sensor') ctx.globalAlpha = 0.4;
       ctx.drawImage(sprite.canvas, b.minX, -b.maxY, b.maxX - b.minX, b.maxY - b.minY);
       ctx.restore();
     }
@@ -172,6 +180,22 @@ export class Renderer {
       ctx.translate(pose.x, pose.y);
       ctx.rotate(pose.angle);
       drawLook(ctx, body, 1 / cam.zoom);
+      ctx.restore();
+    }
+    const marked = f.marked ? f.doc.bodies.find((b) => b.id === f.marked) : null;
+    if (marked) {
+      const pose = f.poseOf(marked.id) ?? marked.pose;
+      const bb = bodyBounds(marked);
+      const px = 1 / cam.zoom;
+      ctx.save();
+      ctx.translate(pose.x, pose.y);
+      ctx.rotate(pose.angle);
+      ctx.strokeStyle = '#c49a2c';
+      ctx.lineWidth = 3 * px * this.bold;
+      ctx.setLineDash([6 * px, 5 * px]);
+      ctx.beginPath();
+      ctx.ellipse((bb.minX + bb.maxX) / 2, (bb.minY + bb.maxY) / 2, (bb.maxX - bb.minX) / 2 + 8 * px, (bb.maxY - bb.minY) / 2 + 8 * px, 0, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.restore();
     }
     if (f.area) {
@@ -193,8 +217,79 @@ export class Renderer {
     this.drawOverlays(f);
     ctx.restore();
 
+    this.drawRoles(f);
     this.drawSelection(f);
     this.drawPoofs(f);
+  }
+
+  /** A badge on every special part: its arrow or its signal letter, and its name while building. */
+  private drawRoles(f: Frame): void {
+    const { ctx, camera: cam } = this;
+    const dark = this.theme.id === 'chalk';
+    for (const body of f.doc.bodies) {
+      const role = body.props?.role;
+      if (!role) continue;
+      const info = roleInfo(role);
+      const pose = f.poseOf(body.id) ?? body.pose;
+      const bb = bodyBounds(body);
+      const lx = (bb.minX + bb.maxX) / 2;
+      const ly = (bb.minY + bb.maxY) / 2;
+      const [x, y] = cam.worldToScreen(pose.x + lx * Math.cos(pose.angle) - ly * Math.sin(pose.angle), pose.y + lx * Math.sin(pose.angle) + ly * Math.cos(pose.angle));
+      if (x < -40 || y < -40 || x > cam.width + 40 || y > cam.height + 40) continue;
+      const signal = body.props?.signal ?? 0;
+      const lit = info.signal ? (f.signals?.[signal] ?? false) : false;
+      const colour = info.signal ? SIGNAL_COLORS[signal]! : role === 'hazard' ? '#a5402d' : '#2f2a25';
+      const R = 10;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.beginPath();
+      ctx.arc(0, 0, R, 0, Math.PI * 2);
+      ctx.fillStyle = lit ? colour : '#fffaf0';
+      ctx.fill();
+      ctx.lineWidth = (lit ? 4 : 2.2) * this.bold;
+      ctx.strokeStyle = lit ? '#fffaf0' : colour;
+      ctx.stroke();
+      if (lit) {
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = colour;
+        ctx.beginPath();
+        ctx.arc(0, 0, R + 3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = ctx.strokeStyle = lit ? '#fffaf0' : colour;
+      if (info.arrow) {
+        // Screen y runs down, so the angle is turned the other way.
+        ctx.rotate(-(pose.angle + ((body.props?.dir ?? 0) * Math.PI) / 2));
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-5.5, 0);
+        ctx.lineTo(5.5, 0);
+        ctx.moveTo(1.5, -4);
+        ctx.lineTo(5.5, 0);
+        ctx.lineTo(1.5, 4);
+        ctx.stroke();
+      } else {
+        ctx.font = '700 12px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(info.signal ? SIGNAL_NAMES[signal]! : role === 'hazard' ? '!' : '≈', 0, 1);
+      }
+      ctx.restore();
+      if (f.signals) continue;
+      const label = `${info.label}${role === 'timer' ? ` ${body.props?.seconds ?? 2} s` : ''}`;
+      ctx.save();
+      ctx.font = '600 11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = dark ? 'rgba(30, 40, 36, 0.85)' : 'rgba(255, 250, 240, 0.9)';
+      ctx.strokeText(label, x, y + R + 4);
+      ctx.fillStyle = dark ? '#f3efe4' : '#2f2a25';
+      ctx.fillText(label, x, y + R + 4);
+      ctx.restore();
+    }
   }
 
   private drawGrid(rgb: string, strength: number): void {
@@ -354,6 +449,8 @@ export class Renderer {
     }
     const dark = this.theme.id === 'chalk';
     for (const { goal, done, fraction } of f.goals ?? []) {
+      // A chain-reaction count has no place on the page; it is shown in the bar.
+      if (goal.type === 'events') continue;
       const z = goal.zone;
       ctx.save();
       if (goal.type === 'reach' && z.shape === 'circle') {

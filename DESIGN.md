@@ -719,6 +719,64 @@ playing it teaches us.
 - **Not verified by me:** how fair the bump limits feel to a child, beyond
   the recorded builds passing and careless ones failing.
 
+**Milestone 4, second half (special parts, Chain Reactions, Level Creator, machine library)**
+
+- **Special parts are behaviours, not placed components.** §7 planned
+  trampolines, conveyors and the rest as components dragged onto the page.
+  Instead any drawing, freehand ones included, can be given a behaviour from
+  a Special list in the properties panel: trampoline, conveyor belt, one-way
+  gate, launcher, switch, sensor, timer, trapdoor. Each shows a badge on the
+  page (an arrow, or its signal letter) and its name while building.
+- **What each does in the engine.** A trampoline is very bouncy. A conveyor
+  drives its surface along its arrow at 3 m/s. A one-way gate decides, the
+  moment something touches it, whether that thing is moving along its arrow;
+  if so it passes through, otherwise it is stopped. A launcher sets the speed
+  of whatever touches it to 11 m/s along its arrow; this is a kick, with no
+  recoil on the launcher itself. A sensor is not solid.
+- **Signals instead of wires.** There are four signals, A to D, with a letter
+  as well as a colour. A switch (touched by a moving thing), a sensor (a
+  moving thing inside it) or a timer (1, 2, 3 or 5 seconds after Play) turns
+  its signal on, and it stays on until Reset. A trapdoor is held still until
+  its signal comes on. A motor can be told to hold still until a signal.
+  There is no wiring to draw, and no way to turn a signal off again or to
+  chain one timer from another.
+- **Chain reactions are counted in kinds.** The game notes ten kinds of
+  thing, each measured from the physics: something toppled, a switch, a
+  sensor, a timer, a trapdoor opening, a launcher firing, a bounce on a
+  trampoline, a ride on a conveyor, a pass through a one-way gate, something
+  breaking. A chain goal asks for a number of different kinds; ten dominoes
+  are one kind, not ten. The order they happen in is not checked. The count
+  shows in the bottom bar, and in the Sandbox too once anything has happened.
+- **Chain Reaction Workshop** has three challenges (2, 3 and 5 kinds), one
+  recorded build each. In them fixed pieces may be drawn as well as moving
+  ones, which no other challenge allows.
+- **Level Creator.** A level is an ordinary scene with goals and the author's
+  settings inside it, so it saves, opens, exports and imports through the
+  Scenes dialog like any page. The author marks stars (touch) and places
+  (come to rest), says whether they are about one chosen object or about
+  whatever the player builds, may ask for a number of kinds of thing to
+  happen, may mark hazards (touching one ends the attempt) and a building
+  box, and chooses the player's parts, materials, special parts, fixed
+  pieces and piece limit. "Play this level" turns everything on the page into
+  scenery and applies those limits; the editor and the player's view are
+  separate pages. Erasing the chosen object makes the goals about whatever
+  the player builds, so a level can never be left pointing at nothing.
+- **Not in the Level Creator:** optional objectives, written hints, a list of
+  levels to pick from (a level is played from the editor it is open in), and
+  any sharing other than files. Difficulty is a label kept with the level;
+  nothing else uses it yet. Playing a made level records no progress.
+- **Machine library.** "Save as a machine" keeps the selection, and whatever
+  it is joined to, in this browser (up to 24). Saved machines appear with a
+  small picture next to the ready-made ones, can be renamed and deleted, and
+  are added to a page the same way. Four ready-made machines are new: a
+  domino row, a switch with a trapdoor, a launch pad and a conveyor belt. The
+  plan's bridge, crane and motorised platform were not made. A challenge
+  refuses a machine that uses materials or special parts it does not allow.
+- **The properties panel is wider** (232 px, from 196) to fit eight materials
+  and the new options.
+- **Not verified by me:** whether a child finds signals understandable
+  without help, and real touch hardware.
+
 ## 13. Risks
 
 | Risk | Mitigation |

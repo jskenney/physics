@@ -32,7 +32,31 @@ export interface StrokeDef {
   closed: boolean;
 }
 
+/**
+ * A special way for a drawing to behave, on top of being an object:
+ * - trampoline: very bouncy.
+ * - conveyor: its surface carries along whatever touches it.
+ * - oneway: things moving the way of its arrow pass through; anything else is stopped.
+ * - launcher: kicks whatever touches it the way of its arrow.
+ * - trapdoor: held still until its signal comes on, then let go.
+ * - switch: turns its signal on when a moving thing touches it.
+ * - sensor: not solid; turns its signal on when a moving thing is inside it.
+ * - timer: turns its signal on a set time after Play.
+ * - hazard: an attempt fails if the thing that must reach the goal touches it.
+ */
+export type Role = 'trampoline' | 'conveyor' | 'oneway' | 'launcher' | 'trapdoor' | 'switch' | 'sensor' | 'timer' | 'hazard';
+export const ROLES: Role[] = ['trampoline', 'conveyor', 'oneway', 'launcher', 'trapdoor', 'switch', 'sensor', 'timer', 'hazard'];
+/** How many separate signals there are. A signal, once on, stays on until Reset. */
+export const SIGNALS = 4;
+
 export interface BodyProps {
+  role?: Role;
+  /** Which signal a switch, sensor or timer turns on, or a trapdoor waits for (0..SIGNALS-1). */
+  signal?: number;
+  /** Which way an arrow points, in quarter turns from the body's own "right" (0..3). Conveyors use 0 or 2. */
+  dir?: number;
+  /** Timers: how long after Play. */
+  seconds?: number;
   density?: number;
   friction?: number;
   restitution?: number;
@@ -83,6 +107,8 @@ export interface JointDef {
     /** Radians per second; positive is counter-clockwise. */
     motorSpeed?: number;
     maxTorque?: number;
+    /** Motors: hold still until this signal comes on. */
+    waitFor?: number;
     /** Springs: how stiff, as a bounce rate in Hz, and how quickly the bouncing dies away (0..1). */
     stiffness?: number;
     damping?: number;
@@ -99,7 +125,9 @@ export type ZoneDef = { shape: 'circle'; x: number; y: number; r: number } | { s
  */
 export interface GoalDef {
   id: string;
-  type: 'reach' | 'stay';
+  /** 'events': at least `count` different kinds of thing must happen in the run; its zone is not used. */
+  type: 'reach' | 'stay' | 'events';
+  count?: number;
   /** The body that must get there, or MINE for "anything the player made". */
   body: string;
   zone: ZoneDef;
@@ -190,7 +218,12 @@ export function validateScene(doc: SceneDoc): SceneDoc {
     if (!Array.isArray(b.shapes) || b.shapes.length === 0) throw new SceneError(`${b.id}: no shapes`);
     b.shapes.forEach((s, i) => checkShape(s, `${b.id}.shapes[${i}]`));
     if (b.look !== undefined && typeof b.look !== 'string') throw new SceneError(`${b.id}: bad look`);
-    for (const key of ['strength', 'drag'] as const) {
+    if (b.props?.role !== undefined && !ROLES.includes(b.props.role)) throw new SceneError(`${b.id}: unknown role`);
+    for (const key of ['signal', 'dir'] as const) {
+      const v = b.props?.[key];
+      if (v !== undefined && !(Number.isInteger(v) && v >= 0 && v < SIGNALS)) throw new SceneError(`${b.id}: bad ${key}`);
+    }
+    for (const key of ['strength', 'drag', 'seconds'] as const) {
       const v = b.props?.[key];
       if (v !== undefined && !(isNum(v) && v >= 0)) throw new SceneError(`${b.id}: bad ${key}`);
     }
@@ -205,9 +238,15 @@ export function validateScene(doc: SceneDoc): SceneDoc {
     if (!JOINT_TYPES.includes(j.type)) throw new SceneError(`${j.id}: unknown joint type`);
     if ((j.type === 'spring' || j.type === 'rope') && !isVec(j.anchorB)) throw new SceneError(`${j.id}: needs two ends`);
     if (j.a === j.b) throw new SceneError(`${j.id}: joins a body to itself`);
+    const w = j.params?.waitFor;
+    if (w !== undefined && !(Number.isInteger(w) && w >= 0 && w < SIGNALS)) throw new SceneError(`${j.id}: bad signal`);
   }
   if (!Array.isArray(doc.goals)) throw new SceneError('goals missing');
   for (const g of doc.goals) {
+    if (g.type === 'events') {
+      if (!(Number.isInteger(g.count) && g.count! > 0)) throw new SceneError(`goal ${String(g.id)}: bad count`);
+      continue;
+    }
     if (g.type !== 'reach' && g.type !== 'stay') throw new SceneError(`goal ${String(g.id)}: unknown type`);
     if (g.body !== MINE && !ids.has(g.body)) throw new SceneError(`goal ${g.id}: unknown body ${g.body}`);
     if (g.gentle !== undefined && !(isNum(g.gentle) && g.gentle > 0)) throw new SceneError(`goal ${g.id}: bad gentle limit`);

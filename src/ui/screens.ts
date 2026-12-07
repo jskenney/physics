@@ -5,7 +5,7 @@ import { THEMES } from '../render/theme';
 import { ACHIEVEMENTS, isUnlocked, nextUp, type Complexity, type Prefs, type Progress } from '../save/progress';
 
 export type Route =
-  | { name: 'menu' | 'map' | 'sandbox' | 'marbles' | 'notebook' | 'settings' }
+  | { name: 'menu' | 'map' | 'sandbox' | 'marbles' | 'creator' | 'creator-test' | 'notebook' | 'settings' }
   | { name: 'set'; set: ChallengeSet['id'] }
   | { name: 'level'; id: string }
   | { name: 'prompt'; set: ChallengeSet['id']; id: string };
@@ -16,6 +16,7 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === 'level' && parts[1]) return { name: 'level', id: parts[1] };
   const set = setOf(parts[0] ?? '');
   if (set) return parts[1] ? { name: 'prompt', set: set.id, id: parts[1] } : { name: 'set', set: set.id };
+  if (parts[0] === 'creator') return { name: parts[1] === 'test' ? 'creator-test' : 'creator' };
   if (parts[0] === 'map' || parts[0] === 'sandbox' || parts[0] === 'marbles' || parts[0] === 'notebook' || parts[0] === 'settings') return { name: parts[0] };
   return { name: 'menu' };
 }
@@ -73,6 +74,7 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
           <a class="btn big" href="#/sandbox" data-menu="sandbox">Sandbox<small>A blank page to build anything</small></a>
           <a class="btn big" href="#/marbles" data-menu="marbles">Marble Run Studio<small>Draw tracks and send marbles home</small></a>
           ${SETS.map((s) => `<a class="btn big" href="#/${s.id}" data-menu="${s.id}">${s.name}<small>${doneIn(s, d.progress.inventions)} of ${s.levels.length} ${s.noun.toLowerCase()}s done</small></a>`).join('')}
+          <a class="btn big" href="#/creator" data-menu="creator">Level Creator<small>Make a puzzle of your own and play it</small></a>
           <a class="btn big" href="#/notebook" data-menu="notebook">Inventor’s Notebook<small>${Object.keys(d.progress.achievements).length} of ${ACHIEVEMENTS.length} achievements</small></a>
           <a class="btn big" href="#/settings" data-menu="settings">Settings<small>Sound, looks and how much is on screen</small></a>
         </nav>
@@ -197,7 +199,7 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
 
   return {
     show(route: Route) {
-      if (route.name === 'level' || route.name === 'prompt' || route.name === 'sandbox' || route.name === 'marbles') return;
+      if (route.name === 'level' || route.name === 'prompt' || route.name === 'sandbox' || route.name === 'marbles' || route.name === 'creator' || route.name === 'creator-test') return;
       current = route.name === 'set' ? route.set : route.name;
       confirmErase = false;
       el.hidden = false;

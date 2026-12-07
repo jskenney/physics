@@ -79,6 +79,20 @@ export class Sound {
     }
   }
 
+  /** A switch, sensor, timer or trapdoor did its thing. */
+  click(): void {
+    const ac = this.audio('click');
+    if (!ac) return;
+    this.tone(ac, 1500, 900, 0.035, 0.08, 'square');
+    this.tone(ac, 700, 500, 0.05, 0.06, 'triangle', 0.03);
+  }
+
+  /** A launcher fired or a trampoline threw something back. */
+  boing(): void {
+    const ac = this.audio('boing');
+    if (ac) this.tone(ac, 180, 520, 0.16, 0.09, 'sine');
+  }
+
   /** An attempt went wrong. */
   oops(): void {
     const ac = this.audio('oops');

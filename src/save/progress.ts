@@ -126,7 +126,7 @@ const allOf = (p: Progress, order: string[], world: string) => {
 const solvedCount = (p: Progress, order: string[]) => order.filter((id) => p.levels[id]).length;
 
 /** How many challenges each stand-alone set has, by the first part of their ids. */
-export const CHALLENGES = { 'inv-': 3, 'eng-': 4, 'res-': 3 } as const;
+export const CHALLENGES = { 'inv-': 3, 'eng-': 4, 'res-': 3, 'chain-': 3 } as const;
 /** How many Inventor Workshop challenges there are. */
 export const INVENTIONS = CHALLENGES['inv-'];
 const finished = (p: Progress, prefix: keyof typeof CHALLENGES) => p.inventions.filter((id) => id.startsWith(prefix)).length >= CHALLENGES[prefix];
@@ -140,6 +140,7 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'inventor', title: 'Inventor', how: 'Finish every Inventor Workshop challenge.', earned: (p) => finished(p, 'inv-') },
   { id: 'chief-engineer', title: 'Chief Engineer', how: 'Finish every Engineering Challenge.', earned: (p) => finished(p, 'eng-') },
   { id: 'animal-rescuer', title: 'Animal Rescuer', how: 'Finish every Rescue Mission.', earned: (p) => finished(p, 'res-') },
+  { id: 'chain-master', title: 'One Thing Leads to Another', how: 'Finish every Chain Reaction Workshop challenge.', earned: (p) => finished(p, 'chain-') },
   { id: 'marble-maestro', title: 'Marble Maestro', how: 'Bring five marbles home in one Marble Run.', earned: (p) => p.marbles >= 5 },
   { id: 'engineer', title: 'Engineer', how: 'Attach twenty-five parts.', earned: (p) => p.parts >= 25 },
   { id: 'less-is-more', title: 'Less Is More', how: 'Solve a puzzle with a single drawing.', earned: (p) => Object.values(p.levels).some((r) => r.bestPieces === 1) },

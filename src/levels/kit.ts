@@ -1,6 +1,6 @@
 import type { ToolId } from '../core/settings';
 import { makeCircle, makeLine, makePolygon, makeRect, type StrokeResult } from '../drawing/stroke';
-import { emptyScene, type BodyDef, type GoalDef, type JointDef, type SceneDoc, type Vec } from '../scene/schema';
+import { emptyScene, MINE, type BodyDef, type GoalDef, type JointDef, type Role, type SceneDoc, type Vec } from '../scene/schema';
 
 /** What a player adds to a level: drawings and the parts joining them. */
 export interface Build {
@@ -27,6 +27,10 @@ export interface LevelDef {
     materials: string[];
     /** Most drawings and parts the player may use, if limited. */
     maxPieces?: number;
+    /** Special behaviours the player may give drawings (none unless listed). */
+    roles?: Role[];
+    /** The player may also draw fixed pieces and decoration. */
+    fixed?: boolean;
     /** Where the player's things must be when built, if not anywhere. */
     area?: { minX: number; minY: number; maxX: number; maxY: number };
   };
@@ -158,3 +162,16 @@ export const MOTOR_TORQUE = 60;
 export function creature(id: string, look: string, x: number, y: number, r: number, color: string, props: BodyDef['props'] = {}): BodyDef {
   return { id, kind: 'dynamic', material: 'wood', color, locked: true, look, shapes: [{ type: 'circle', r }], pose: { x, y, angle: 0 }, props };
 }
+
+/** A goal that at least `count` different kinds of thing happen in the run. */
+export function chainGoal(count: number): GoalDef {
+  return { id: 'chain', type: 'events', body: MINE, count, zone: { shape: 'circle', x: 0, y: 0, r: 0 } };
+}
+
+/** Give a piece a special behaviour. */
+export function special(body: BodyDef, role: Role, o: { signal?: number; dir?: number; seconds?: number } = {}): BodyDef {
+  return { ...body, props: { ...body.props, role, ...o } };
+}
+
+/** Make a drawn piece fixed in place. */
+export const fixed = (body: BodyDef): BodyDef => ({ ...body, kind: 'fixed' });

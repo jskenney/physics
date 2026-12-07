@@ -1,9 +1,11 @@
-import type { BodyKind } from '../scene/schema';
+import type { BodyKind, BodyProps, Role } from '../scene/schema';
 
-export type ToolId = 'crayon' | 'line' | 'rect' | 'circle' | 'polygon' | 'select' | 'eraser' | 'wheel' | 'pin' | 'weld' | 'motor' | 'spring' | 'rope';
+export type ToolId = 'crayon' | 'line' | 'rect' | 'circle' | 'polygon' | 'select' | 'eraser' | 'wheel' | 'pin' | 'weld' | 'motor' | 'spring' | 'rope' | 'star' | 'zone' | 'area';
 
 export const DRAW_TOOLS: ToolId[] = ['crayon', 'line', 'rect', 'circle', 'polygon', 'select', 'eraser'];
 export const PART_TOOLS: ToolId[] = ['wheel', 'pin', 'weld', 'motor', 'spring', 'rope'];
+/** Tools for the author of a level: a star to touch, a place to rest in, and the space the player may build in. */
+export const LEVEL_TOOLS: ToolId[] = ['star', 'zone', 'area'];
 
 /** What the next drawn object will be, and which drawing aids are on. */
 export interface Settings {
@@ -15,6 +17,56 @@ export interface Settings {
   thickness: number;
   tidy: boolean;
   snap: boolean;
+  /** A special behaviour for the next drawing, and its options. */
+  role: Role | null;
+  signal: number;
+  dir: number;
+  seconds: number;
+}
+
+export interface RoleInfo {
+  id: Role;
+  label: string;
+  about: string;
+  /** Which options it has: an arrow (4 ways or 2), a signal, a time. */
+  arrow?: 4 | 2;
+  signal?: boolean;
+  seconds?: boolean;
+}
+
+export const ROLE_INFO: RoleInfo[] = [
+  { id: 'trampoline', label: 'Trampoline', about: 'Very bouncy.' },
+  { id: 'conveyor', label: 'Conveyor belt', about: 'Its surface carries things along the arrow.', arrow: 2 },
+  { id: 'oneway', label: 'One-way gate', about: 'Things moving along the arrow pass through. Anything else is stopped.', arrow: 4 },
+  { id: 'launcher', label: 'Launcher', about: 'Kicks whatever touches it along the arrow.', arrow: 4 },
+  { id: 'switch', label: 'Switch', about: 'Turns its signal on when a moving thing touches it.', signal: true },
+  { id: 'sensor', label: 'Sensor', about: 'Not solid. Turns its signal on when a moving thing passes through.', signal: true },
+  { id: 'timer', label: 'Timer', about: 'Turns its signal on a set time after Play.', signal: true, seconds: true },
+  { id: 'trapdoor', label: 'Trapdoor', about: 'Held still until its signal comes on, then let go.', signal: true },
+  { id: 'hazard', label: 'Hazard', about: 'The attempt fails if the thing that must reach the goal touches it.' },
+];
+export const roleInfo = (id: Role): RoleInfo => ROLE_INFO.find((r) => r.id === id)!;
+export const SIGNAL_NAMES = ['A', 'B', 'C', 'D'] as const;
+export const SIGNAL_COLORS = ['#d2553f', '#3f7fc0', '#4f9a4a', '#b58a12'] as const;
+export const TIMER_SECONDS = [1, 2, 3, 5] as const;
+
+/** The special-behaviour properties a body gets for a role and its options; only the options that role uses. */
+export function roleProps(role: Role | null, o: { signal: number; dir: number; seconds: number }): Pick<BodyProps, 'role' | 'signal' | 'dir' | 'seconds'> {
+  if (!role) return {};
+  const info = roleInfo(role);
+  return {
+    role,
+    ...(info.signal ? { signal: o.signal } : {}),
+    ...(info.arrow ? { dir: info.arrow === 2 ? (o.dir === 2 ? 2 : 0) : o.dir } : {}),
+    ...(info.seconds ? { seconds: o.seconds } : {}),
+  };
+}
+
+/** A body's properties with its special behaviour replaced (or removed). */
+export function withRole(props: BodyProps | undefined, role: Role | null, o: { signal: number; dir: number; seconds: number }): BodyProps | undefined {
+  const { role: _r, signal: _s, dir: _d, seconds: _t, ...rest } = props ?? {};
+  const next = { ...rest, ...roleProps(role, o) };
+  return Object.keys(next).length ? next : undefined;
 }
 
 export const THICKNESSES = [0.1, 0.16, 0.26] as const;
@@ -23,5 +75,5 @@ export const GRID = 0.25;
 export const CRAYON_COLORS = ['#d2553f', '#e79a3c', '#e3c43d', '#5fa55a', '#4a8fc7', '#8b68b8', '#4b4540'] as const;
 
 export function defaultSettings(): Settings {
-  return { tool: 'crayon', kind: 'dynamic', material: 'wood', color: null, thickness: THICKNESSES[1], tidy: true, snap: false };
+  return { tool: 'crayon', kind: 'dynamic', material: 'wood', color: null, thickness: THICKNESSES[1], tidy: true, snap: false, role: null, signal: 0, dir: 0, seconds: 2 };
 }

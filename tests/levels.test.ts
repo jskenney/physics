@@ -3,6 +3,7 @@ import { NO_BUILD } from '../src/levels/kit';
 import { attempt, withPieces } from '../src/levels/play';
 import { WORLD1 } from '../src/levels/world1';
 import { MarbleRun, marbleStart, insideCup, CUP, DISPENSER } from '../src/levels/marbles';
+import { CHAINS } from '../src/levels/chains';
 import { ENGINEERING, RESCUE } from '../src/levels/missions';
 import { PROMPTS } from '../src/levels/prompts';
 import { breach, pieceCount } from '../src/levels/rules';
@@ -53,7 +54,7 @@ describe('Engineering Challenges and Rescue Missions', () => {
     for (const l of RESCUE) expect(l.id.startsWith('res-')).toBe(true);
     const everything = [...LEVELS, ...SETS.flatMap((s) => s.levels)];
     expect(new Set(everything.map((l) => l.id)).size).toBe(everything.length);
-    expect(SETS.map((s) => s.levels.length)).toEqual([PROMPTS.length, ENGINEERING.length, RESCUE.length]);
+    expect(SETS.map((s) => s.levels.length)).toEqual([PROMPTS.length, ENGINEERING.length, RESCUE.length, CHAINS.length]);
   });
 
   it('every engineering challenge limits the pieces, and every recorded build keeps to the limit and the building space', () => {
@@ -83,6 +84,44 @@ describe('Engineering Challenges and Rescue Missions', () => {
 
   for (const level of ENGINEERING) checkLevel(level, 1);
   for (const level of RESCUE) checkLevel(level, 2);
+});
+
+describe('Chain Reaction Workshop', () => {
+  it('has the number of challenges its achievement asks for, each asking for more kinds of thing than the last', () => {
+    expect(CHAINS).toHaveLength(CHALLENGES['chain-']);
+    const need = CHAINS.map((l) => l.scene().goals.find((g) => g.type === 'events')!.count!);
+    expect(need).toEqual([2, 3, 5]);
+    CHAINS.forEach((l, i) => {
+      expect(l.number).toBe(i + 1);
+      expect(l.id.startsWith('chain-')).toBe(true);
+      expect(l.rules.fixed).toBe(true);
+      expect(l.rules.roles).not.toContain('hazard');
+    });
+  });
+
+  it('each recorded build really makes that many different kinds of thing happen, and only uses special parts on offer', () => {
+    for (const l of CHAINS) {
+      const need = l.scene().goals.find((g) => g.type === 'events')!.count!;
+      const build = l.solutions[0]!.build();
+      for (const b of build.bodies) if (b.props?.role) expect(l.rules.roles).toContain(b.props.role);
+      const out = attempt(l, build, createPlanckWorld, 25);
+      expect(out.solved, l.id).toBe(true);
+      expect(out.chain.length, `${l.id}: ${out.chain.join(', ')}`).toBeGreaterThanOrEqual(need);
+      expect(new Set(out.chain).size).toBe(out.chain.length);
+    }
+  });
+
+  it('getting the ball home is not enough without the chain', () => {
+    // Open Sesame with the ball simply pushed home by a conveyor under a ramp would need a signal anyway;
+    // here a lone timer opens the flap (two kinds) but with no way down the ball never arrives.
+    const l = CHAINS[0]!;
+    const timerOnly = { bodies: [l.solutions[0]!.build().bodies[0]!], joints: [] };
+    const out = attempt(l, timerOnly, createPlanckWorld, 15);
+    expect(out.chain).toEqual(['timer', 'trapdoor']);
+    expect(out.solved).toBe(false);
+  });
+
+  for (const level of CHAINS) checkLevel(level, 1);
 });
 
 describe('challenge rules', () => {
@@ -235,6 +274,33 @@ describe('goal evaluator', () => {
     e.step(at(0, 0), 1 / 60, 0.1);
     e.step(() => undefined, 1 / 60, 0.2);
     expect(e.failed).toEqual({ goal: 'nest', body: 'ball', why: 'broke' });
+  });
+
+  it('a goal that so many kinds of thing happen follows the count it is given', () => {
+    const chain: GoalDef = { id: 'chain', type: 'events', body: MINE, count: 3, zone: { shape: 'circle', x: 0, y: 0, r: 0 } };
+    expect(() => validateScene({ ...doc, goals: [chain] })).not.toThrow();
+    expect(() => validateScene({ ...doc, goals: [{ ...chain, count: 0 }] })).toThrow(/count/);
+    const e = new Evaluator([chain], doc);
+    e.step(at(0, 0), 1 / 60, 0.1);
+    expect(e.progress.get('chain')!.fraction).toBe(0);
+    e.step(at(0, 0), 1 / 60, 0.2, [], { happened: 2 });
+    expect(e.progress.get('chain')!.fraction).toBeCloseTo(2 / 3);
+    expect(e.complete).toBe(false);
+    e.step(at(0, 0), 1 / 60, 0.3, [], { happened: 4 });
+    expect(e.complete).toBe(true);
+  });
+
+  it('touching a hazard fails the attempt for a thing with a goal still to reach, and for nothing else', () => {
+    const e = new Evaluator([reach], doc);
+    e.step(at(0, 0), 1 / 60, 0.1, [], { hazards: ['somethingElse'] });
+    expect(e.failed).toBeNull();
+    e.step(at(0, 0), 1 / 60, 0.2, [], { hazards: ['ball'] });
+    expect(e.failed).toEqual({ goal: 'star', body: 'ball', why: 'hurt' });
+    const done = new Evaluator([reach], doc);
+    done.step(at(4.6, 0), 1 / 60, 0.1);
+    done.step(at(4.6, 0), 1 / 60, 0.2, [], { hazards: ['ball'] });
+    expect(done.failed).toBeNull();
+    expect(done.complete).toBe(true);
   });
 
   it('with no goals nothing is ever complete', () => {

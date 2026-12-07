@@ -1,4 +1,5 @@
-import { GRID, type Settings, type ToolId } from '../core/settings';
+import { addStar, addZone, writeSetup } from '../levels/custom';
+import { GRID, roleProps, type Settings, type ToolId } from '../core/settings';
 import type { Store } from '../core/store';
 import { makeCircle, makeLine, makePolygon, makeRect, processStroke, type StrokeResult } from '../drawing/stroke';
 import type { Camera } from '../input/camera';
@@ -88,6 +89,7 @@ abstract class BaseTool implements Tool {
         shapes: result.shapes,
         pose: result.pose,
         ...(result.stroke ? { stroke: result.stroke } : {}),
+        ...(settings.role ? { props: roleProps(settings.role, settings) } : {}),
       }),
     );
     if (kept) this.ctx.placed();
@@ -612,6 +614,50 @@ class WheelTool extends PartTool {
   }
 }
 
+/** Level Creator: mark a star, a place to rest in, or the space the player may build in. */
+class LevelTool extends BaseTool {
+  private from: Vec | null = null;
+  private at: Vec | null = null;
+  constructor(ctx: ToolContext, private kind: 'star' | 'zone' | 'area') {
+    super(ctx);
+  }
+  down(sx: number, sy: number) {
+    if (this.ctx.sim.live) return this.ctx.toast('Press Reset to change the level.');
+    this.from = this.at = this.world(sx, sy);
+  }
+  move(sx: number, sy: number) {
+    this.at = this.world(sx, sy);
+  }
+  hover(sx: number, sy: number) {
+    this.at = this.world(sx, sy);
+  }
+  up() {
+    const a = this.from;
+    const b = this.at;
+    this.from = null;
+    if (!a || !b) return;
+    const { store } = this.ctx;
+    if (this.kind === 'star') {
+      store.commit(addStar(store.doc, b));
+      return;
+    }
+    if (Math.abs(a[0] - b[0]) < 0.5 || Math.abs(a[1] - b[1]) < 0.5) {
+      this.ctx.poof(b);
+      this.ctx.toast('Drag out a box at least half a square wide and tall.');
+      return;
+    }
+    if (this.kind === 'zone') store.commit(addZone(store.doc, a, b));
+    else store.commit(writeSetup(store.doc, { area: { minX: Math.min(a[0], b[0]), minY: Math.min(a[1], b[1]), maxX: Math.max(a[0], b[0]), maxY: Math.max(a[1], b[1]) } }));
+  }
+  cancel() {
+    this.from = null;
+  }
+  overlay(): Overlay[] {
+    if (this.kind === 'star') return this.at ? [{ type: 'circle', c: this.at, r: 0.45 }] : [];
+    return this.from && this.at ? [{ type: 'rect', a: this.from, b: this.at }] : [];
+  }
+}
+
 export function createTools(ctx: ToolContext): Record<ToolId, Tool> {
   return {
     crayon: new CrayonTool(ctx),
@@ -627,5 +673,8 @@ export function createTools(ctx: ToolContext): Record<ToolId, Tool> {
     motor: new PinTool(ctx, 'motor'),
     spring: new LinkTool(ctx, 'spring'),
     rope: new LinkTool(ctx, 'rope'),
+    star: new LevelTool(ctx, 'star'),
+    zone: new LevelTool(ctx, 'zone'),
+    area: new LevelTool(ctx, 'area'),
   };
 }

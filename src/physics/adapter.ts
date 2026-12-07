@@ -10,6 +10,15 @@ export interface BodyState extends Pose {
   knock: number;
 }
 
+/** Something a special part did, or had done to it, during a step. */
+export interface PartEvent {
+  kind: 'switch' | 'sensor' | 'timer' | 'trapdoor' | 'launch' | 'bounce' | 'conveyor' | 'gate' | 'hazard';
+  /** The special part. */
+  body: string;
+  /** What touched it, if anything did. */
+  other?: string;
+}
+
 /**
  * Everything the game needs from a physics engine. The rest of the code
  * depends on this interface only, so the engine can be replaced in one place.
@@ -26,6 +35,10 @@ export interface PhysicsWorld {
   takeImpact(): number;
   /** Bodies that broke since this was last asked, with the pieces that replaced them; asking clears it. */
   takeBreaks(): { id: string; pieces: BodyDef[] }[];
+  /** What the special parts did since this was last asked; asking clears it. */
+  takeEvents(): PartEvent[];
+  /** Which signals are on. */
+  signals(): boolean[];
   /** Where the middle of each link of a rope is now, end to end; undefined for a rope too short to have links. */
   ropePath(jointId: string): [number, number][] | undefined;
   destroy(): void;

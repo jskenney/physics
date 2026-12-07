@@ -1,11 +1,14 @@
-import { CRAYON_COLORS, THICKNESSES, type Settings, type ToolId } from '../core/settings';
+import { DIFFICULTIES, type LevelSetup } from '../levels/custom';
+import { CRAYON_COLORS, PART_TOOLS, ROLE_INFO, roleInfo, SIGNAL_COLORS, SIGNAL_NAMES, THICKNESSES, TIMER_SECONDS, type Settings, type ToolId } from '../core/settings';
 import { BLUEPRINTS } from '../levels/blueprints';
 import { EXAMPLES } from '../levels/examples';
 import { MARBLE_COUNTS, MARBLE_GAPS } from '../levels/marbles';
 import { allMaterials, getMaterial } from '../materials/registry';
 import type { Complexity } from '../save/progress';
+import type { SavedMachine } from '../save/machines';
 import type { SavedScene } from '../save/storage';
-import type { BodyKind } from '../scene/schema';
+import { drawThumb } from '../render/thumb';
+import type { BodyKind, Role } from '../scene/schema';
 import { icon } from './icons';
 
 export interface UiActions {
@@ -34,10 +37,23 @@ export interface UiActions {
   importScene(file: File): void;
   scenes(): SavedScene[];
   /** Change the selected part. */
-  setPart(change: { motor?: 'off' | 'cw' | 'ccw'; speed?: number; stiffness?: number }): void;
+  setPart(change: { motor?: 'off' | 'cw' | 'ccw'; speed?: number; stiffness?: number; wait?: number | null }): void;
+  /** Change the special behaviour of the selection, or of the next drawing. */
+  setRole(change: { role?: Role | null; signal?: number; dir?: number; seconds?: number }): void;
   deletePart(): void;
   addBlueprint(id: string): void;
   setMarbles(change: { count?: number; gap?: number }): void;
+  /** The player's own saved machines. */
+  machines(): SavedMachine[];
+  saveMachine(): void;
+  renameMachine(index: number, name: string): void;
+  removeMachine(index: number): void;
+  /** Level Creator. */
+  setLevel(change: Partial<LevelSetup>): void;
+  /** Make the goals about the selected object, or (false) about anything the player builds. */
+  levelTarget(selected: boolean): void;
+  removeGoal(index: number): void;
+  setChainGoal(count: number): void;
   /** Put the dispenser and the cup back if they have been erased. */
   marbleRestore(): void;
   marbleFresh(): void;
@@ -49,7 +65,9 @@ export interface UiActions {
 export interface UiState {
   settings: Settings;
   /** What the object panel shows: the selection's properties, or the next drawing's. */
-  shown: { kind: BodyKind | null; material: string | null; color: string | null };
+  shown: { kind: BodyKind | null; material: string | null; color: string | null; role: Role | null; signal: number; dir: number; seconds: number };
+  /** Special behaviours on offer; none hides that part of the panel. */
+  roles: Role[];
   canUndo: boolean;
   canRedo: boolean;
   playing: boolean;
@@ -65,6 +83,10 @@ export interface UiState {
     goal: string | null;
     /** A limit on how many pieces may be used, and how many are. */
     pieces: { used: number; max: number } | null;
+    /** How a chain reaction is going: the kinds of thing that have happened, and how many are asked for (0 if none are). */
+    chain: { kinds: string[]; need: number } | null;
+    /** Fixed and decoration drawings are allowed (always so outside puzzles). */
+    kinds: boolean;
     /** A puzzle or challenge: fixed scenery, a goal, hints, and only moving drawings. */
     puzzle: boolean;
     /** Opening, saving and example scenes are on offer. */
@@ -72,6 +94,10 @@ export interface UiState {
     /** Ready-made machines are on offer. */
     machines: boolean;
     marbles: { count: number; gap: number; missing: boolean } | null;
+    /** Hints are on offer (puzzles with a recorded solution). */
+    hints: boolean;
+    /** Level Creator: the level's setup, its goals in words, and what its goals are about. */
+    creator: { setup: LevelSetup; goals: string[]; chain: number; target: string } | null;
   };
   /** Tools and materials on offer right now. */
   tools: ToolId[];
@@ -79,7 +105,7 @@ export interface UiState {
   complexity: Complexity;
   steps: number;
   /** The selected part, if any. */
-  part: { type: 'pin' | 'motor' | 'weld' | 'spring' | 'rope'; cw: boolean; speed: number; stiffness: number } | null;
+  part: { type: 'pin' | 'motor' | 'weld' | 'spring' | 'rope'; cw: boolean; speed: number; stiffness: number; wait: number | null } | null;
 }
 
 export interface HintView {
@@ -112,6 +138,9 @@ const TOOLS: { id: ToolId; label: string; key: string }[] = [
   { id: 'motor', label: 'Motor', key: 'M' },
   { id: 'spring', label: 'Spring', key: 'S' },
   { id: 'rope', label: 'Rope', key: 'O' },
+  { id: 'star', label: 'Star', key: '' },
+  { id: 'zone', label: 'Goal', key: '' },
+  { id: 'area', label: 'Build box', key: '' },
 ];
 
 const TOOL_TIPS: Partial<Record<ToolId, string>> = {
@@ -121,6 +150,9 @@ const TOOL_TIPS: Partial<Record<ToolId, string>> = {
   motor: 'Motor: click a pin (or where one should go) to make it turn by itself',
   spring: 'Spring: drag from one thing to another, or to the empty page',
   rope: 'Rope: drag from one thing to another, or to the empty page',
+  star: 'Star: click to place a star the chosen object must touch',
+  zone: 'Goal: drag out a place the chosen object must come to rest in',
+  area: 'Build box: drag out the only space the player may build in',
 };
 const PART_NAMES = { pin: 'Pin', motor: 'Motor', weld: 'Glue', spring: 'Spring', rope: 'Rope' };
 
@@ -148,7 +180,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
       <p class="empty-hint" id="empty">Draw something, then press Play</p>
       <nav class="rail left" aria-label="Tools">
         <div class="rail-body">
-          ${TOOLS.map((t, i) => `<button type="button" class="tool" data-tool="${t.id}" title="${TOOL_TIPS[t.id] ?? t.label} (${t.key}${i < 7 ? ` or ${i + 1}` : ''})" aria-pressed="false">${icon(t.id, 26)}<span>${t.label}</span></button>`).join('')}
+          ${TOOLS.map((t, i) => `<button type="button" class="tool" data-tool="${t.id}" title="${TOOL_TIPS[t.id] ?? t.label}${t.key ? ` (${t.key}${i < 7 ? ` or ${i + 1}` : ''})` : ''}" aria-pressed="false">${icon(t.id, 26)}<span>${t.label}</span></button>`).join('')}
         </div>
         <button type="button" class="rail-tab" data-collapse="left" title="Hide or show tools" aria-label="Hide or show tools">${icon('chevron', 16)}</button>
       </nav>
@@ -171,6 +203,38 @@ export function buildUi(root: HTMLElement, act: UiActions) {
             </div>
             <hr />
           </div>
+          <div id="creator-only" hidden>
+            <h2>Level</h2>
+            <label class="field">Name<input id="level-title" type="text" maxlength="40" /></label>
+            <h3>Goals</h3>
+            <p class="note" id="level-target"></p>
+            <div class="group">
+              <button type="button" class="opt wide" data-act="levelTargetSelected" id="level-target-selected" title="Select one object first: the goals will be about it">Goals are about the selected object</button>
+              <button type="button" class="opt wide" data-act="levelTargetMine" title="The goals will be about whatever the player builds">Goals are about what the player builds</button>
+            </div>
+            <ul id="goal-list"></ul>
+            <label class="field">Different kinds of thing that must happen
+              <select id="level-chain">${[0, 1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}">${n === 0 ? 'None' : n}</option>`).join('')}</select>
+            </label>
+            <h3>The player gets</h3>
+            <div class="checks" id="level-parts">
+              ${PART_TOOLS.map((t) => `<label><input type="checkbox" data-level-part="${t}" />${TOOLS.find((x) => x.id === t)!.label}</label>`).join('')}
+            </div>
+            <div class="checks" id="level-materials">
+              ${allMaterials().map((m) => `<label><input type="checkbox" data-level-material="${m.id}" />${m.label}</label>`).join('')}
+            </div>
+            <div class="checks">
+              <label><input type="checkbox" id="level-special" />Special parts</label>
+              <label><input type="checkbox" id="level-fixed" />Fixed pieces</label>
+            </div>
+            <label class="field">Most pieces (empty for no limit)<input id="level-max" type="number" min="1" max="99" inputmode="numeric" /></label>
+            <div class="group"><button type="button" class="opt wide" data-act="levelNoArea" id="level-no-area" hidden>Remove the build box</button></div>
+            <label class="field">Difficulty
+              <select id="level-difficulty">${DIFFICULTIES.map((d) => `<option>${d}</option>`).join('')}</select>
+            </label>
+            <div class="group"><a class="btn primary" id="level-test" href="#/creator/test" title="Play the level as a player would">Play this level</a></div>
+            <hr />
+          </div>
           <h2 id="panel-title">Next drawing</h2>
           <div id="look">
           <div class="group" role="group" aria-label="Kind">
@@ -185,6 +249,23 @@ export function buildUi(root: HTMLElement, act: UiActions) {
           <div class="group colors" role="group" aria-label="Colour">
             <button type="button" class="dot auto" data-color="" title="Use the material's colour" aria-pressed="false">A</button>
             ${CRAYON_COLORS.map((c) => `<button type="button" class="dot" data-color="${c}" style="--c:${c}" title="Crayon colour" aria-label="Colour ${c}" aria-pressed="false"></button>`).join('')}
+          </div>
+          <div id="special">
+            <h3>Special</h3>
+            <select id="role" aria-label="Special behaviour" title="Give this drawing a special behaviour">
+              <option value="">Ordinary object</option>
+              ${ROLE_INFO.map((r) => `<option value="${r.id}">${r.label}</option>`).join('')}
+            </select>
+            <p class="note" id="role-about" hidden></p>
+            <div class="group" role="group" aria-label="Arrow direction" id="role-dir" hidden>
+              ${['→', '↑', '←', '↓'].map((a, i) => `<button type="button" class="opt" data-dir="${i}" aria-label="Arrow ${['right', 'up', 'left', 'down'][i]}" title="Arrow points ${['right', 'up', 'left', 'down'][i]} (turns with the drawing)" aria-pressed="false">${a}</button>`).join('')}
+            </div>
+            <div class="group" role="group" aria-label="Signal" id="role-signal" hidden>
+              ${SIGNAL_NAMES.map((n, i) => `<button type="button" class="opt" data-signal="${i}" title="Signal ${n}" aria-label="Signal ${n}" aria-pressed="false"><i class="swatch" style="background:${SIGNAL_COLORS[i]};border-color:${SIGNAL_COLORS[i]}"></i><span>${n}</span></button>`).join('')}
+            </div>
+            <div class="group" role="group" aria-label="Timer seconds" id="role-seconds" hidden>
+              ${TIMER_SECONDS.map((t) => `<button type="button" class="opt" data-seconds="${t}" title="${t} second${t === 1 ? '' : 's'} after Play" aria-pressed="false">${t} s</button>`).join('')}
+            </div>
           </div>
           </div>
           <div id="draw-only">
@@ -215,6 +296,13 @@ export function buildUi(root: HTMLElement, act: UiActions) {
                 </div>
               </div>
             </div>
+            <div id="part-wait">
+              <h3>Starts</h3>
+              <div class="group" role="group" aria-label="Motor starts">
+                <button type="button" class="opt" data-wait="" title="Runs from the moment you press Play" aria-pressed="false">At Play</button>
+                ${SIGNAL_NAMES.map((n, i) => `<button type="button" class="opt" data-wait="${i}" title="Holds still until signal ${n} comes on" aria-label="On signal ${n}" aria-pressed="false"><i class="swatch" style="background:${SIGNAL_COLORS[i]};border-color:${SIGNAL_COLORS[i]}"></i><span>${n}</span></button>`).join('')}
+              </div>
+            </div>
             <div id="part-spring">
               <h3>Stiffness</h3>
               <div class="group" role="group" aria-label="Spring stiffness">
@@ -229,6 +317,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
           <div id="selection-only" hidden>
             <h3>Selection</h3>
             <div class="group">
+              <button type="button" class="opt wide" data-act="saveMachine" id="save-machine" title="Keep the selected things, and whatever they are joined to, as a machine to use again">${icon('scenes', 20)}<span>Save as a machine</span></button>
               <button type="button" class="opt wide" data-act="duplicate" title="Duplicate (Ctrl+D)">${icon('duplicate', 20)}<span>Duplicate</span></button>
               <button type="button" class="opt wide" data-act="delete" title="Delete (Del)">${icon('trash', 20)}<span>Delete</span></button>
             </div>
@@ -269,6 +358,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
         </select>
       </label>
       <span class="spacer"></span>
+      <span id="chain" class="chip" role="status" hidden></span>
       <span id="pieces" class="chip" role="status" title="A drawing counts as one piece, and so does each part" hidden></span>
       <span id="clock" class="note">0.0 s</span>
       <button type="button" class="btn sq" data-act="zoomOut" title="Zoom out" aria-label="Zoom out">${icon('zoomOut')}</button>
@@ -285,7 +375,10 @@ export function buildUi(root: HTMLElement, act: UiActions) {
       <div class="row">${EXAMPLES.map((e) => `<button type="button" class="btn" data-example="${e.id}">${e.name}</button>`).join('')}</div>
       </div>
       <h3>Ready-made machines to add</h3>
-      <div class="row">${BLUEPRINTS.map((b) => `<button type="button" class="btn" data-blueprint="${b.id}">${b.name}</button>`).join('')}</div>
+      <div class="cards" id="bp-ready">${BLUEPRINTS.map((b) => `<button type="button" class="bp" data-blueprint="${b.id}"><canvas width="132" height="84" aria-hidden="true"></canvas><span>${b.name}</span></button>`).join('')}</div>
+      <h3>Your machines</h3>
+      <p class="note">Select something you have built and press “Save as a machine” to keep it here.</p>
+      <div class="cards" id="bp-mine"></div>
       <div class="scenes-only">
       <h3>Saved in this browser</h3>
       <p class="note" id="storage-note"></p>
@@ -361,6 +454,23 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     $('#fail').hidden = true;
   }
 
+  /** The player's own machines: a picture to add each by, a name that can be changed, and a way to delete it. */
+  function renderMachines() {
+    const all = act.machines();
+    const list = $('#bp-mine');
+    list.innerHTML = all.length
+      ? all
+          .map((_m, i) => `<div class="bp mine"><button type="button" class="bp-add" data-blueprint="my:${i}" title="Add this machine to the page"><canvas width="132" height="84" aria-hidden="true"></canvas></button><input type="text" maxlength="30" data-machine-name="${i}" aria-label="Machine name" /><button type="button" class="btn sq small" data-machine-remove="${i}" aria-label="Delete this machine" title="Delete this machine">${icon('trash', 16)}</button></div>`)
+          .join('')
+      : '<p class="note">None yet.</p>';
+    all.forEach((m, i) => {
+      list.querySelector<HTMLInputElement>(`[data-machine-name="${i}"]`)!.value = m.name;
+      list.querySelector<HTMLElement>(`[data-blueprint="my:${i}"]`)!.setAttribute('aria-label', `Add ${m.name}`);
+      drawThumb(list.querySelectorAll('canvas')[i]!, m.build);
+    });
+    $('#bp-ready').querySelectorAll('canvas').forEach((c, i) => drawThumb(c, BLUEPRINTS[i]!.build()));
+  }
+
   function renderSaved() {
     const list = $('#saved-list');
     const scenes = act.scenes();
@@ -385,19 +495,25 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     duplicate: act.duplicate,
     delete: act.deleteSelection,
     deletePart: act.deletePart,
+    saveMachine: act.saveMachine,
     scenes: () => {
       renderSaved();
+      renderMachines();
       dialog.dataset.only = '';
       $('#scenes-title').textContent = 'Scenes';
       dialog.showModal();
     },
     machines: () => {
+      renderMachines();
       dialog.dataset.only = 'machines';
       $('#scenes-title').textContent = 'Machines';
       dialog.showModal();
     },
     marbleRestore: act.marbleRestore,
     marbleFresh: act.marbleFresh,
+    levelTargetSelected: () => act.levelTarget(true),
+    levelTargetMine: () => act.levelTarget(false),
+    levelNoArea: () => act.setLevel({ area: null }),
     closeScenes: () => closeDialog(),
     export: act.exportScene,
     import: () => fileInput.click(),
@@ -424,9 +540,17 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     else if (d.motor) act.setPart({ motor: d.motor as 'off' | 'cw' | 'ccw' });
     else if (d.speed) act.setPart({ speed: Number(d.speed) });
     else if (d.stiff) act.setPart({ stiffness: Number(d.stiff) });
+    else if (d.wait !== undefined) act.setPart({ wait: d.wait === '' ? null : Number(d.wait) });
+    else if (d.dir) act.setRole({ dir: Number(d.dir) });
+    else if (d.signal) act.setRole({ signal: Number(d.signal) });
+    else if (d.seconds) act.setRole({ seconds: Number(d.seconds) });
+    else if (d.goalRemove !== undefined) act.removeGoal(Number(d.goalRemove));
     else if (d.marbles) act.setMarbles({ count: Number(d.marbles) });
     else if (d.gap) act.setMarbles({ gap: Number(d.gap) });
-    else if (d.blueprint) {
+    else if (d.machineRemove !== undefined) {
+      act.removeMachine(Number(d.machineRemove));
+      renderMachines();
+    } else if (d.blueprint) {
       act.addBlueprint(d.blueprint);
       closeDialog();
     } else if (d.collapse) b.closest('.rail')!.classList.toggle('collapsed');
@@ -444,6 +568,29 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     if (!dialog.open && b.closest('.rail, .bar')) b.blur();
   });
 
+  $('#bp-mine').addEventListener('change', (e) => {
+    const t = e.target as HTMLInputElement;
+    if (t.dataset.machineName !== undefined) act.renameMachine(Number(t.dataset.machineName), t.value);
+  });
+  // Level Creator fields.
+  const levelTitle = $<HTMLInputElement>('#level-title');
+  const levelMax = $<HTMLInputElement>('#level-max');
+  levelTitle.addEventListener('change', () => act.setLevel({ title: levelTitle.value }));
+  levelMax.addEventListener('change', () => act.setLevel({ maxPieces: levelMax.value === '' ? null : Number(levelMax.value) }));
+  $<HTMLSelectElement>('#level-chain').addEventListener('change', (e) => act.setChainGoal(Number((e.target as HTMLSelectElement).value)));
+  $<HTMLSelectElement>('#level-difficulty').addEventListener('change', (e) => act.setLevel({ difficulty: (e.target as HTMLSelectElement).value as LevelSetup['difficulty'] }));
+  $('#creator-only').addEventListener('change', (e) => {
+    const t = e.target as HTMLInputElement;
+    const checked = (sel: string, key: string) => [...root.querySelectorAll<HTMLInputElement>(sel)].filter((x) => x.checked).map((x) => x.dataset[key]!);
+    if (t.dataset.levelPart) act.setLevel({ parts: checked('[data-level-part]', 'levelPart') as ToolId[] });
+    else if (t.dataset.levelMaterial) act.setLevel({ materials: checked('[data-level-material]', 'levelMaterial') });
+    else if (t.id === 'level-special') act.setLevel({ special: t.checked });
+    else if (t.id === 'level-fixed') act.setLevel({ fixed: t.checked });
+  });
+  $<HTMLSelectElement>('#role').addEventListener('change', (e) => {
+    act.setRole({ role: ((e.target as HTMLSelectElement).value || null) as Role | null });
+    (e.target as HTMLElement).blur();
+  });
   $<HTMLSelectElement>('#speed').addEventListener('change', (e) => {
     act.setSpeed(Number((e.target as HTMLSelectElement).value));
     (e.target as HTMLElement).blur();
@@ -477,13 +624,34 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     root.querySelectorAll<HTMLElement>('[data-tool]').forEach((el) => (el.hidden = !s.tools.includes(el.dataset.tool as ToolId)));
     root.querySelectorAll<HTMLElement>('[data-material]').forEach((el) => (el.hidden = !s.materials.includes(el.dataset.material!)));
     const page = s.page;
-    root.querySelectorAll<HTMLElement>('[data-kind]').forEach((el) => (el.hidden = page.puzzle || (s.complexity === 'little' && el.dataset.kind === 'decor')));
+    root.querySelectorAll<HTMLElement>('[data-kind]').forEach((el) => (el.hidden = !page.kinds || (s.complexity === 'little' && el.dataset.kind === 'decor')));
     $('#title').textContent = page.title;
     $('#back-label').textContent = page.back.label;
     $<HTMLAnchorElement>('#back').href = page.back.href;
     $('[data-act="scenes"]').hidden = !page.scenes;
     $('[data-act="machines"]').hidden = !page.machines || page.scenes;
-    $('#hint-button').hidden = !page.puzzle;
+    $('#hint-button').hidden = !page.hints;
+    $('#creator-only').hidden = page.creator === null;
+    if (page.creator) {
+      const c = page.creator;
+      if (document.activeElement !== levelTitle) levelTitle.value = c.setup.title;
+      if (document.activeElement !== levelMax) levelMax.value = c.setup.maxPieces === null ? '' : String(c.setup.maxPieces);
+      $('#level-target').textContent = c.target;
+      $<HTMLButtonElement>('#level-target-selected').disabled = s.selectionCount !== 1;
+      const list = c.goals.map((g, i) => `<li><span>${g}</span><button type="button" class="btn sq small" data-goal-remove="${i}" aria-label="Remove: ${g}" title="Remove this goal">${icon('close', 16)}</button></li>`).join('');
+      const ul = $('#goal-list');
+      if (ul.dataset.shown !== list) {
+        ul.innerHTML = list || '<li class="note">No goals yet. Use the Star and Goal tools on the left.</li>';
+        ul.dataset.shown = list;
+      }
+      $<HTMLSelectElement>('#level-chain').value = String(c.chain);
+      $<HTMLSelectElement>('#level-difficulty').value = c.setup.difficulty;
+      root.querySelectorAll<HTMLInputElement>('[data-level-part]').forEach((x) => (x.checked = c.setup.parts.includes(x.dataset.levelPart as ToolId)));
+      root.querySelectorAll<HTMLInputElement>('[data-level-material]').forEach((x) => (x.checked = c.setup.materials.includes(x.dataset.levelMaterial!)));
+      $<HTMLInputElement>('#level-special').checked = c.setup.special;
+      $<HTMLInputElement>('#level-fixed').checked = c.setup.fixed;
+      $('#level-no-area').hidden = c.setup.area === null;
+    }
     const goal = $('#goal');
     goal.hidden = page.goal === null;
     if (goal.textContent !== (page.goal ?? '')) goal.textContent = page.goal ?? '';
@@ -494,6 +662,15 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     const count = page.pieces ? `Pieces: ${page.pieces.used} of ${page.pieces.max}` : '';
     if (pieces.textContent !== count) pieces.textContent = count;
     pieces.classList.toggle('full', !!page.pieces && page.pieces.used >= page.pieces.max);
+    const chain = $('#chain');
+    chain.hidden = page.chain === null;
+    if (page.chain) {
+      const c = page.chain;
+      const text = c.need ? `Chain: ${Math.min(c.kinds.length, c.need)} of ${c.need}` : `Chain: ${c.kinds.length}`;
+      if (chain.textContent !== text) chain.textContent = text;
+      chain.title = c.kinds.length ? `So far: ${c.kinds.join('; ')}.` : 'Different kinds of thing that have happened in this run. Nothing yet.';
+      chain.classList.toggle('full', c.need > 0 && c.kinds.length >= c.need);
+    }
     $('#title').title = page.title;
     const values = $('#values');
     const m = s.shown.material ? getMaterial(s.shown.material) : null;
@@ -503,6 +680,20 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     press('[data-kind]', (el) => el.dataset.kind === s.shown.kind);
     press('[data-material]', (el) => el.dataset.material === s.shown.material);
     press('[data-color]', (el) => (el.dataset.color || null) === s.shown.color);
+    $('#special').hidden = s.roles.length === 0;
+    const roleSelect = $<HTMLSelectElement>('#role');
+    for (const o of roleSelect.options) o.hidden = o.disabled = o.value !== '' && !s.roles.includes(o.value as Role);
+    roleSelect.value = s.shown.role ?? '';
+    const info = s.shown.role ? roleInfo(s.shown.role) : null;
+    $('#role-about').hidden = !info;
+    $('#role-about').textContent = info?.about ?? '';
+    $('#role-dir').hidden = !info?.arrow;
+    root.querySelectorAll<HTMLElement>('[data-dir]').forEach((el) => (el.hidden = info?.arrow === 2 && Number(el.dataset.dir) % 2 === 1));
+    $('#role-signal').hidden = !info?.signal;
+    $('#role-seconds').hidden = !info?.seconds;
+    press('[data-dir]', (el) => Number(el.dataset.dir) === s.shown.dir);
+    press('[data-signal]', (el) => Number(el.dataset.signal) === s.shown.signal);
+    press('[data-seconds]', (el) => Number(el.dataset.seconds) === s.shown.seconds);
     press('[data-thick]', (el) => Number(el.dataset.thick) === s.settings.thickness);
     press('[data-toggle]', (el) => s.settings[el.dataset.toggle as 'tidy' | 'snap']);
     $<HTMLButtonElement>('[data-act="undo"]').disabled = !s.canUndo;
@@ -519,6 +710,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     const part = s.part;
     $('#panel-title').textContent = part ? `Selected: ${PART_NAMES[part.type]}` : selecting ? `Selected (${s.selectionCount})` : 'Next drawing';
     $('#selection-only').hidden = !selecting;
+    $('#save-machine').hidden = !page.machines;
     $('#draw-only').hidden = selecting || part !== null;
     $('#marble-only').hidden = page.marbles === null;
     if (page.marbles) {
@@ -534,6 +726,8 @@ export function buildUi(root: HTMLElement, act: UiActions) {
       $('#part-motor').hidden = !turning;
       $('#part-speed').hidden = part.type !== 'motor';
       $('#part-spring').hidden = part.type !== 'spring';
+      $('#part-wait').hidden = part.type !== 'motor' || s.roles.length === 0;
+      press('[data-wait]', (el) => (el.dataset.wait === '' ? null : Number(el.dataset.wait)) === part.wait);
       press('[data-motor]', (el) => el.dataset.motor === (part.type !== 'motor' ? 'off' : part.cw ? 'cw' : 'ccw'));
       press('[data-speed]', (el) => Number(el.dataset.speed) === part.speed);
       press('[data-stiff]', (el) => Number(el.dataset.stiff) === part.stiffness);

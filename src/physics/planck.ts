@@ -1,8 +1,8 @@
-import { Box, Chain, Circle, DistanceJoint, Polygon, RevoluteJoint, RopeJoint, Vec2, WeldJoint, World, type Body, type Shape } from 'planck';
+import { Box, Chain, Circle, DistanceJoint, Polygon, RevoluteJoint, RopeJoint, Vec2, WeldJoint, World, type Body, type Contact, type Shape } from 'planck';
 import { isSolidPiece } from '../geometry/decompose';
 import { getMaterial } from '../materials/registry';
-import type { BodyDef, SceneDoc, ShapeDef } from '../scene/schema';
-import type { BodyState, PhysicsWorld } from './adapter';
+import { SIGNALS, type BodyDef, type SceneDoc, type ShapeDef } from '../scene/schema';
+import type { BodyState, PartEvent, PhysicsWorld } from './adapter';
 import { polylineOutline } from './outline';
 import { shatter } from './shatter';
 
@@ -31,6 +31,13 @@ const ROPE_FRICTION = 0.05;
  */
 const FIXED_CATEGORY = 0x4;
 const ROPE_CATEGORY = 0x2;
+
+/** How fast a conveyor's surface moves, and how fast a launcher sends things off (m/s). */
+export const CONVEYOR_SPEED = 3;
+export const LAUNCH_SPEED = 11;
+const BOUNCY = 0.92;
+/** A launcher does not kick the same thing again for this long. */
+const LAUNCH_REST = 0.4;
 
 interface Rope {
   a: Body;
@@ -92,6 +99,20 @@ class PlanckWorld implements PhysicsWorld {
   private weights = new Map<Body, number>();
   private breaks: { id: string; pieces: BodyDef[] }[] = [];
   private fragments = 0;
+  private info = new Map<Body, BodyDef>();
+  private events: PartEvent[] = [];
+  private on: boolean[] = Array.from({ length: SIGNALS }, () => false);
+  private time = 0;
+  /** Trapdoors still held, timers still running and motors still waiting. */
+  private held: { id: string; body: Body; signal: number }[] = [];
+  private timers: { id: string; at: number; signal: number }[] = [];
+  private waiting: { joint: RevoluteJoint; signal: number; speed: number }[] = [];
+  /** Things to do once the engine has finished its step: it must not be changed from inside its own callbacks. */
+  private toFire: { signal: number; kind: 'switch' | 'sensor'; id: string; other: string }[] = [];
+  private toLaunch: { launcher: Body; other: Body }[] = [];
+  private launched = new Map<string, number>();
+  /** One-way gates: whether each touch is being let through. */
+  private passing = new WeakMap<Contact, boolean>();
 
   constructor(doc: SceneDoc) {
     this.world = new World({ gravity: new Vec2(doc.world.gravity[0], doc.world.gravity[1]) });
@@ -107,7 +128,10 @@ class PlanckWorld implements PhysicsWorld {
         const vb = c.getFixtureB().getBody().getLinearVelocity();
         this.impact = Math.max(this.impact, Math.abs((va.x - vb.x) * n.x + (va.y - vb.y) * n.y));
       }
+      this.touched(c, c.getFixtureA().getBody(), c.getFixtureB().getBody());
+      this.touched(c, c.getFixtureB().getBody(), c.getFixtureA().getBody());
     });
+    this.world.on('end-contact', (c) => this.passing.delete(c));
     // A rope passes freely through the landscape it is tied to.
     this.world.on('pre-solve', (c) => {
       const fa = c.getFixtureA();
@@ -116,6 +140,9 @@ class PlanckWorld implements PhysicsWorld {
       const rb = fb.getUserData() as Rope | null;
       if (ra && (ra.a === fb.getBody() || ra.b === fb.getBody())) c.setEnabled(false);
       if (rb && (rb.a === fa.getBody() || rb.b === fa.getBody())) c.setEnabled(false);
+      if (ra || rb) return;
+      this.special(c, fa.getBody(), fb.getBody(), 1);
+      this.special(c, fb.getBody(), fa.getBody(), -1);
     });
     this.world.on('post-solve', (c, impulse) => {
       if (c.getFixtureA().getUserData() || c.getFixtureB().getUserData()) return;
@@ -136,11 +163,13 @@ class PlanckWorld implements PhysicsWorld {
       if (!a || !b) continue;
       const anchor = new Vec2(j.anchor[0], j.anchor[1]);
       if (j.type === 'revolute') {
-        this.world.createJoint(
+        // A motor told to wait holds still, like a brake, until its signal comes on.
+        const waits = j.params?.motor && j.params.waitFor !== undefined;
+        const joint = this.world.createJoint(
           new RevoluteJoint(
             {
               enableMotor: j.params?.motor ?? false,
-              motorSpeed: j.params?.motorSpeed ?? 0,
+              motorSpeed: waits ? 0 : (j.params?.motorSpeed ?? 0),
               maxMotorTorque: j.params?.maxTorque ?? 0,
             },
             b,
@@ -148,6 +177,7 @@ class PlanckWorld implements PhysicsWorld {
             anchor,
           ),
         );
+        if (waits && joint) this.waiting.push({ joint, signal: j.params!.waitFor!, speed: j.params!.motorSpeed ?? 0 });
       } else if (j.type === 'weld') {
         this.world.createJoint(new WeldJoint({}, b, a, anchor));
       } else if (j.anchorB) {
@@ -194,10 +224,118 @@ class PlanckWorld implements PhysicsWorld {
     this.ropes.set(id, rope);
   }
 
+  /** The way a body's arrow points now. */
+  private arrow(body: Body, def: BodyDef): Vec2 {
+    const a = body.getAngle() + ((def.props?.dir ?? 0) * Math.PI) / 2;
+    return new Vec2(Math.cos(a), Math.sin(a));
+  }
+
+  /** Two things have just met: what `self`, if it is a special part, makes of `other`. */
+  private touched(c: Contact, self: Body, other: Body): void {
+    const def = this.info.get(self);
+    const role = def?.props?.role;
+    const whom = this.info.get(other);
+    if (!def || !role || !whom || !other.isDynamic()) return;
+    if (role === 'switch' || role === 'sensor') this.toFire.push({ signal: def.props?.signal ?? 0, kind: role, id: def.id, other: whom.id });
+    else if (role === 'launcher') this.toLaunch.push({ launcher: self, other });
+    else if (role === 'hazard') this.events.push({ kind: 'hazard', body: def.id, other: whom.id });
+    else if (role === 'conveyor') this.events.push({ kind: 'conveyor', body: def.id, other: whom.id });
+    else if (role === 'trampoline') {
+      const n = c.getWorldManifold(null)?.normal;
+      const v = Vec2.sub(other.getLinearVelocity(), self.getLinearVelocity());
+      if (n && Math.abs(v.x * n.x + v.y * n.y) > 1.5) this.events.push({ kind: 'bounce', body: def.id, other: whom.id });
+    }
+  }
+
+  /** Each step two things stay in touch: conveyors carry, one-way gates decide. `side` is +1 when `self` is the contact's first body. */
+  private special(c: Contact, self: Body, other: Body, side: number): void {
+    const def = this.info.get(self);
+    const role = def?.props?.role;
+    if (!def || !role) return;
+    if (role === 'conveyor') {
+      // The belt runs along the body's own arrow, whichever way up it was drawn or has turned.
+      const n = c.getWorldManifold(null)?.normal;
+      if (!n) return;
+      const d = this.arrow(self, def);
+      c.setTangentSpeed(side * CONVEYOR_SPEED * (d.x * n.y - d.y * n.x));
+    }
+    if (role === 'oneway') {
+      let pass = this.passing.get(c);
+      if (pass === undefined) {
+        const d = this.arrow(self, def);
+        const v = Vec2.sub(other.getLinearVelocity(), self.getLinearVelocity());
+        pass = v.x * d.x + v.y * d.y > 0.1;
+        this.passing.set(c, pass);
+        const whom = this.info.get(other);
+        if (pass && whom) this.events.push({ kind: 'gate', body: def.id, other: whom.id });
+      }
+      if (pass) c.setEnabled(false);
+    }
+  }
+
+  private fire(signal: number, kind: 'switch' | 'sensor' | 'timer', id: string, other?: string): void {
+    if (this.on[signal]) return;
+    this.on[signal] = true;
+    this.events.push({ kind, body: id, ...(other ? { other } : {}) });
+    for (const h of this.held) {
+      if (h.signal !== signal) continue;
+      h.body.setDynamic();
+      h.body.setAwake(true);
+      // Wake whatever was resting on it.
+      for (let e = h.body.getContactList(); e; e = e.next ?? null) e.other?.setAwake(true);
+      this.events.push({ kind: 'trapdoor', body: h.id });
+    }
+    this.held = this.held.filter((h) => h.signal !== signal);
+    for (const w of this.waiting) {
+      if (w.signal !== signal) continue;
+      w.joint.setMotorSpeed(w.speed);
+      w.joint.getBodyA().setAwake(true);
+      w.joint.getBodyB().setAwake(true);
+    }
+    this.waiting = this.waiting.filter((w) => w.signal !== signal);
+  }
+
+  /** What the special parts asked for during the engine's step. */
+  private afterStep(dt: number): void {
+    this.time += dt;
+    for (const f of this.toFire) this.fire(f.signal, f.kind, f.id, f.other);
+    this.toFire = [];
+    for (const t of this.timers) if (this.time >= t.at - 1e-9) this.fire(t.signal, 'timer', t.id);
+    this.timers = this.timers.filter((t) => this.time < t.at - 1e-9);
+    for (const { launcher, other } of this.toLaunch) {
+      const def = this.info.get(launcher);
+      const whom = this.info.get(other);
+      if (!def || !whom || !other.isDynamic()) continue;
+      const key = `${def.id}|${whom.id}`;
+      if (this.time - (this.launched.get(key) ?? -9) < LAUNCH_REST) continue;
+      this.launched.set(key, this.time);
+      const d = this.arrow(launcher, def);
+      const v = other.getLinearVelocity();
+      const along = v.x * d.x + v.y * d.y;
+      other.setAwake(true);
+      other.setLinearVelocity(new Vec2(v.x + (LAUNCH_SPEED - along) * d.x, v.y + (LAUNCH_SPEED - along) * d.y));
+      this.events.push({ kind: 'launch', body: def.id, other: whom.id });
+    }
+    this.toLaunch = [];
+  }
+
+  takeEvents(): PartEvent[] {
+    const out = this.events;
+    this.events = [];
+    return out;
+  }
+
+  signals(): boolean[] {
+    return [...this.on];
+  }
+
   private createBody(def: BodyDef): Body {
     const mat = getMaterial(def.material);
+    const role = def.props?.role;
+    // A trapdoor is held where it was built until its signal comes on.
+    const heldStill = role === 'trapdoor' && def.kind === 'dynamic';
     const body = this.world.createBody({
-      type: def.kind === 'dynamic' ? 'dynamic' : 'static',
+      type: def.kind === 'dynamic' && !heldStill ? 'dynamic' : 'static',
       position: new Vec2(def.pose.x, def.pose.y),
       angle: def.pose.angle,
       bullet: def.props?.bullet ?? false,
@@ -215,17 +353,22 @@ class PlanckWorld implements PhysicsWorld {
           shape,
           density: def.props?.density ?? mat.density,
           friction: def.props?.friction ?? mat.friction,
-          restitution: def.props?.restitution ?? mat.restitution,
+          restitution: role === 'trampoline' ? BOUNCY : (def.props?.restitution ?? mat.restitution),
+          isSensor: role === 'sensor',
           ...(def.kind === 'fixed' ? { filterCategoryBits: FIXED_CATEGORY } : {}),
         });
       }
     }
     this.weights.set(body, Math.max(weight, 0.02));
+    this.info.set(body, def);
+    if (heldStill) this.held.push({ id: def.id, body, signal: def.props?.signal ?? 0 });
+    if (role === 'timer') this.timers.push({ id: def.id, at: this.time + (def.props?.seconds ?? 2), signal: def.props?.signal ?? 0 });
     return body;
   }
 
   add(def: BodyDef): void {
-    if (def.kind === 'decor' || this.bodies.has(def.id)) return;
+    // Decoration is not part of the physics, except as a sensor, which only watches.
+    if ((def.kind === 'decor' && def.props?.role !== 'sensor') || this.bodies.has(def.id)) return;
     this.bodies.set(def.id, this.createBody(def));
     this.defs.set(def.id, def);
   }
@@ -242,6 +385,9 @@ class PlanckWorld implements PhysicsWorld {
       this.ropes.delete(key);
     }
     this.weights.delete(b);
+    this.info.delete(b);
+    this.held = this.held.filter((h) => h.body !== b);
+    this.timers = this.timers.filter((t) => t.id !== id);
     this.world.destroyBody(b);
     this.bodies.delete(id);
     this.defs.delete(id);
@@ -258,6 +404,7 @@ class PlanckWorld implements PhysicsWorld {
     }
     this.knocks.clear();
     this.world.step(dt, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
+    this.afterStep(dt);
     this.breakWhatWasHitTooHard();
     // Anything that has fallen far out of the world stops costing simulation time.
     for (const b of this.bodies.values()) {
@@ -267,8 +414,8 @@ class PlanckWorld implements PhysicsWorld {
 
   private breakWhatWasHitTooHard(): void {
     for (const [body, hit] of this.knocks) {
-      const id = [...this.bodies].find(([, b]) => b === body)?.[0];
-      const def = id ? this.defs.get(id) : undefined;
+      const def = this.info.get(body);
+      const id = def?.id;
       if (!id || !def) continue;
       const strength = def.props?.strength ?? getMaterial(def.material).strength ?? 0;
       if (strength <= 0 || hit / this.weights.get(body)! <= strength) continue;

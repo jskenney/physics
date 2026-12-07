@@ -100,6 +100,7 @@ describe('achievements', () => {
     expect(ids({ ...emptyProgress(), inventions: ['eng-01', 'eng-02', 'eng-03', 'res-01', 'res-02'] })).toEqual([]);
     expect(ids({ ...emptyProgress(), inventions: ['eng-01', 'eng-02', 'eng-03', 'eng-04'] })).toEqual(['chief-engineer']);
     expect(ids({ ...emptyProgress(), inventions: ['res-01', 'res-02', 'res-03'] })).toEqual(['animal-rescuer']);
+    expect(ids({ ...emptyProgress(), inventions: ['chain-01', 'chain-02', 'chain-03'] })).toEqual(['chain-master']);
     expect(ids({ ...emptyProgress(), marbles: 3 })).toEqual([]);
     expect(ids({ ...emptyProgress(), marbles: 5 })).toEqual(['marble-maestro']);
   });
@@ -125,6 +126,9 @@ describe('routes and hints', () => {
     expect(parseRoute('#/inventor')).toEqual({ name: 'set', set: 'inventor' });
     expect(parseRoute('#/inventor/inv-02')).toEqual({ name: 'prompt', set: 'inventor', id: 'inv-02' });
     expect(parseRoute('#/engineering')).toEqual({ name: 'set', set: 'engineering' });
+    expect(parseRoute('#/chain/chain-02')).toEqual({ name: 'prompt', set: 'chain', id: 'chain-02' });
+    expect(parseRoute('#/creator')).toEqual({ name: 'creator' });
+    expect(parseRoute('#/creator/test')).toEqual({ name: 'creator-test' });
     expect(parseRoute('#/rescue/res-01')).toEqual({ name: 'prompt', set: 'rescue', id: 'res-01' });
     expect(parseRoute('#/whatever')).toEqual({ name: 'menu' });
   });

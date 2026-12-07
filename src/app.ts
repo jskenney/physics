@@ -1,10 +1,11 @@
 import { Sound } from './audio/sound';
-import { defaultSettings, DRAW_TOOLS, PART_TOOLS, type ToolId } from './core/settings';
+import { defaultSettings, DRAW_TOOLS, LEVEL_TOOLS, PART_TOOLS, ROLE_INFO, withRole, type ToolId } from './core/settings';
 import { Store } from './core/store';
 import { Camera } from './input/camera';
 import { InputManager } from './input/input';
 import { BLUEPRINTS, insertBuild } from './levels/blueprints';
 import { EXAMPLES } from './levels/examples';
+import { describeGoals, levelFromDoc, mendGoals, readSetup, setChain, writeSetup } from './levels/custom';
 import type { Build, LevelDef } from './levels/kit';
 import { sketchOf, WORLD1 } from './levels/world1';
 import { CUP, cup, DISPENSER, dispenser, MarbleRun, marbleStart, MARBLE_COUNTS, MARBLE_GAPS } from './levels/marbles';
@@ -13,13 +14,15 @@ import { SETS, setOf, type ChallengeSet } from './levels/sets';
 import { WORLD2 } from './levels/world2';
 import { WORLD3 } from './levels/world3';
 import { allMaterials } from './materials/registry';
+import { ChainLog, HAPPENINGS } from './objectives/chain';
 import { Evaluator } from './objectives/evaluator';
 import { createPlanckWorld } from './physics/planck';
 import { previewColorFor, Renderer, type Poof } from './render/renderer';
 import { award, emptyProgress, isUnlocked, parsePrefs, parseProgress, recordSolve, type Prefs } from './save/progress';
+import { freshName, loadMachines, machineFrom, MAX_MACHINES, saveMachines } from './save/machines';
 import { exportScene, importScene, Storage } from './save/storage';
 import { bodyBounds, duplicateBodies, removeBodies, removeJoints, unionBounds, updateBodies } from './scene/edit';
-import { validateScene, type BodyDef, type SceneDoc, type Vec } from './scene/schema';
+import { emptyScene, validateScene, type BodyDef, type Role, type SceneDoc, type Vec } from './scene/schema';
 import { Simulation, STEP } from './sim/simulation';
 import { createTools, MOTOR_SPEEDS, type ToolContext } from './tools/tools';
 import { buildScreens, parseRoute } from './ui/screens';
@@ -43,6 +46,8 @@ interface Session {
   level: LevelDef;
   /** The challenge set it belongs to, or null for an Adventure puzzle. */
   set: ChallengeSet | null;
+  /** A level from the Level Creator being played. Nothing about it is recorded. */
+  custom: boolean;
   /** 0 none, 1 words, 2 sketch, 3 worked example. */
   hintStep: number;
   celebrated: boolean;
@@ -66,17 +71,22 @@ export function startApp(root: HTMLElement) {
   /** The puzzle or challenge on the page, or null when the page is a free one. */
   let session: Session | null = null;
   /** Which free page is (or was last) open. */
-  let page: 'sandbox' | 'marbles' = 'sandbox';
+  let page: 'sandbox' | 'marbles' | 'creator' = 'sandbox';
+  const inCreator = () => !session && page === 'creator';
   const run = new MarbleRun();
   let runCheered = false;
   let pendingBlueprint: string | null = null;
+  let machines = loadMachines(storage);
   const inMarbles = () => !session && page === 'marbles';
   let judge = new Evaluator(store.doc.goals, store.doc);
+  const chain = new ChainLog(store.doc);
   /** What the sandbox was set to draw, kept while a puzzle borrows the settings. */
   let sandboxPick = { kind: settings.kind, material: settings.material };
 
   const saveProgress = () => storage.set('progress', JSON.stringify(progress));
-  const allowedTools = (): ToolId[] => (session?.level.rules.tools ?? ALL_TOOLS).filter((t) => prefs.complexity !== 'little' || LITTLE_TOOLS.includes(t));
+  const allowedTools = (): ToolId[] => (session?.level.rules.tools ?? (inCreator() ? [...ALL_TOOLS, ...LEVEL_TOOLS] : ALL_TOOLS)).filter((t) => prefs.complexity !== 'little' || LITTLE_TOOLS.includes(t));
+  const PLAY_ROLES = ROLE_INFO.map((r) => r.id).filter((r) => r !== 'hazard');
+  const allowedRoles = (): Role[] => (prefs.complexity === 'little' ? [] : session ? (session.level.rules.roles ?? []) : inCreator() ? ROLE_INFO.map((r) => r.id) : PLAY_ROLES);
   const allowedMaterials = (): string[] => session?.level.rules.materials ?? allMaterials().map((m) => m.id);
 
   function grant() {
@@ -113,6 +123,24 @@ export function startApp(root: HTMLElement) {
         return color ? { ...rest, color } : rest;
       });
       if (!changed) settings.color = color;
+      refresh();
+    },
+    setRole(change) {
+      const sel = store.doc.bodies.filter((b) => store.selection.has(b.id));
+      if (sel.length === 0) {
+        if (change.role !== undefined) settings.role = change.role;
+        if (change.signal !== undefined) settings.signal = change.signal;
+        if (change.dir !== undefined) settings.dir = change.dir;
+        if (change.seconds !== undefined) settings.seconds = change.seconds;
+        return refresh();
+      }
+      applyToSelection((b) => {
+        const role = change.role !== undefined ? change.role : (b.props?.role ?? null);
+        const o = { signal: change.signal ?? b.props?.signal ?? settings.signal, dir: change.dir ?? b.props?.dir ?? settings.dir, seconds: change.seconds ?? b.props?.seconds ?? settings.seconds };
+        const { props: _old, ...rest } = b;
+        const props = withRole(b.props, role, o);
+        return props ? { ...rest, props } : rest;
+      });
       refresh();
     },
     setThickness(t) {
@@ -203,6 +231,8 @@ export function startApp(root: HTMLElement) {
       }
       if (change.speed) params.motorSpeed = Math.sign(params.motorSpeed ?? -1) * change.speed;
       if (change.stiffness) params.stiffness = change.stiffness;
+      if (change.wait === null) delete params.waitFor;
+      else if (change.wait !== undefined) params.waitFor = change.wait;
       const id = j.id;
       store.commit({ ...store.doc, joints: store.doc.joints.map((x) => (x === j ? { ...x, params } : x)) });
       store.selectJoint(id);
@@ -212,16 +242,67 @@ export function startApp(root: HTMLElement) {
       if (sim.live) return ui.toast('Press Reset to change parts.');
       store.commit(removeJoints(store.doc, new Set([store.joint])));
     },
+    machines: () => machines,
+    saveMachine() {
+      if (sim.live) return ui.toast('Press Reset to save a machine.');
+      const build = machineFrom(store.doc, store.selection);
+      if (!build) return ui.toast('Select something you have built first.');
+      if (machines.length >= MAX_MACHINES) return ui.toast(`There is room for ${MAX_MACHINES} machines. Delete one to save another.`);
+      const name = freshName(machines);
+      machines = [...machines, { name, build }];
+      const kept = saveMachines(storage, machines);
+      ui.toast(kept ? `Saved as “${name}”. It is under ${session || page !== 'sandbox' ? 'Machines' : 'Scenes'}, where you can rename it.` : 'This browser is blocking storage, so the machine will be gone when the page closes.');
+    },
+    renameMachine(index, name) {
+      const clean = name.trim().slice(0, 30);
+      if (!machines[index] || !clean) return;
+      machines = machines.map((m, i) => (i === index ? { ...m, name: clean } : m));
+      saveMachines(storage, machines);
+    },
+    removeMachine(index) {
+      machines = machines.filter((_m, i) => i !== index);
+      saveMachines(storage, machines);
+    },
     addBlueprint(id) {
-      const bp = BLUEPRINTS.find((b) => b.id === id);
+      const bp = id.startsWith('my:') ? machines[Number(id.slice(3))] : BLUEPRINTS.find((b) => b.id === id);
       if (!bp || (session && !session.set?.machines)) return;
+      const build = 'id' in bp ? bp.build() : bp.build;
+      if (session) {
+        // A challenge only takes machines made of what the challenge itself allows.
+        const r = session.level.rules;
+        const fits = build.bodies.every((b) => r.materials.includes(b.material) && (b.kind === 'dynamic' || r.fixed) && (!b.props?.role || (r.roles ?? []).includes(b.props.role)));
+        if (!fits) return ui.toast('That machine uses materials or special parts this challenge does not allow.');
+      }
       sim.reset();
-      const out = insertBuild(store.doc, bp.build(), camera.x, Math.max(0, camera.y - 3));
+      const out = insertBuild(store.doc, build, camera.x, Math.max(0, camera.y - 3));
       if (!out) return ui.toast('This page is full. Erase something to make room.');
       if (!store.commit(out.doc)) return;
       actions.setTool('select');
       store.select(out.ids);
       ui.toast(`${bp.name} added. Drag it where you want it, then press Play.`);
+    },
+    setLevel(change) {
+      if (!inCreator()) return;
+      if (sim.live) return ui.toast('Press Reset to change the level.');
+      store.commit(writeSetup(store.doc, change));
+    },
+    levelTarget(selected) {
+      if (!inCreator()) return;
+      const id = selected ? [...store.selection][0] : undefined;
+      if (selected && (!id || store.selection.size !== 1)) return ui.toast('Select one object first.');
+      if (id && store.doc.bodies.find((b) => b.id === id)?.kind !== 'dynamic') return ui.toast('Choose something that moves: a goal is never reached by a fixed thing.');
+      actions.setLevel({ target: id ?? null });
+    },
+    removeGoal(index) {
+      if (!inCreator() || sim.live) return;
+      const places = store.doc.goals.filter((g) => g.type !== 'events');
+      const gone = places[index];
+      if (gone) store.commit({ ...store.doc, goals: store.doc.goals.filter((g) => g !== gone) });
+    },
+    setChainGoal(count) {
+      if (!inCreator()) return;
+      if (sim.live) return ui.toast('Press Reset to change the level.');
+      store.commit(setChain(store.doc, count));
     },
     setMarbles(change) {
       if (change.count && MARBLE_COUNTS.includes(change.count)) run.count = change.count;
@@ -244,12 +325,12 @@ export function startApp(root: HTMLElement) {
       if (inMarbles()) replaceScene(marbleStart(), 'Starting run loaded. Undo brings your page back.');
     },
     hint() {
-      if (!session) return;
+      if (!session || session.level.solutions.length === 0) return;
       session.hintStep = Math.max(session.hintStep, 1);
       showHint();
     },
     hintMore() {
-      if (!session || session.hintStep >= 3) return;
+      if (!session || session.hintStep >= 3 || session.level.solutions.length === 0) return;
       session.hintStep++;
       const answer = session.level.solutions[0]!.build();
       if (session.hintStep === 2) session.ghost = sketchOf(answer);
@@ -288,6 +369,11 @@ export function startApp(root: HTMLElement) {
     const pieces = userBodies(store.doc).length + userJoints(store.doc).length;
     const time = judge.finishedAt ?? sim.time;
     const set = session.set;
+    if (session.custom) {
+      sound.win();
+      ui.showWin({ title: level.title, pieces, time, fresh: [], next: null, home: { href: '#/creator', label: 'Back to the editor' } });
+      return;
+    }
     if (set) progress = progress.inventions.includes(level.id) ? progress : { ...progress, inventions: [...progress.inventions, level.id] };
     else progress = recordSolve(progress, level.id, { pieces, time, hinted: session.hintStep > 0 });
     const fresh = grant();
@@ -312,6 +398,11 @@ export function startApp(root: HTMLElement) {
     if (!f) return;
     const body = store.doc.bodies.find((b) => b.id === f.body);
     const who = body?.look === 'eggs' ? 'The eggs' : body?.look ? `The ${body.look}` : 'It';
+    if (f.why === 'hurt') {
+      sound.oops();
+      ui.showFail(`${who} touched a hazard. Press Reset and try another way.`);
+      return refresh();
+    }
     sound.oops();
     ui.showFail(f.why === 'broke' ? `${who} broke. Press Reset and try another way.` : `${who} took too hard a bump. Press Reset and try something gentler.`);
     refresh();
@@ -320,10 +411,17 @@ export function startApp(root: HTMLElement) {
   sim.onBreak = (id) => {
     const body = store.doc.bodies.find((b) => b.id === id);
     sound.crack(body?.material === 'glass');
+    if (chain.note('break')) refresh();
   };
   sim.onStep = () => {
     const wasFailed = judge.failed;
-    judge.step((id) => sim.state(id), STEP, sim.time, mine);
+    const fresh = chain.step(sim.events, (id) => sim.state(id));
+    for (const e of sim.events) {
+      if (e.kind === 'launch' || e.kind === 'bounce') sound.boing();
+      else if (e.kind === 'switch' || e.kind === 'sensor' || e.kind === 'timer') sound.click();
+    }
+    if (fresh.length) refresh();
+    judge.step((id) => sim.state(id), STEP, sim.time, mine, { happened: chain.kinds.length, hazards: sim.events.filter((e) => e.kind === 'hazard' && e.other).map((e) => e.other!) });
     if (judge.failed && !wasFailed) tellFailure();
     for (const id of judge.justDone) {
       sound.star();
@@ -337,6 +435,7 @@ export function startApp(root: HTMLElement) {
     run.reset();
     runCheered = false;
     judge.reset();
+    chain.reset();
     if (session) session.celebrated = false;
     ui.hideWin();
     ui.hideFail();
@@ -437,8 +536,17 @@ export function startApp(root: HTMLElement) {
     ui.refresh({
       settings,
       shown: sel.length
-        ? { kind: same((b) => b.kind), material: same((b) => b.material), color: same((b) => b.color ?? null) }
-        : { kind: settings.kind, material: settings.material, color: settings.color },
+        ? {
+            kind: same((b) => b.kind),
+            material: same((b) => b.material),
+            color: same((b) => b.color ?? null),
+            role: same((b) => b.props?.role ?? null),
+            signal: same((b) => b.props?.signal ?? 0) ?? 0,
+            dir: same((b) => b.props?.dir ?? 0) ?? 0,
+            seconds: same((b) => b.props?.seconds ?? 2) ?? 2,
+          }
+        : { kind: settings.kind, material: settings.material, color: settings.color, role: settings.role, signal: settings.signal, dir: settings.dir, seconds: settings.seconds },
+      roles: allowedRoles(),
       canUndo: store.canUndo,
       canRedo: store.canRedo,
       playing: sim.playing,
@@ -448,14 +556,18 @@ export function startApp(root: HTMLElement) {
       storageAvailable: storage.available,
       page: session
         ? {
-            title: session.set ? `${session.set.noun} ${session.level.number}: ${session.level.title}` : `${session.level.number}. ${session.level.title}`,
-            back: session.set ? { href: `#/${session.set.id}`, label: backLabel(session.set) } : { href: '#/map', label: 'Map' },
+            title: session.custom ? `Playing: ${session.level.title}` : session.set ? `${session.set.noun} ${session.level.number}: ${session.level.title}` : `${session.level.number}. ${session.level.title}`,
+            back: session.custom ? { href: '#/creator', label: 'Editor' } : session.set ? { href: `#/${session.set.id}`, label: backLabel(session.set) } : { href: '#/map', label: 'Map' },
             goal: session.level.goal,
             pieces: session.level.rules.maxPieces ? { used: pieceCount(store.doc), max: session.level.rules.maxPieces } : null,
+            chain: chainView(),
+            kinds: !!session.level.rules.fixed,
             puzzle: true,
             scenes: false,
             machines: !!session.set?.machines,
             marbles: null,
+            hints: session.level.solutions.length > 0,
+            creator: null,
           }
         : page === 'marbles'
           ? {
@@ -466,9 +578,15 @@ export function startApp(root: HTMLElement) {
               scenes: true,
               machines: true,
               pieces: null,
+              chain: chainView(),
+              kinds: true,
               marbles: { count: run.count, gap: run.gap, missing: !store.doc.bodies.some((b) => b.id === DISPENSER) || !store.doc.bodies.some((b) => b.id === CUP) },
+              hints: false,
+              creator: null,
             }
-          : { title: 'Sandbox', back: { href: '#/', label: 'Menu' }, goal: null, pieces: null, puzzle: false, scenes: true, machines: true, marbles: null },
+          : page === 'creator'
+            ? { title: 'Level Creator', back: { href: '#/', label: 'Menu' }, goal: describeGoals(store.doc), pieces: null, chain: chainView(), kinds: true, puzzle: false, scenes: true, machines: true, marbles: null, hints: false, creator: creatorView() }
+          : { title: 'Sandbox', back: { href: '#/', label: 'Menu' }, goal: null, pieces: null, chain: chainView(), kinds: true, puzzle: false, scenes: true, machines: true, marbles: null, hints: false, creator: null },
       tools: allowedTools(),
       materials: allowedMaterials(),
       complexity: prefs.complexity,
@@ -479,15 +597,37 @@ export function startApp(root: HTMLElement) {
             cw: (part.params?.motorSpeed ?? -1) < 0,
             speed: Math.abs(part.params?.motorSpeed ?? MOTOR_SPEEDS[1]),
             stiffness: part.params?.stiffness ?? 3,
+            wait: part.params?.waitFor ?? null,
           }
         : null,
     });
   }
 
+  /** The chain-reaction count: always when a goal asks for one, otherwise once something has happened. */
+  function chainView() {
+    const need = store.doc.goals.find((g) => g.type === 'events')?.count ?? 0;
+    if (!need && chain.kinds.length === 0) return null;
+    return { kinds: chain.kinds.map((k) => HAPPENINGS[k]), need };
+  }
+
+  function creatorView() {
+    const doc = store.doc;
+    const setup = readSetup(doc);
+    const body = setup.target ? doc.bodies.find((b) => b.id === setup.target) : null;
+    return {
+      setup,
+      goals: doc.goals.filter((g) => g.type !== 'events').map((g, i) => `${i + 1}. ${g.type === 'reach' ? 'A star to touch' : 'A place to rest in'}`),
+      chain: doc.goals.find((g) => g.type === 'events')?.count ?? 0,
+      target: body ? `The goals are about the ${body.material} object you chose (it shows a ring on the page).` : 'The goals are about whatever the player builds.',
+    };
+  }
+
   function saveNow() {
     clearTimeout(saveTimer);
     saveTimer = 0;
+    if (session?.custom) return;
     if (session) storage.set(`level:${session.level.id}`, JSON.stringify({ bodies: userBodies(store.doc), joints: userJoints(store.doc) }));
+    else if (page === 'creator') storage.set('creator', JSON.stringify(store.doc));
     else if (page === 'marbles') storage.set('marbles', JSON.stringify({ doc: store.doc, count: run.count, gap: run.gap }));
     else storage.saveAuto(store.doc);
   }
@@ -514,7 +654,8 @@ export function startApp(root: HTMLElement) {
       const raw = JSON.parse(storage.get(`level:${level.id}`) ?? '{}') as Partial<Build> | BodyDef[];
       const saved: Partial<Build> = Array.isArray(raw) ? { bodies: raw } : raw;
       const taken = new Set(base.bodies.map((b) => b.id));
-      const bodies = (saved.bodies ?? []).filter((b) => b && !b.locked && !taken.has(b.id) && b.kind === 'dynamic' && level.rules.materials.includes(b.material));
+      const roles = level.rules.roles ?? [];
+      const bodies = (saved.bodies ?? []).filter((b) => b && !b.locked && !taken.has(b.id) && (b.kind === 'dynamic' || level.rules.fixed) && level.rules.materials.includes(b.material) && (!b.props?.role || roles.includes(b.props.role)));
       const known = new Set([...taken, ...bodies.map((b) => b.id)]);
       const fixed = new Set(base.joints.map((j) => j.id));
       const joints = (saved.joints ?? []).filter((j) => j && !j.locked && !fixed.has(j.id) && known.has(j.a) && (j.b === null || known.has(j.b)));
@@ -542,6 +683,7 @@ export function startApp(root: HTMLElement) {
     }
     if (!allowedTools().includes(settings.tool)) actions.setTool('crayon');
     if (!allowedMaterials().includes(settings.material)) settings.material = allowedMaterials()[0]!;
+    if (settings.role && !allowedRoles().includes(settings.role)) settings.role = null;
   }
 
   /** Remember what the sandbox was set to draw before another page borrows the settings. */
@@ -549,13 +691,26 @@ export function startApp(root: HTMLElement) {
     if (!session && page === 'sandbox') sandboxPick = { kind: settings.kind, material: settings.material };
   }
 
-  function enterLevel(level: LevelDef, set: ChallengeSet | null) {
+  /** The level being made in the Level Creator, as it was left, or an empty page with a ground to start from. */
+  function savedCreator(): SceneDoc {
+    try {
+      const raw = JSON.parse(storage.get('creator') ?? 'null') as SceneDoc | null;
+      if (raw) return validateScene(raw);
+    } catch {
+      /* unreadable: start again */
+    }
+    const doc = emptyScene();
+    doc.bodies = [{ id: 'b1', kind: 'fixed', material: 'earth', shapes: [{ type: 'box', hw: 12, hh: 0.5 }], pose: { x: 0, y: -0.5, angle: 0 } }];
+    return writeSetup(doc, {});
+  }
+
+  function enterLevel(level: LevelDef, set: ChallengeSet | null, custom = false) {
     leavePage();
     stashPick();
     const base = level.scene();
-    session = { level, set, hintStep: 0, celebrated: false, ghost: [] };
+    session = { level, set, custom, hintStep: 0, celebrated: false, ghost: [] };
     sim.reset();
-    const mine = savedPieces(level, base);
+    const mine = custom ? { bodies: [], joints: [] } : savedPieces(level, base);
     store.load({ ...base, bodies: [...base.bodies, ...mine.bodies], joints: [...base.joints, ...mine.joints] });
     settings.kind = 'dynamic';
     fitTools();
@@ -563,7 +718,7 @@ export function startApp(root: HTMLElement) {
     refresh();
   }
 
-  function enterPage(which: 'sandbox' | 'marbles') {
+  function enterPage(which: 'sandbox' | 'marbles' | 'creator') {
     if (session || page !== which) {
       leavePage();
       stashPick();
@@ -575,6 +730,11 @@ export function startApp(root: HTMLElement) {
         // Tracks stay where they are drawn.
         settings.kind = 'fixed';
         settings.material = 'wood';
+      } else if (which === 'creator') {
+        store.load(savedCreator());
+        // A level starts with its landscape.
+        settings.kind = 'fixed';
+        settings.material = 'earth';
       } else {
         store.load(storage.loadAuto() ?? EXAMPLES[0]!.build());
         settings.kind = sandboxPick.kind;
@@ -634,7 +794,19 @@ export function startApp(root: HTMLElement) {
       setBehind(false);
       enterLevel(level, set);
       ui.canvas.focus({ preventScroll: true });
-    } else if (r.name === 'sandbox' || r.name === 'marbles') {
+    } else if (r.name === 'creator-test') {
+      // Play the level as it stands in the editor (or as it was last left there).
+      const doc = inCreator() ? store.doc : savedCreator();
+      if (inCreator()) saveNow();
+      if (doc.goals.length === 0) {
+        location.replace('#/creator');
+        return ui.toast('Add a goal first: a star, a place to rest in, or a number of things that must happen.');
+      }
+      screens.hide();
+      setBehind(false);
+      enterLevel(levelFromDoc(doc), null, true);
+      ui.canvas.focus({ preventScroll: true });
+    } else if (r.name === 'sandbox' || r.name === 'marbles' || r.name === 'creator') {
       screens.hide();
       setBehind(false);
       enterPage(r.name);
@@ -654,6 +826,7 @@ export function startApp(root: HTMLElement) {
   window.addEventListener('keydown', unlock, { capture: true });
 
   // A challenge's own rules (how many pieces, where to build) are checked on every edit.
+  store.mend = mendGoals;
   store.guard = (next, prev) => {
     const why = session ? breach(session.level.rules, next, prev) : null;
     if (why) {
@@ -663,11 +836,16 @@ export function startApp(root: HTMLElement) {
     return !why;
   };
 
+  let judgedGoals = store.doc.goals;
   let bodyCount = store.doc.bodies.length + store.doc.joints.length;
   findMine();
   store.subscribe((doc, reason) => {
-    if (reason !== 'preview') findMine();
-    if (reason === 'load') judge = new Evaluator(doc.goals, doc);
+    if (reason !== 'preview') {
+      findMine();
+      chain.setScene(doc);
+    }
+    if (reason === 'load' || doc.goals !== judgedGoals) judge = new Evaluator(doc.goals, doc);
+    judgedGoals = doc.goals;
     if (reason === 'commit' && doc.bodies.length + doc.joints.length < bodyCount) sound.erase();
     bodyCount = doc.bodies.length + doc.joints.length;
     sim.setScene(doc);
@@ -762,7 +940,9 @@ export function startApp(root: HTMLElement) {
       now,
       goals: store.doc.goals.map((goal) => ({ goal, done: judge.progress.get(goal.id)?.done ?? false, fraction: judge.progress.get(goal.id)?.fraction ?? 0 })),
       ghost: session?.ghost ?? [],
-      area: sim.live ? null : (session?.level.rules.area ?? null),
+      signals: sim.live ? sim.signals() : null,
+      area: sim.live ? null : (session?.level.rules.area ?? (inCreator() ? readSetup(store.doc).area : null)),
+      marked: inCreator() ? readSetup(store.doc).target : null,
       joint: store.joint,
       still: reducedMotion,
     });

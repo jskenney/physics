@@ -22,6 +22,8 @@ export class Store {
   joint: string | null = null;
   /** Asked before each edit is recorded; answering false refuses it. Loading, undo and redo are never asked. */
   guard: ((next: SceneDoc, prev: SceneDoc) => boolean) | null = null;
+  /** Applied to each edit before it is recorded, to keep the document consistent. */
+  mend: ((next: SceneDoc) => SceneDoc) | null = null;
 
   constructor(public doc: SceneDoc) {}
 
@@ -45,6 +47,7 @@ export class Store {
       this.emit('commit');
       return true;
     }
+    if (this.mend) next = this.mend(next);
     if (this.guard && !this.guard(next, from)) {
       this.doc = from;
       this.emit('preview');

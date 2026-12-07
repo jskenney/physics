@@ -8,9 +8,9 @@ A web game where you draw shapes and they become physical objects.
 
 ## Status
 
-Milestones 1 to 3 (the planned version 1) are in place, and so is the first
-half of Milestone 4: breakable materials, Engineering Challenges and Rescue
-Missions.
+Milestones 1 to 4 are in place. Milestones 1 to 3 were the planned version 1;
+Milestone 4 added breakable materials, special parts, four more modes and a
+machine library.
 
 **Sandbox.** Draw freehand lines and closed shapes that become physical
 objects, use line, box, circle and multi-corner shape tools, choose moving /
@@ -23,7 +23,13 @@ the browser or saved to a file.
 **Mechanical parts.** Wheels, pins, glue, motors, springs and ropes attach to
 anything, including freehand shapes. Ropes hang, swing and drape over the
 landscape. Machines move, copy and delete as one piece, and there are
-ready-made ones (motor car, seesaw, pendulum, catapult, spinner) to take apart.
+nine ready-made ones to take apart. Anything you build can be saved as a
+machine of your own, with a picture, and added to another page later.
+
+**Special parts.** Any drawing can be made a trampoline, conveyor belt,
+one-way gate, launcher, switch, sensor, timer or trapdoor from the Special
+list. Switches, sensors and timers turn on one of four signals (A to D);
+trapdoors, and motors told to wait, start when their signal comes on.
 
 **Adventure.** 24 puzzles in three worlds: Doodle Meadows (drawing, gravity
 and ramps), Tinker Town (wheels, pins, glue, motors and ropes) and Bridgewood
@@ -47,14 +53,20 @@ long drive from a marked building space.
 turtle and a fox). They must arrive gently: a hard bump fails the attempt,
 and the game says so.
 
+**Chain Reaction Workshop.** Three challenges where the ball must get home
+and a number of different kinds of thing must happen on the way. The game
+counts the kinds as they happen.
+
+**Level Creator.** Draw a level, mark stars and places to reach, choose what
+the player gets (parts, materials, special parts, a piece limit, a building
+box), then play it as a player would. Levels are saved and opened like
+scenes, in the browser or as files.
+
 **Settings.** Sound; three page styles (Classic Sketchbook, Graph Paper,
 Chalkboard); high contrast, bigger buttons and less motion; and three
 complexity levels. Progress and settings are kept in this browser.
 
-Next, when wanted, is the second half of Milestone 4: switches and sensors,
-trapdoors, conveyors, launchers and the like, the Chain Reaction Workshop, the
-Level Creator and a blueprint library (see [DESIGN.md](DESIGN.md) §12 and
-§12a).
+Next, when wanted, is Milestone 5 (see [DESIGN.md](DESIGN.md) §12).
 
 ## Publishing
 

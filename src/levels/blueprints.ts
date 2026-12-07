@@ -1,6 +1,6 @@
 import { addBody, addJoint, MAX_BODIES, nextId, nextJointId } from '../scene/edit';
 import type { SceneDoc, Vec } from '../scene/schema';
-import { box, disc, glue, motor, pieces, pin, plank, wheel, type Build } from './kit';
+import { box, disc, fixed, glue, motor, pieces, pin, plank, special, wheel, type Build } from './kit';
 
 export interface Blueprint {
   id: string;
@@ -60,6 +60,30 @@ export const BLUEPRINTS: Blueprint[] = [
       motor(blade, null, [0, 2.2], 5);
       return [blade];
     }),
+  },
+  {
+    id: 'dominoes',
+    name: 'Domino row',
+    build: pieces(() => [0, 1, 2, 3, 4, 5].map((i) => box([-2.6 + i * 1, 0], [-2.4 + i * 1, 1.5], 'wood'))),
+  },
+  {
+    id: 'trapdoor',
+    name: 'Switch and trapdoor',
+    build: pieces(() => {
+      const door = special(plank([-1, 3], [1, 3], 'wood', 0.16), 'trapdoor', { signal: 0 });
+      pin(door, null, [-1, 3]);
+      return [door, disc([0, 3.4], 0.3), special(fixed(box([2.2, 0], [3.4, 0.2], 'steel')), 'switch', { signal: 0 }), disc([2.8, 2.5], 0.3, 'stone')];
+    }),
+  },
+  {
+    id: 'launchpad',
+    name: 'Launch pad',
+    build: pieces(() => [special(fixed(box([-0.8, 0], [0.8, 0.2], 'steel')), 'launcher', { dir: 1 }), disc([0, 1.6], 0.3, 'rubber')]),
+  },
+  {
+    id: 'belt',
+    name: 'Conveyor belt',
+    build: pieces(() => [special(fixed(box([-3, 0.6], [3, 0.85], 'rubber')), 'conveyor', { dir: 0 }), box([-2.4, 0.86], [-1.6, 1.6], 'cardboard')]),
   },
 ];
 

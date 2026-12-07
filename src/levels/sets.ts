@@ -1,3 +1,4 @@
+import { CHAINS } from './chains';
 import type { LevelDef } from './kit';
 import { ENGINEERING, RESCUE } from './missions';
 import { PROMPTS } from './prompts';
@@ -5,7 +6,7 @@ import { PROMPTS } from './prompts';
 /** A list of stand-alone challenges with its own page on the menu. All of them are open from the start. */
 export interface ChallengeSet {
   /** Also the first part of the address: #/<id> and #/<id>/<challenge>. */
-  id: 'inventor' | 'engineering' | 'rescue';
+  id: 'inventor' | 'engineering' | 'rescue' | 'chain';
   name: string;
   /** What one of them is called: "Challenge 2", "Mission 2". */
   noun: string;
@@ -39,6 +40,14 @@ export const SETS: ChallengeSet[] = [
     about: 'An animal needs to get somewhere safe. Bring it there gently: a hard bump means starting again.',
     machines: false,
     levels: RESCUE,
+  },
+  {
+    id: 'chain',
+    name: 'Chain Reaction Workshop',
+    noun: 'Challenge',
+    about: 'Set one thing off and let it set off the next. Switches, sensors, timers, trapdoors, launchers, conveyors, trampolines and one-way gates are in the Special list, and here you may draw fixed pieces too.',
+    machines: true,
+    levels: CHAINS,
   },
 ];
 

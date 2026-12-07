@@ -1,4 +1,4 @@
-import type { PhysicsFactory, PhysicsWorld } from '../physics/adapter';
+import type { PartEvent, PhysicsFactory, PhysicsWorld } from '../physics/adapter';
 import type { BodyDef, Pose, SceneDoc } from '../scene/schema';
 
 export const STEP = 1 / 60;
@@ -23,6 +23,8 @@ export class Simulation {
   onReset: (() => void) | null = null;
   /** Things that have broken in this run, and the loose pieces that replaced each. */
   readonly broken = new Map<string, BodyDef[]>();
+  /** What the special parts did in the latest step. */
+  events: PartEvent[] = [];
   /** Called when something breaks. */
   onBreak: ((id: string) => void) | null = null;
 
@@ -79,6 +81,7 @@ export class Simulation {
     this.rebuildIfNeeded();
     this.playing = false;
     this.steps = 0;
+    this.events = [];
     this.accumulator = 0;
     this.prev.clear();
     this.onReset?.();
@@ -106,12 +109,18 @@ export class Simulation {
     }
     this.world.step(STEP);
     this.steps++;
+    this.events = this.world.takeEvents();
     for (const b of this.world.takeBreaks()) {
       // A piece of a piece never breaks, so every break is of something in the construction.
       this.broken.set(b.id, b.pieces);
       this.onBreak?.(b.id);
     }
     this.onStep?.();
+  }
+
+  /** Which signals are on. */
+  signals(): boolean[] {
+    return this.world.signals();
   }
 
   takeImpact(): number {
