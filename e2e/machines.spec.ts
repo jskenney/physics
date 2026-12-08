@@ -355,10 +355,10 @@ test.describe('automation rules', () => {
 });
 
 test.describe('new worlds', () => {
-  test('the map shows eight worlds and 49 puzzles, and the Level Creator offers the new parts', async ({ page }) => {
+  test('the map shows eight worlds and 51 puzzles, and the Level Creator offers the new parts', async ({ page }) => {
     await open(page, '#/map');
     await expect(page.locator('h3.world')).toHaveText(['World 1: Doodle Meadows', 'World 2: Tinker Town', 'World 3: Bridgewood Valley', 'World 4: Contraption Factory', 'World 5: Splashwater Islands', 'World 6: Skybound Kingdom', 'World 7: Cosmic Sketchbook', 'World 8: Grand Inventor’s Laboratory']);
-    await expect(page.locator('[data-level]')).toHaveCount(49);
+    await expect(page.locator('[data-level]')).toHaveCount(51);
     await open(page, '#/creator');
     await expect(page.locator('[data-level-part]')).toHaveCount(9);
     for (const t of ['gear', 'pulley', 'slider']) await expect(page.locator(`[data-level-part="${t}"]`)).toBeAttached();

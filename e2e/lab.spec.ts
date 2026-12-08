@@ -11,7 +11,7 @@ interface Game {
   lab(): { id: string; measure: Record<string, boolean>; following: string | null; viewAt: number | null; remembered: number };
 }
 const game = (page: Page) => page.evaluateHandle(() => (window as unknown as { __workshop: Game }).__workshop);
-const IDS = ['drop', 'ramp', 'bounce', 'pendulum', 'balance', 'float', 'magnet', 'wind', 'rocket', 'moon'];
+const IDS = ['drop', 'ramp', 'bounce', 'pendulum', 'balance', 'float', 'magnet', 'wind', 'rocket', 'moon', 'orbit'];
 
 async function open(page: Page, hash = '') {
   await page.goto(`./${hash}`);
@@ -50,11 +50,11 @@ test.afterEach(async ({ page }) => {
 test.describe('Science Lab', () => {
   test('opens from the menu on the first experiment, and running it is written down', async ({ page }) => {
     await open(page);
-    await expect(page.locator('[data-menu="lab"] small')).toHaveText('0 of 10 experiments run');
+    await expect(page.locator('[data-menu="lab"] small')).toHaveText('0 of 11 experiments run');
     await page.locator('[data-menu="lab"]').click();
     await expect(page).toHaveURL(/#\/lab$/);
     await expect(page.locator('#title')).toHaveText('Science Lab');
-    await expect(page.locator('#lab-pick option')).toHaveCount(10);
+    await expect(page.locator('#lab-pick option')).toHaveCount(11);
     await expect(page.locator('#lab-pick')).toHaveValue('drop');
     await expect(page.locator('#lab-question')).toContainText('Which lands first');
     await expect(page.locator('#goal')).toContainText('Which lands first');
@@ -67,7 +67,7 @@ test.describe('Science Lab', () => {
     await page.locator('#play').click();
     expect((await (await game(page)).evaluate((g) => g.progress().inventions))).toEqual(['lab-drop']);
     await page.locator('#back').click();
-    await expect(page.locator('[data-menu="lab"] small')).toHaveText('1 of 10 experiments run');
+    await expect(page.locator('[data-menu="lab"] small')).toHaveText('1 of 11 experiments run');
   });
 
   test('every experiment sets itself up, runs, and shows what its own notes say it measures', async ({ page }) => {
@@ -277,6 +277,33 @@ test.describe('forces as special parts', () => {
       await expect(page.locator('#role-dir')).toBeVisible({ visible: arrow });
       await expect(page.locator('#role-signal')).toBeHidden();
     }
+  });
+
+  test('a planet drawn on a page with no gravity pulls a ball in, and a launcher has three strengths', async ({ page }) => {
+    desktopOnly();
+    await open(page, '#/sandbox');
+    if (await page.locator('[data-act="clear"]').isEnabled()) await page.locator('[data-act="clear"]').click();
+    await page.locator('[data-gravity="0"]').click();
+    await page.locator('#role').selectOption('launcher');
+    await expect(page.locator('#role-kick')).toBeVisible();
+    await expect(page.locator('[data-kick="11"]')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('[data-kick="3"]').click();
+    await expect(page.locator('[data-kick="3"]')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('#role').selectOption('planet');
+    await expect(page.locator('#role-kick')).toBeHidden();
+    await expect(page.locator('#role-about')).toContainText('towards its middle');
+    await page.locator('[data-kind="fixed"]').click();
+    await page.locator('[data-tool="circle"]').click();
+    await dragWorld(page, [[0, 6], [1.5, 6]]);
+    await page.locator('#role').selectOption('');
+    await page.locator('[data-kind="dynamic"]').click();
+    await dragWorld(page, [[5, 6], [5.3, 6]]);
+    const made = await (await game(page)).evaluate((g) => g.store.doc.bodies.filter((b) => !b.locked).map((b) => ({ id: b.id, role: b.props?.role, kind: b.kind })));
+    expect(made.map((m) => [m.role, m.kind])).toEqual([['planet', 'fixed'], [undefined, 'dynamic']]);
+    await play(page, 4);
+    const ball = await (await game(page)).evaluate((g, id) => g.sim.state(id)!, made[1]!.id);
+    // It has fallen sideways onto the planet: nothing else on this page pulls at all.
+    expect(Math.hypot(ball.x, ball.y - 6)).toBeLessThan(2.1);
   });
 
   test('a fan drawn on the page holds a foam ball up', async ({ page }) => {

@@ -24,6 +24,8 @@ export interface Settings {
   seconds: number;
   /** For a fan, thruster or magnet: the signal it works on, or null to work all the time. */
   power: number | null;
+  /** For a launcher: how fast it sends things off (m/s). */
+  kick: number;
 }
 
 export interface RoleInfo {
@@ -36,13 +38,15 @@ export interface RoleInfo {
   seconds?: boolean;
   /** It can be told to work only while a signal is on. */
   power?: boolean;
+  /** It has a strength to choose. */
+  kick?: boolean;
 }
 
 export const ROLE_INFO: RoleInfo[] = [
   { id: 'trampoline', label: 'Trampoline', about: 'Very bouncy.' },
   { id: 'conveyor', label: 'Conveyor belt', about: 'Its surface carries things along the arrow.', arrow: 2 },
   { id: 'oneway', label: 'One-way gate', about: 'Things moving along the arrow pass through. Anything else is stopped.', arrow: 4 },
-  { id: 'launcher', label: 'Launcher', about: 'Kicks whatever touches it along the arrow.', arrow: 4 },
+  { id: 'launcher', label: 'Launcher', about: 'Kicks whatever touches it along the arrow.', arrow: 4, kick: true },
   { id: 'switch', label: 'Switch', about: 'Turns its signal on when a moving thing touches it.', signal: true },
   { id: 'sensor', label: 'Sensor', about: 'Not solid. Turns its signal on when a moving thing passes through.', signal: true },
   { id: 'timer', label: 'Timer', about: 'Turns its signal on a set time after Play.', signal: true, seconds: true },
@@ -52,15 +56,19 @@ export const ROLE_INFO: RoleInfo[] = [
   { id: 'magnet', label: 'Magnet', about: 'Pulls steel towards it. Nothing else feels it.', power: true },
   { id: 'gear', label: 'Gear', about: 'A round wheel with teeth. Gears that touch, each on its own pin, turn each other. The Gear tool makes one.' },
   { id: 'water', label: 'Water', about: 'Not solid. Light materials float in it, heavy ones sink. It fills the box around the drawing.' },
+  { id: 'planet', label: 'Planet', about: 'Pulls everything towards its middle, harder the closer it is. A bigger one pulls further. Best on a page with gravity set to None.' },
   { id: 'hazard', label: 'Hazard', about: 'The attempt fails if the thing that must reach the goal touches it.' },
 ];
 export const roleInfo = (id: Role): RoleInfo => ROLE_INFO.find((r) => r.id === id)!;
 export const SIGNAL_NAMES = ['A', 'B', 'C', 'D'] as const;
 export const SIGNAL_COLORS = ['#d2553f', '#3f7fc0', '#4f9a4a', '#b58a12'] as const;
 export const TIMER_SECONDS = [1, 2, 3, 5] as const;
+/** How hard a launcher can be set to kick (m/s). The last is what a launcher does unless told otherwise. */
+export const KICKS = [3, 6, 11] as const;
+export const HARD_KICK = 11;
 
 /** The special-behaviour properties a body gets for a role and its options; only the options that role uses. */
-export function roleProps(role: Role | null, o: { signal: number; dir: number; seconds: number; power?: number | null }): Pick<BodyProps, 'role' | 'signal' | 'dir' | 'seconds'> {
+export function roleProps(role: Role | null, o: { signal: number; dir: number; seconds: number; power?: number | null; kick?: number }): Pick<BodyProps, 'role' | 'signal' | 'dir' | 'seconds' | 'kick'> {
   if (!role) return {};
   const info = roleInfo(role);
   return {
@@ -68,12 +76,13 @@ export function roleProps(role: Role | null, o: { signal: number; dir: number; s
     ...(info.signal ? { signal: o.signal } : info.power && o.power != null ? { signal: o.power } : {}),
     ...(info.arrow ? { dir: info.arrow === 2 ? (o.dir === 2 ? 2 : 0) : o.dir } : {}),
     ...(info.seconds ? { seconds: o.seconds } : {}),
+    ...(info.kick && o.kick !== undefined && o.kick !== HARD_KICK ? { kick: o.kick } : {}),
   };
 }
 
 /** A body's properties with its special behaviour replaced (or removed). */
-export function withRole(props: BodyProps | undefined, role: Role | null, o: { signal: number; dir: number; seconds: number; power?: number | null }): BodyProps | undefined {
-  const { role: _r, signal: _s, dir: _d, seconds: _t, ...rest } = props ?? {};
+export function withRole(props: BodyProps | undefined, role: Role | null, o: { signal: number; dir: number; seconds: number; power?: number | null; kick?: number }): BodyProps | undefined {
+  const { role: _r, signal: _s, dir: _d, seconds: _t, kick: _k, ...rest } = props ?? {};
   const next = { ...rest, ...roleProps(role, o) };
   return Object.keys(next).length ? next : undefined;
 }
@@ -84,7 +93,7 @@ export const GRID = 0.25;
 export const CRAYON_COLORS = ['#d2553f', '#e79a3c', '#e3c43d', '#5fa55a', '#4a8fc7', '#8b68b8', '#4b4540'] as const;
 
 export function defaultSettings(): Settings {
-  return { tool: 'crayon', kind: 'dynamic', material: 'wood', color: null, thickness: THICKNESSES[1], tidy: true, snap: false, role: null, signal: 0, dir: 0, seconds: 2, power: null };
+  return { tool: 'crayon', kind: 'dynamic', material: 'wood', color: null, thickness: THICKNESSES[1], tidy: true, snap: false, role: null, signal: 0, dir: 0, seconds: 2, power: null, kick: HARD_KICK };
 }
 
 /** How fast a driven slider moves (m/s). */

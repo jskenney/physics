@@ -1,5 +1,5 @@
 import { Sound } from './audio/sound';
-import { defaultSettings, DRAW_TOOLS, LEVEL_TOOLS, PART_TOOLS, ROLE_INFO, roleInfo, SLIDER_SPEEDS, withRole, type ToolId } from './core/settings';
+import { defaultSettings, HARD_KICK, DRAW_TOOLS, LEVEL_TOOLS, PART_TOOLS, ROLE_INFO, roleInfo, SLIDER_SPEEDS, withRole, type ToolId } from './core/settings';
 import { Store } from './core/store';
 import { Camera } from './input/camera';
 import { InputManager } from './input/input';
@@ -152,13 +152,14 @@ export function startApp(root: HTMLElement) {
         if (change.dir !== undefined) settings.dir = change.dir;
         if (change.seconds !== undefined) settings.seconds = change.seconds;
         if (change.power !== undefined) settings.power = change.power;
+        if (change.kick !== undefined) settings.kick = change.kick;
         return refresh();
       }
       applyToSelection((b) => {
         const role = change.role !== undefined ? change.role : (b.props?.role ?? null);
         // What a fan, thruster or magnet works on is kept only between those: a switch's signal does not become a fan's.
         const had = b.props?.role && roleInfo(b.props.role).power ? (b.props.signal ?? null) : null;
-        const o = { signal: change.signal ?? b.props?.signal ?? settings.signal, dir: change.dir ?? b.props?.dir ?? settings.dir, seconds: change.seconds ?? b.props?.seconds ?? settings.seconds, power: change.power !== undefined ? change.power : had };
+        const o = { signal: change.signal ?? b.props?.signal ?? settings.signal, dir: change.dir ?? b.props?.dir ?? settings.dir, seconds: change.seconds ?? b.props?.seconds ?? settings.seconds, power: change.power !== undefined ? change.power : had, kick: change.kick ?? b.props?.kick ?? HARD_KICK };
         const { props: _old, ...rest } = b;
         const props = withRole(b.props, role, o);
         return props ? { ...rest, props } : rest;
@@ -641,13 +642,19 @@ export function startApp(root: HTMLElement) {
   }
 
   function fit() {
-    const box = unionBounds(store.doc.bodies.map((b) => bodyBounds(b, b.pose)));
+    // Everything on the page: the objects, and the stars and places to reach.
+    const goals = store.doc.goals.filter((g) => g.type !== 'events').map((g) => (g.zone.shape === 'circle' ? { minX: g.zone.x - g.zone.r, minY: g.zone.y - g.zone.r, maxX: g.zone.x + g.zone.r, maxY: g.zone.y + g.zone.r } : g.zone));
+    const box = unionBounds([...store.doc.bodies.map((b) => bodyBounds(b, b.pose)), ...goals]);
     if (!box) return;
-    const w = Math.max(box.maxX - box.minX, 8);
-    const h = Math.max(box.maxY - box.minY + 5, 8);
+    // On the ground, leave room above to build in. In space there is no above: leave room all round.
+    const space = store.doc.world.gravity[0] === 0 && store.doc.world.gravity[1] === 0;
+    const sky = space ? 0 : 5;
+    const margin = space ? 6 : 0;
+    const w = Math.max(box.maxX - box.minX + margin, 8);
+    const h = Math.max(box.maxY - box.minY + sky + margin, 8);
     camera.zoom = Math.max(10, Math.min(60, (camera.width - 200) / w, (camera.height - 60) / h));
     camera.x = (box.minX + box.maxX) / 2;
-    camera.y = (box.minY + box.maxY + 5) / 2;
+    camera.y = (box.minY + box.maxY + sky) / 2;
   }
 
   function refresh() {
@@ -666,8 +673,9 @@ export function startApp(root: HTMLElement) {
             dir: same((b) => b.props?.dir ?? 0) ?? 0,
             seconds: same((b) => b.props?.seconds ?? 2) ?? 2,
             power: same((b) => (b.props?.role && roleInfo(b.props.role).power ? (b.props.signal ?? null) : null)),
+            kick: same((b) => b.props?.kick ?? HARD_KICK) ?? HARD_KICK,
           }
-        : { kind: settings.kind, material: settings.material, color: settings.color, role: settings.role, signal: settings.signal, dir: settings.dir, seconds: settings.seconds, power: settings.power },
+        : { kind: settings.kind, material: settings.material, color: settings.color, role: settings.role, signal: settings.signal, dir: settings.dir, seconds: settings.seconds, power: settings.power, kick: settings.kick },
       roles: allowedRoles(),
       canUndo: store.canUndo,
       canRedo: store.canRedo,

@@ -62,6 +62,13 @@ const MAGNET_NEAR = 0.6;
 export const WATER_DENSITY = 1;
 const WATER_DRAG = 3;
 const SPLASH_SPEED = 1.5;
+/**
+ * A planet pulls everything towards its middle with an acceleration of PLANET_PULL x its area / distance².
+ * For a round planet that is ordinary Earth gravity at its surface, whatever its size; a bigger one reaches further.
+ */
+export const PLANET_PULL = 9.8 / Math.PI;
+/** Further out than where the pull has faded to this (m/s²), a planet is not felt at all. */
+const PLANET_FAINT = 0.15;
 
 /** Two gears mesh when their rims are this close to just touching, as a share of their two radii together. */
 export const GEAR_MESH = { min: 0.8, max: 1.12 };
@@ -205,6 +212,7 @@ class PlanckWorld implements PhysicsWorld {
   private thrusters: { body: Body; def: BodyDef; force: number }[] = [];
   private magnets: { body: Body; at: Vec2 }[] = [];
   private waters: { body: Body; id: string; box: Box2 }[] = [];
+  private planets: { body: Body; at: Vec2; mu: number }[] = [];
   /** Area of each body (m²), for wind; and of each of its shapes, for floating. */
   private areas = new Map<Body, number>();
   private wet = new Set<Body>();
@@ -549,7 +557,8 @@ class PlanckWorld implements PhysicsWorld {
       const v = other.getLinearVelocity();
       const along = v.x * d.x + v.y * d.y;
       other.setAwake(true);
-      other.setLinearVelocity(new Vec2(v.x + (LAUNCH_SPEED - along) * d.x, v.y + (LAUNCH_SPEED - along) * d.y));
+      const speed = def.props?.kick ?? LAUNCH_SPEED;
+      other.setLinearVelocity(new Vec2(v.x + (speed - along) * d.x, v.y + (speed - along) * d.y));
       this.events.push({ kind: 'launch', body: def.id, other: whom.id });
     }
     this.toLaunch = [];
@@ -576,9 +585,9 @@ class PlanckWorld implements PhysicsWorld {
       position: new Vec2(def.pose.x, def.pose.y),
       angle: def.pose.angle,
       bullet: def.props?.bullet ?? false,
-      // A little rolling and air resistance, so balls on flat ground eventually stop.
-      angularDamping: SPIN_DAMPING + (def.props?.drag ?? 0),
-      linearDamping: AIR_RESISTANCE + (def.props?.drag ?? 0),
+      // A little rolling and air resistance, so balls on flat ground eventually stop. Not where there is no gravity: that is empty space.
+      angularDamping: (this.gravity.length() > 0 ? SPIN_DAMPING : 0) + (def.props?.drag ?? 0),
+      linearDamping: (this.gravity.length() > 0 ? AIR_RESISTANCE : 0) + (def.props?.drag ?? 0),
     });
     let weight = 0;
     let area = 0;
@@ -604,13 +613,14 @@ class PlanckWorld implements PhysicsWorld {
     this.areas.set(body, Math.max(area, 0.01));
     if (def.shapes.every((sh) => sh.type === 'circle')) this.round.add(body);
     if (role === 'gear' && def.shapes[0]?.type === 'circle') this.gears.add(body);
-    if (role === 'fan' || role === 'magnet' || role === 'water') {
+    if (role === 'fan' || role === 'magnet' || role === 'water' || role === 'planet') {
       const bb = bodyBounds(def);
       const at = new Vec2((bb.minX + bb.maxX) / 2, (bb.minY + bb.maxY) / 2);
       // A fan's stream is as wide as the fan is across its arrow.
       const across = (def.props?.dir ?? 0) % 2 === 0 ? bb.maxY - bb.minY : bb.maxX - bb.minX;
       if (role === 'fan') this.fans.push({ body, def, at, half: Math.max(0.4, across / 2) });
       else if (role === 'magnet') this.magnets.push({ body, at });
+      else if (role === 'planet') this.planets.push({ body, at, mu: PLANET_PULL * Math.max(area, 0.01) });
       else {
         const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
         const aabb = new AABB();
@@ -666,13 +676,14 @@ class PlanckWorld implements PhysicsWorld {
     this.wet.delete(b);
     this.under.delete(b);
     if (this.info.get(b)?.props?.role) {
-      const before = this.fans.length + this.magnets.length + this.waters.length;
+      const before = this.fans.length + this.magnets.length + this.waters.length + this.planets.length;
+      this.planets = this.planets.filter((pl) => pl.body !== b);
       this.fans = this.fans.filter((f) => f.body !== b);
       this.magnets = this.magnets.filter((m) => m.body !== b);
       this.waters = this.waters.filter((w) => w.body !== b);
       this.thrusters = this.thrusters.filter((t) => t.body !== b);
       // Whatever it was holding up must notice it has gone.
-      if (before !== this.fans.length + this.magnets.length + this.waters.length) for (const other of this.bodies.values()) other.setAwake(true);
+      if (before !== this.fans.length + this.magnets.length + this.waters.length + this.planets.length) for (const other of this.bodies.values()) other.setAwake(true);
     }
     this.info.delete(b);
     this.held = this.held.filter((h) => h.body !== b);
@@ -713,7 +724,8 @@ class PlanckWorld implements PhysicsWorld {
       const d = this.arrow(t.body, t.def);
       t.body.applyForceToCenter(new Vec2(d.x * t.force, d.y * t.force), true);
     }
-    if (!this.wind && !this.fans.length && !this.magnets.length && !this.waters.length) return;
+    if (!this.wind && !this.fans.length && !this.magnets.length && !this.waters.length && !this.planets.length) return;
+    const planets = this.planets.map((pl) => ({ body: pl.body, from: pl.body.getWorldPoint(pl.at), mu: pl.mu, near: 0.6 * Math.sqrt(pl.mu / PLANET_PULL / Math.PI), reach: Math.sqrt(pl.mu / PLANET_FAINT) }));
     const fans = this.fans.filter((f) => !off(f.def)).map((f) => ({ ...f, from: f.body.getWorldPoint(f.at), d: this.arrow(f.body, f.def) }));
     const magnets = this.magnets.filter((m) => !off(this.info.get(m.body))).map((m) => ({ body: m.body, from: m.body.getWorldPoint(m.at), moving: m.body.isDynamic() && m.body.isAwake() }));
     const aabb = new AABB();
@@ -754,6 +766,18 @@ class PlanckWorld implements PhysicsWorld {
           // The magnet is pulled towards the steel just as hard.
           if (m.body.isDynamic()) m.body.applyForce(new Vec2(-rx * pull, -ry * pull), m.from, true);
         }
+      }
+      for (const pl of planets) {
+        if (pl.body === body) continue;
+        const rx = pl.from.x - c.x;
+        const ry = pl.from.y - c.y;
+        const dist = Math.hypot(rx, ry);
+        if (dist >= pl.reach || dist < 1e-6) continue;
+        const pull = (body.getMass() * pl.mu) / Math.max(dist, pl.near) ** 2 / dist;
+        fx += rx * pull;
+        fy += ry * pull;
+        // A planet that is free to move is pulled back just as hard.
+        if (pl.body.isDynamic()) pl.body.applyForce(new Vec2(-rx * pull, -ry * pull), pl.from, true);
       }
       if (fx || fy) body.applyForceToCenter(new Vec2(fx, fy), false);
       if (this.waters.length) this.float(body, aabb, md);

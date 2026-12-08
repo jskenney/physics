@@ -12,7 +12,7 @@ const game = (page: Page) => page.evaluateHandle(() => (window as unknown as { _
 const mine = async (page: Page) => (await game(page)).evaluate((g) => g.store.doc.bodies.filter((b) => !b.locked));
 const parts = async (page: Page) => (await game(page)).evaluate((g) => g.store.doc.joints.filter((j) => !j.locked));
 const KEY = 'physics-workshop:v1:progress';
-const LEVELS = ['w1-01', 'w1-02', 'w1-03', 'w1-04', 'w1-05', 'w1-06', 'w1-07', 'w1-08', 'w1-09', 'w1-10', 'w2-01', 'w2-02', 'w2-03', 'w2-04', 'w2-05', 'w2-06', 'w2-07', 'w2-08', 'w3-01', 'w3-02', 'w3-03', 'w3-04', 'w3-05', 'w3-06', 'w4-01', 'w4-02', 'w4-03', 'w4-04', 'w4-05', 'w5-01', 'w5-02', 'w5-03', 'w5-04', 'w5-05', 'w6-01', 'w6-02', 'w6-03', 'w6-04', 'w6-05', 'w7-01', 'w7-02', 'w7-03', 'w7-04', 'w7-05', 'w8-01', 'w8-02', 'w8-03', 'w8-04', 'w8-05'];
+const LEVELS = ['w1-01', 'w1-02', 'w1-03', 'w1-04', 'w1-05', 'w1-06', 'w1-07', 'w1-08', 'w1-09', 'w1-10', 'w2-01', 'w2-02', 'w2-03', 'w2-04', 'w2-05', 'w2-06', 'w2-07', 'w2-08', 'w3-01', 'w3-02', 'w3-03', 'w3-04', 'w3-05', 'w3-06', 'w4-01', 'w4-02', 'w4-03', 'w4-04', 'w4-05', 'w5-01', 'w5-02', 'w5-03', 'w5-04', 'w5-05', 'w6-01', 'w6-02', 'w6-03', 'w6-04', 'w6-05', 'w7-01', 'w7-02', 'w7-03', 'w7-04', 'w7-05', 'w7-06', 'w7-07', 'w8-01', 'w8-02', 'w8-03', 'w8-04', 'w8-05'];
 
 async function open(page: Page, hash = '') {
   await page.goto(`./${hash}`);
@@ -58,7 +58,7 @@ test('the menu leads to every mode, and a new player has only the first puzzle o
     await expect(page).toHaveURL(new RegExp(`${hash}$`));
   }
   await expect(page.locator('a.node')).toHaveCount(1);
-  await expect(page.locator('.node.locked')).toHaveCount(48);
+  await expect(page.locator('.node.locked')).toHaveCount(50);
   await expect(page.locator('h3.world')).toHaveText(['World 1: Doodle Meadows', 'World 2: Tinker Town', 'World 3: Bridgewood Valley', 'World 4: Contraption Factory', 'World 5: Splashwater Islands', 'World 6: Skybound Kingdom', 'World 7: Cosmic Sketchbook', 'World 8: Grand Inventor’s Laboratory']);
   // A locked puzzle cannot be opened by typing its address either.
   await open(page, '#/level/w1-07');

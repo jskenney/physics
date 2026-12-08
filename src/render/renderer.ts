@@ -507,6 +507,24 @@ export class Renderer {
       if (!role) continue;
       const info = roleInfo(role);
       if ((role === 'water' && f.signals) || role === 'gear') continue;
+      if (role === 'planet') {
+        // Faint rings round a planet: where its pull is half, and a tenth, of Earth's.
+        const mu = (9.8 / Math.PI) * Math.max(0.01, (bodyBounds(body).maxX - bodyBounds(body).minX) * (bodyBounds(body).maxY - bodyBounds(body).minY) * (body.shapes[0]?.type === 'circle' ? Math.PI / 4 : 1));
+        const pose = f.poseOf(body.id) ?? body.pose;
+        const bb = bodyBounds(body, pose);
+        const [px, py] = cam.worldToScreen((bb.minX + bb.maxX) / 2, (bb.minY + bb.maxY) / 2);
+        ctx.save();
+        ctx.strokeStyle = dark ? 'rgba(243, 239, 228, 0.35)' : 'rgba(47, 42, 37, 0.28)';
+        ctx.lineWidth = 1.2 * this.bold;
+        ctx.setLineDash([3, 7]);
+        for (const g of [4.9, 0.98]) {
+          ctx.beginPath();
+          ctx.arc(px, py, Math.sqrt(mu / g) * cam.zoom, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+        if (f.signals) continue;
+      }
       const pose = f.poseOf(body.id) ?? body.pose;
       const bb = bodyBounds(body);
       const lx = (bb.minX + bb.maxX) / 2;
@@ -553,11 +571,11 @@ export class Renderer {
         ctx.font = '700 12px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(info.signal ? SIGNAL_NAMES[signal]! : role === 'hazard' ? '!' : role === 'magnet' ? 'N' : role === 'water' ? '~' : '≈', 0, 1);
+        ctx.fillText(info.signal ? SIGNAL_NAMES[signal]! : role === 'hazard' ? '!' : role === 'magnet' ? 'N' : role === 'water' ? '~' : role === 'planet' ? '●' : '≈', 0, 1);
       }
       ctx.restore();
       if (f.signals) continue;
-      const label = `${info.label}${role === 'timer' ? ` ${body.props?.seconds ?? 2} s` : ''}${info.power && wired ? ` on ${SIGNAL_NAMES[signal]}` : ''}`;
+      const label = `${info.label}${role === 'timer' ? ` ${body.props?.seconds ?? 2} s` : ''}${role === 'launcher' && body.props?.kick ? (body.props.kick <= 3 ? ', gentle' : ', medium') : ''}${info.power && wired ? ` on ${SIGNAL_NAMES[signal]}` : ''}`;
       ctx.save();
       ctx.font = '600 11px system-ui, sans-serif';
       ctx.textAlign = 'center';

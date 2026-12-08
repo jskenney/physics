@@ -47,10 +47,11 @@ export interface StrokeDef {
  * - thruster: pushes itself along its arrow, and whatever it is joined to with it.
  * - magnet: pulls steel towards it.
  * - water: not solid; things in it are buoyed up and slowed. Light materials float, heavy ones sink.
+ * - planet: pulls everything towards its middle, harder the closer it is. Bigger ones pull further.
  * - gear: a wheel with teeth. Two gears that touch, each turning on its own pin, turn each other.
  */
-export type Role = 'trampoline' | 'conveyor' | 'oneway' | 'launcher' | 'trapdoor' | 'switch' | 'sensor' | 'timer' | 'hazard' | 'fan' | 'thruster' | 'magnet' | 'water' | 'gear';
-export const ROLES: Role[] = ['trampoline', 'conveyor', 'oneway', 'launcher', 'trapdoor', 'switch', 'sensor', 'timer', 'hazard', 'fan', 'thruster', 'magnet', 'water', 'gear'];
+export type Role = 'trampoline' | 'conveyor' | 'oneway' | 'launcher' | 'trapdoor' | 'switch' | 'sensor' | 'timer' | 'hazard' | 'fan' | 'thruster' | 'magnet' | 'water' | 'gear' | 'planet';
+export const ROLES: Role[] = ['trampoline', 'conveyor', 'oneway', 'launcher', 'trapdoor', 'switch', 'sensor', 'timer', 'hazard', 'fan', 'thruster', 'magnet', 'water', 'gear', 'planet'];
 /** How many separate signals there are. A signal, once on, stays on until Reset. */
 export const SIGNALS = 4;
 
@@ -65,6 +66,8 @@ export interface BodyProps {
   dir?: number;
   /** Timers: how long after Play. */
   seconds?: number;
+  /** Launchers: how fast they send things off (m/s). Unset: the usual hard kick. */
+  kick?: number;
   density?: number;
   friction?: number;
   restitution?: number;
@@ -270,7 +273,7 @@ export function validateScene(doc: SceneDoc): SceneDoc {
       const v = b.props?.[key];
       if (v !== undefined && !(Number.isInteger(v) && v >= 0 && v < SIGNALS)) throw new SceneError(`${b.id}: bad ${key}`);
     }
-    for (const key of ['strength', 'drag', 'seconds'] as const) {
+    for (const key of ['strength', 'drag', 'seconds', 'kick'] as const) {
       const v = b.props?.[key];
       if (v !== undefined && !(isNum(v) && v >= 0)) throw new SceneError(`${b.id}: bad ${key}`);
     }

@@ -1,10 +1,18 @@
 import { DRAW_TOOLS, type ToolId } from '../core/settings';
 import type { BodyDef, Role, SceneDoc } from '../scene/schema';
-import { ball, BALL, box, cargo, glue, land, onSlope, pieces, pin, plank, pulley, rope, scene, solid, special, star, zone, type LevelDef } from './kit';
+import { ball, BALL, box, cargo, disc, fixed, glue, land, onSlope, pieces, pin, plank, pulley, rope, scene, solid, special, star, zone, type LevelDef } from './kit';
 
 const rules = (parts: ToolId[], materials: string[], more: { roles?: Role[]; fixed?: boolean } = {}) => ({ tools: [...DRAW_TOOLS, ...parts], materials, ...more });
 const gravity = (doc: SceneDoc, g: number): SceneDoc => ({ ...doc, world: { ...doc.world, gravity: [0, g === 0 ? 0 : -g] } });
 const SCENERY = '#c9803d';
+
+/** A planet: a rock that pulls everything towards it. */
+const world = (id: string, x: number, y: number, r: number): BodyDef => ({ id, kind: 'fixed', material: 'stone', color: '#4a8fc7', locked: true, shapes: [{ type: 'circle', r }], pose: { x, y, angle: 0 }, props: { role: 'planet' } });
+/** Tuned by trying: see the tests, which check that each really works and that near misses do not. */
+export const FAN_AT = 3.2;
+export const STAR: [number, number] = [9, -2.4];
+export const BIG = { c: [-1.4, -3] as [number, number], r: 2.5 };
+export const SMALL = { c: [-4, 0] as [number, number], r: 1.5 };
 
 /** A lump of rock hanging in space. */
 const rock = (id: string, x: number, y: number, r: number): BodyDef => ({ id, kind: 'fixed', material: 'stone', locked: true, shapes: [{ type: 'circle', r }], pose: { x, y, angle: 0 } });
@@ -173,6 +181,43 @@ export const WORLD7: LevelDef[] = [
           return [engine];
         }),
       },
+    ],
+  },
+  {
+    id: 'w7-06',
+    world: 7,
+    number: 45,
+    title: 'Into Orbit',
+    goal: 'The planet pulls everything in. Send the ball round to the far side of it without landing.',
+    scene: () => gravity(scene([world('planet', 0, 0, 2), ball(0, 4.4)], [zone('far-side', BALL, -2.6, -7, 2.6, -2.7)]), 0),
+    rules: rules([], ['wood', 'foam'], { roles: ['launcher', 'fan'] }),
+    hint: 'It must be moving sideways, and not too fast, or it will fly off. A launcher touching the ball can be set to Gentle. A fan beside it gives a softer push still.',
+    solutions: [
+      { name: 'a gentle launcher beside the ball', build: pieces(() => [special(box([0.28, 4.25], [0.58, 4.55], 'foam'), 'launcher', { dir: 2, kick: 3 })]) },
+      { name: 'a fan beside the ball', build: pieces(() => [special(box([FAN_AT, 3.9], [FAN_AT + 0.6, 4.9], 'wood'), 'fan', { dir: 2 })]) },
+    ],
+  },
+  {
+    id: 'w7-07',
+    world: 7,
+    number: 46,
+    title: 'Slingshot',
+    goal: 'The launcher throws the ball in a straight line, and the star is not on it. Draw a planet to bend its path.',
+    scene: () =>
+      gravity(
+        scene(
+          [ball(-12, 3), { id: 'thrower', kind: 'fixed', material: 'steel', locked: true, shapes: [{ type: 'box', hw: 0.15, hh: 0.4 }], pose: { x: -12.43, y: 3, angle: 0 }, props: { role: 'launcher', dir: 0, kick: 6 } }, rock('rock-a', -6, 9, 1), rock('rock-b', 13, -9, 1.3)],
+          [star('star', STAR[0], STAR[1])],
+          [],
+          { minX: -20, minY: -16, maxX: 20, maxY: 16 },
+        ),
+        0,
+      ),
+    rules: rules([], ['stone', 'ice'], { roles: ['planet'], fixed: true }),
+    hint: 'A fixed drawing can be a planet: look under Special. The ball curves towards it as it passes. A big one far off and a small one close by bend the path in different ways. Turn on Trail under Measure to see the path.',
+    solutions: [
+      { name: 'a big planet well below the path', build: pieces(() => [special(fixed(disc(BIG.c, BIG.r, 'stone')), 'planet')]) },
+      { name: 'a smaller planet close under the path', build: pieces(() => [special(fixed(disc(SMALL.c, SMALL.r, 'ice')), 'planet')]) },
     ],
   },
 ];

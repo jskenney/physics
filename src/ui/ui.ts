@@ -1,5 +1,5 @@
 import { DIFFICULTIES, type LevelSetup } from '../levels/custom';
-import { CRAYON_COLORS, PART_TOOLS, ROLE_INFO, roleInfo, SIGNAL_COLORS, SIGNAL_NAMES, SLIDER_SPEEDS, THICKNESSES, TIMER_SECONDS, type Settings, type ToolId } from '../core/settings';
+import { CRAYON_COLORS, KICKS, PART_TOOLS, ROLE_INFO, roleInfo, SIGNAL_COLORS, SIGNAL_NAMES, SLIDER_SPEEDS, THICKNESSES, TIMER_SECONDS, type Settings, type ToolId } from '../core/settings';
 import { BLUEPRINTS } from '../levels/blueprints';
 import { EXAMPLES } from '../levels/examples';
 import { EXPERIMENTS, GRAVITIES, WINDS, type Experiment, type Measure } from '../levels/lab';
@@ -40,7 +40,7 @@ export interface UiActions {
   /** Change the selected part. */
   setPart(change: { motor?: 'off' | 'cw' | 'ccw'; speed?: number; stiffness?: number; wait?: number | null; slide?: 'off' | 'push' | 'piston'; slideSpeed?: number }): void;
   /** Change the special behaviour of the selection, or of the next drawing. */
-  setRole(change: { role?: Role | null; signal?: number; dir?: number; seconds?: number; power?: number | null }): void;
+  setRole(change: { role?: Role | null; signal?: number; dir?: number; seconds?: number; power?: number | null; kick?: number }): void;
   /** Automation rules. */
   addRule(): void;
   setRule(index: number, rule: AutoRule): void;
@@ -78,7 +78,7 @@ export interface UiActions {
 export interface UiState {
   settings: Settings;
   /** What the object panel shows: the selection's properties, or the next drawing's. */
-  shown: { kind: BodyKind | null; material: string | null; color: string | null; role: Role | null; signal: number; dir: number; seconds: number; power: number | null };
+  shown: { kind: BodyKind | null; material: string | null; color: string | null; role: Role | null; signal: number; dir: number; seconds: number; power: number | null; kick: number };
   /** Special behaviours on offer; none hides that part of the panel. */
   roles: Role[];
   canUndo: boolean;
@@ -306,6 +306,9 @@ export function buildUi(root: HTMLElement, act: UiActions) {
             </div>
             <div class="group" role="group" aria-label="Signal" id="role-signal" hidden>
               ${SIGNAL_NAMES.map((n, i) => `<button type="button" class="opt" data-signal="${i}" title="Signal ${n}" aria-label="Signal ${n}" aria-pressed="false"><i class="swatch" style="background:${SIGNAL_COLORS[i]};border-color:${SIGNAL_COLORS[i]}"></i><span>${n}</span></button>`).join('')}
+            </div>
+            <div class="group" role="group" aria-label="Launcher strength" id="role-kick" hidden>
+              ${KICKS.map((k, i) => `<button type="button" class="opt" data-kick="${k}" title="Sends things off at ${k} metres a second" aria-pressed="false">${['Gentle', 'Medium', 'Hard'][i]}</button>`).join('')}
             </div>
             <div id="role-power" hidden>
               <h3>Works</h3>
@@ -717,6 +720,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     else if (d.wait !== undefined) act.setPart({ wait: d.wait === '' ? null : Number(d.wait) });
     else if (d.slide) act.setPart({ slide: d.slide as 'off' | 'push' | 'piston' });
     else if (d.slidespeed) act.setPart({ slideSpeed: Number(d.slidespeed) });
+    else if (d.kick) act.setRole({ kick: Number(d.kick) });
     else if (d.power !== undefined) act.setRole({ power: d.power === '' ? null : Number(d.power) });
     else if (d.ruleRemove !== undefined) act.removeRule(Number(d.ruleRemove));
     else if (d.dir) act.setRole({ dir: Number(d.dir) });
@@ -898,6 +902,8 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     $('#role-signal').hidden = !info?.signal;
     $('#role-seconds').hidden = !info?.seconds;
     $('#role-power').hidden = !info?.power;
+    $('#role-kick').hidden = !info?.kick;
+    press('[data-kick]', (el) => Number(el.dataset.kick) === s.shown.kick);
     press('[data-power]', (el) => (el.dataset.power === '' ? null : Number(el.dataset.power)) === s.shown.power);
     press('[data-dir]', (el) => Number(el.dataset.dir) === s.shown.dir);
     press('[data-signal]', (el) => Number(el.dataset.signal) === s.shown.signal);

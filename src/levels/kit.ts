@@ -195,7 +195,7 @@ export function chainGoal(count: number): GoalDef {
 }
 
 /** Give a piece a special behaviour. */
-export function special(body: BodyDef, role: Role, o: { signal?: number; dir?: number; seconds?: number } = {}): BodyDef {
+export function special(body: BodyDef, role: Role, o: { signal?: number; dir?: number; seconds?: number; kick?: number } = {}): BodyDef {
   return { ...body, props: { ...body.props, role, ...o } };
 }
 

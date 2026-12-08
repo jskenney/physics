@@ -13,7 +13,7 @@ import { WORLD3 } from '../src/levels/world3';
 import { WORLD4 } from '../src/levels/world4';
 import { WORLD5 } from '../src/levels/world5';
 import { WORLD6 } from '../src/levels/world6';
-import { WORLD7 } from '../src/levels/world7';
+import { BIG, FAN_AT, SMALL, STAR, WORLD7 } from '../src/levels/world7';
 import { WORLD8 } from '../src/levels/world8';
 import { pieces, rule } from '../src/levels/kit';
 import { CHALLENGES, INVENTIONS } from '../src/save/progress';
@@ -22,7 +22,7 @@ import type { LevelDef } from '../src/levels/kit';
 import { Evaluator } from '../src/objectives/evaluator';
 import type { BodyState } from '../src/physics/adapter';
 import { createPlanckWorld } from '../src/physics/planck';
-import { emptyScene, MINE, validateScene, type GoalDef } from '../src/scene/schema';
+import { emptyScene, MINE, validateScene, type BodyDef, type GoalDef } from '../src/scene/schema';
 
 const LEVELS = [...WORLD1, ...WORLD2, ...WORLD3, ...WORLD4, ...WORLD5, ...WORLD6, ...WORLD7, ...WORLD8];
 
@@ -37,13 +37,13 @@ describe('Adventure levels', () => {
     for (const l of WORLD4) expect(l.world).toBe(4);
     for (const l of WORLD5) expect(l.world).toBe(5);
     [WORLD6, WORLD7, WORLD8].forEach((w, i) => {
-      expect(w).toHaveLength(5);
+      expect(w).toHaveLength(i === 1 ? 7 : 5);
       for (const l of w) {
         expect(l.world).toBe(6 + i);
         expect(l.id.startsWith(`w${6 + i}-`)).toBe(true);
       }
     });
-    expect(new Set(LEVELS.map((l) => l.id)).size).toBe(49);
+    expect(new Set(LEVELS.map((l) => l.id)).size).toBe(51);
     LEVELS.forEach((l, i) => expect(l.number).toBe(i + 1));
     for (const l of WORLD1) expect(l.world).toBe(1);
     for (const l of WORLD2) expect(l.world).toBe(2);
@@ -54,7 +54,7 @@ describe('Adventure levels', () => {
 
 describe('worlds with their own gravity, wind and rules', () => {
   it('World 7 has the gravity its puzzles talk about, and nowhere else does', () => {
-    expect(WORLD7.map((l) => Math.abs(l.scene().world.gravity[1]))).toEqual([1.6, 0, 0, 24, 0]);
+    expect(WORLD7.map((l) => Math.abs(l.scene().world.gravity[1]))).toEqual([1.6, 0, 0, 24, 0, 0, 0]);
     for (const l of [...WORLD1, ...WORLD2, ...WORLD3, ...WORLD4, ...WORLD5, ...WORLD6, ...WORLD8]) expect(l.scene().world.gravity, l.id).toEqual([0, -9.8]);
     expect(WORLD6[0]!.scene().world.wind).toBe(2);
   });
@@ -93,6 +93,34 @@ describe('worlds with their own gravity, wind and rules', () => {
     const wood = { ...foam, bodies: foam.bodies.map((b) => ({ ...b, material: 'wood' })) };
     expect(attempt(level, foam, createPlanckWorld, 10).solved).toBe(true);
     expect(attempt(level, wood, createPlanckWorld, 10).solved).toBe(false);
+  });
+});
+
+describe('orbit puzzles', () => {
+  const orbit = WORLD7[5]!;
+  const sling = WORLD7[6]!;
+  const withBody = (level: LevelDef, body: BodyDef) => attempt(level, { bodies: [body], joints: [] }, createPlanckWorld, 25).solved;
+  it('Into Orbit: only a gentle sideways throw goes round; harder ones fly off, and a push straight down lands', () => {
+    const launcher = (kick: number | undefined, dir: number): BodyDef => ({ id: 'l', kind: 'dynamic', material: 'foam', shapes: [{ type: 'box', hw: 0.15, hh: 0.15 }], pose: { x: dir === 3 ? 0 : 0.43, y: dir === 3 ? 4.83 : 4.4, angle: 0 }, props: { role: 'launcher', dir, ...(kick ? { kick } : {}) } });
+    expect(withBody(orbit, launcher(3, 2))).toBe(true);
+    expect(withBody(orbit, launcher(6, 2))).toBe(false);
+    expect(withBody(orbit, launcher(undefined, 2))).toBe(false);
+    expect(withBody(orbit, launcher(3, 3))).toBe(false);
+  });
+  it('Into Orbit: the fan answer has room for error either way, and a fan too near or too far does not work', () => {
+    const fan = (x: number): BodyDef => ({ id: 'f', kind: 'dynamic', material: 'wood', shapes: [{ type: 'box', hw: 0.3, hh: 0.5 }], pose: { x: x + 0.3, y: 4.4, angle: 0 }, props: { role: 'fan', dir: 2 } });
+    for (const x of [FAN_AT - 0.3, FAN_AT, FAN_AT + 0.3]) expect(withBody(orbit, fan(x)), `fan at ${x}`).toBe(true);
+    expect(withBody(orbit, fan(1))).toBe(false);
+    expect(withBody(orbit, fan(5))).toBe(false);
+  });
+  it('Slingshot: each planet answer works a metre either side of where it is recorded, and a planet in the wrong place misses', () => {
+    const planet = (x: number, y: number, r: number): BodyDef => ({ id: 'p', kind: 'fixed', material: 'stone', shapes: [{ type: 'circle', r }], pose: { x, y, angle: 0 }, props: { role: 'planet' } });
+    for (const p of [BIG, SMALL]) for (const dx of [-1, 0, 1]) expect(withBody(sling, planet(p.c[0] + dx, p.c[1], p.r)), `r${p.r} moved ${dx}`).toBe(true);
+    // Above the path it bends the ball the wrong way; too far below it hardly bends it; in the path it is hit.
+    expect(withBody(sling, planet(-1, 7, 2.5))).toBe(false);
+    expect(withBody(sling, planet(-1, -9, 1.5))).toBe(false);
+    expect(withBody(sling, planet(-1, 3, 1.5))).toBe(false);
+    expect(sling.scene().goals[0]!.zone).toMatchObject({ x: STAR[0], y: STAR[1] });
   });
 });
 

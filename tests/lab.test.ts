@@ -19,7 +19,7 @@ const setMaterial = (doc: SceneDoc, id: string, material: string) => updateBodie
 
 describe('every experiment', () => {
   it('is a valid scene that survives saving, with a question, things to try and an explanation', () => {
-    expect(EXPERIMENTS.length).toBe(10);
+    expect(EXPERIMENTS.length).toBe(11);
     expect(new Set(EXPERIMENTS.map((e) => e.id)).size).toBe(EXPERIMENTS.length);
     for (const e of EXPERIMENTS) {
       const doc = e.build();
@@ -29,7 +29,8 @@ describe('every experiment', () => {
       expect(e.why.length, e.id).toBeGreaterThan(80);
       if (e.follow) expect(doc.bodies.find((b) => b.id === e.follow)?.kind, e.id).toBe('dynamic');
       // Everything but the ground is the player's to change.
-      expect(doc.bodies.filter((b) => b.locked).map((b) => b.id), e.id).toEqual(['ground']);
+      // (The orbit experiment is in empty space and has no ground at all.)
+      expect(doc.bodies.filter((b) => b.locked).map((b) => b.id), e.id).toEqual(e.id === 'orbit' ? [] : ['ground']);
     }
   });
   it('starts at rest where it should: nothing is built overlapping or in mid-collapse', () => {
@@ -154,6 +155,31 @@ describe('what each experiment shows', () => {
     expect(gone('x-light') / gone('x-heavy')).toBeLessThan(4);
     // Both stay on their tracks.
     expect(sim.state('x-light')!.y).toBeCloseTo(3.4, 1);
+  });
+  it('orbit: the ball goes round the planet again and again without landing or leaving; thrown harder, it escapes', () => {
+    const doc = build('orbit');
+    let turned = 0;
+    let before = Math.PI / 2;
+    let nearest = 99;
+    let furthest = 0;
+    run(doc, 30, (sim) => {
+      const b = sim.state('x-moon')!;
+      const d = Math.hypot(b.x, b.y - 5);
+      nearest = Math.min(nearest, d);
+      furthest = Math.max(furthest, d);
+      const a = Math.atan2(b.y - 5, b.x);
+      let step = a - before;
+      if (step > Math.PI) step -= 2 * Math.PI;
+      if (step < -Math.PI) step += 2 * Math.PI;
+      turned += step;
+      before = a;
+    });
+    expect(turned / (2 * Math.PI)).toBeGreaterThan(3);
+    expect(nearest).toBeGreaterThan(3.8);
+    expect(furthest).toBeLessThan(5.2);
+    const harder = updateBodies(doc, new Set(['x-launcher']), (b) => ({ ...b, props: { ...b.props, kick: 6 } }));
+    const gone = run(harder, 12).state('x-moon')!;
+    expect(Math.hypot(gone.x, gone.y - 5)).toBeGreaterThan(30);
   });
   it('moon: weaker gravity means a higher and longer throw; with none the ball never comes back', () => {
     const top = (g: number) => {

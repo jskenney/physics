@@ -22,7 +22,7 @@ export const WORLD8: LevelDef[] = [
   {
     id: 'w8-01',
     world: 8,
-    number: 45,
+    number: 47,
     title: 'Missing Link',
     goal: 'The weight presses switch A, but the hatch opens on B. Join them up so the ball drops onto the star.',
     scene: () =>
@@ -55,7 +55,7 @@ export const WORLD8: LevelDef[] = [
   {
     id: 'w8-02',
     world: 8,
-    number: 46,
+    number: 48,
     title: 'Wait For It',
     goal: 'The lift goes up when B comes on. Send it up once the crate is aboard, not before.',
     scene: () =>
@@ -87,7 +87,7 @@ export const WORLD8: LevelDef[] = [
   {
     id: 'w8-03',
     world: 8,
-    number: 47,
+    number: 49,
     title: 'Third Time Lucky',
     goal: 'Only the gold crate belongs in the bin. The bridge lifts out of the way when B comes on: let two crates cross first.',
     scene: () =>
@@ -133,7 +133,7 @@ export const WORLD8: LevelDef[] = [
   {
     id: 'w8-04',
     world: 8,
-    number: 48,
+    number: 50,
     title: 'Safe Passage',
     goal: 'The lift rises on C. The red beam sweeps while D is on. Raise the crate without touching the beam.',
     scene: () => ({
@@ -177,7 +177,7 @@ export const WORLD8: LevelDef[] = [
   {
     id: 'w8-05',
     world: 8,
-    number: 49,
+    number: 51,
     title: 'The Grand Machine',
     goal: 'The hatch opens on B, the lift rises on C and the gate lifts on D. Set them all off, in an order that works.',
     scene: () =>

@@ -53,23 +53,29 @@ joined to), a magnet (pulls steel) and water (light materials float, heavy
 ones sink). On free pages gravity can be set to none, Moon, Earth or a giant
 planet, and a steady wind can blow either way.
 
+**Planets.** One more behaviour in the Special list: a planet pulls
+everything towards its middle, harder the closer it is, so things thrown
+past it curve, and thrown at the right speed they go round and round. A
+launcher can now be set to Gentle, Medium or Hard. On a page with no
+gravity there is no air either: what is moving keeps moving.
+
 **Measuring and looking back.** Speed arrows, balance points (centres of
 mass), a trail, and a graph of speed and height against time can be turned on
 from the bottom of the properties panel. When a run is paused, a slider winds
 the picture back over its last 30 seconds. This is for looking only: Play
 always carries on from where the run had got to.
 
-**Science Lab.** Ten prepared experiments, each with a question, things to
-try and an explanation: falling, friction, bouncing, pendulums, balance,
-floating, magnets, wind, thrust and gravity. Everything in them can be
+**Science Lab.** Eleven prepared experiments, each with a question, things
+to try and an explanation: falling, friction, bouncing, pendulums, balance,
+floating, magnets, wind, thrust, gravity and orbits. Everything in them can be
 changed and run again.
 
-**Adventure.** 49 puzzles in eight worlds: Doodle Meadows (drawing, gravity
+**Adventure.** 51 puzzles in eight worlds: Doodle Meadows (drawing, gravity
 and ramps), Tinker Town (wheels, pins, glue, motors and ropes), Bridgewood
 Valley (bridges, hanging ropes and counterweights), Contraption Factory
 (conveyors, gears, lifts and chain reactions), Splashwater Islands
 (floating, sinking and crossing water), Skybound Kingdom (wind, thrust and
-balance), Cosmic Sketchbook (the Moon, a giant planet and empty space) and
+balance), Cosmic Sketchbook (the Moon, a giant planet, empty space and orbits) and
 the Grand Inventor's Laboratory (where the player writes the automation
 rules that run ready-built machines). Each has more than one
 solution, and the game judges them from the real physics. There is a world map

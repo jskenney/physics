@@ -941,6 +941,37 @@ visual automation and further worlds are the second half.
 - **Set Sail and Docking are shorter.** The gentle answers took about 18
   seconds to watch and now take about 12.
 
+**Orbits**
+
+- **A planet is a behaviour,** like a magnet that pulls everything. Its pull
+  is in proportion to its area and falls off with the square of distance; for
+  a round planet that is Earth gravity at the surface whatever its size, so
+  a bigger planet reaches further, not harder. Beyond where the pull has
+  faded to 0.15 m/s² it is not felt at all. Two faint rings are drawn round
+  it, where its pull is a half and a tenth of Earth's. A planet that is free
+  to move is pulled back by what it pulls.
+- **Page gravity is still one direction.** A planet adds to it. Orbits want
+  a page with gravity set to None.
+- **Launchers have three strengths** (3, 6 and 11 m/s). The old fixed kick
+  was far too hard to put anything in orbit. A launcher touching a thing at
+  the start throws it at once: that is how a scene gives something a
+  starting speed.
+- **No air in empty space.** The slight air resistance that lets a rolling
+  ball come to rest is switched off on a page with no gravity, or an orbit
+  would decay within a few turns. A tested orbit holds its distance over
+  three turns.
+- **Two more World 7 puzzles,** making seven there and 51 in all: Into Orbit
+  (send the ball round a planet without landing: a gentle launcher, or a fan
+  at the right distance) and Slingshot (draw a planet to bend a thrown
+  ball's path to the star). Tests check that each answer still works when
+  nudged, and that plausible wrong answers fail. The World 8 puzzles are now
+  numbered 47 to 51; saved progress goes by puzzle id and is unaffected.
+- **An eleventh Science Lab experiment, Orbits.** Achievements already
+  earned are kept; "Curious Mind" now asks for all eleven.
+- **What it is not.** Planets do not turn, have no atmosphere, and things
+  standing on one are not held upright. Buoyancy and rolling resistance
+  still go by the page's gravity, not a planet's.
+
 ## 13. Risks
 
 | Risk | Mitigation |

@@ -221,6 +221,26 @@ export const EXPERIMENTS: Experiment[] = [
         ball('x-ball', 'wood', -10.25, 1.6),
       ]),
   },
+  {
+    id: 'orbit',
+    name: 'Orbits',
+    question: 'Out in space, a ball is thrown sideways past a planet. Does it fall in, fly off, or neither?',
+    tries: ['Select the little launcher and set it to Medium, then to Hard.', 'Make the planet bigger with Select and its corner handles.', 'Give the planet a moon of its own: a second ball and launcher further out.'],
+    why: 'The planet pulls the ball towards it all the time, so the ball is always falling. But it is also moving sideways so fast that by the time it has fallen a little, the ground has curved away beneath it. Falling round and round without ever landing is an orbit. Thrown harder, it escapes; thrown more gently, it comes down.',
+    measure: { trace: true, velocity: true },
+    follow: 'x-moon',
+    build: () => {
+      const doc = page([
+        body('x-planet', 'fixed', 'stone', { type: 'circle', r: 2 }, 0, 5, { color: '#4a8fc7', props: { role: 'planet' } }),
+        { ...ball('x-moon', 'wood', 0, 9.4, 0.25), props: { bullet: true } },
+        // The launcher gives the ball its sideways speed, then falls away to the planet.
+        body('x-launcher', 'dynamic', 'foam', { type: 'box', hw: 0.12, hh: 0.12 }, 0.35, 9.4, { color: '#d2553f', props: { role: 'launcher', dir: 2, kick: 3 } }),
+      ], [], { gravity: [0, 0] });
+      // Nothing to stand on in space.
+      doc.bodies = doc.bodies.filter((b) => b.id !== 'ground');
+      return doc;
+    },
+  },
 ];
 
 export const experiment = (id: string): Experiment | undefined => EXPERIMENTS.find((e) => e.id === id);
