@@ -44,6 +44,8 @@ const WORLDS = [
   { n: 1, name: 'Doodle Meadows', about: 'Drawing, gravity and ramps.' },
   { n: 2, name: 'Tinker Town', about: 'Wheels, pins, glue, motors and ropes.' },
   { n: 3, name: 'Bridgewood Valley', about: 'Bridges, hanging ropes and weights that lift.' },
+  { n: 4, name: 'Contraption Factory', about: 'Conveyor belts, gears, lifts, and one thing setting off the next.' },
+  { n: 5, name: 'Splashwater Islands', about: 'What floats, what sinks, and how to cross water.' },
 ];
 
 const COMPLEXITY: { id: Complexity; label: string; about: string }[] = [

@@ -1,8 +1,8 @@
-import { AABB, Box, Chain, Circle, DistanceJoint, Polygon, RevoluteJoint, RopeJoint, Vec2, WeldJoint, World, type Body, type Contact, type Shape } from 'planck';
+import { AABB, Box, Chain, Circle, DistanceJoint, GearJoint, Polygon, PrismaticJoint, PulleyJoint, RevoluteJoint, RopeJoint, Vec2, WeldJoint, World, type Body, type Contact, type Shape } from 'planck';
 import { isSolidPiece } from '../geometry/decompose';
 import { getMaterial } from '../materials/registry';
 import { bodyBounds } from '../scene/edit';
-import { SIGNALS, type BodyDef, type SceneDoc, type ShapeDef } from '../scene/schema';
+import { SIGNALS, type AutoRule, type AutoTrigger, type BodyDef, type SceneDoc, type ShapeDef } from '../scene/schema';
 import type { BodyState, PartEvent, PhysicsWorld } from './adapter';
 import { polylineOutline } from './outline';
 import { shatter } from './shatter';
@@ -62,6 +62,49 @@ const MAGNET_NEAR = 0.6;
 export const WATER_DENSITY = 1;
 const WATER_DRAG = 3;
 const SPLASH_SPEED = 1.5;
+
+/** Two gears mesh when their rims are this close to just touching, as a share of their two radii together. */
+export const GEAR_MESH = { min: 0.8, max: 1.12 };
+/** How hard a driven slider can push (N). */
+export const SLIDER_FORCE = 500;
+/** A piston turns round this close to either end of its track (m). */
+const PISTON_TURN = 0.03;
+
+/** The part of an outline that lies inside a box: its area and the middle of it. */
+export function clipToBox(points: [number, number][], box: { minX: number; minY: number; maxX: number; maxY: number }): { area: number; cx: number; cy: number } {
+  let poly = points;
+  // Cut by each side of the box in turn, keeping what is inside.
+  const sides: [0 | 1, number, 1 | -1][] = [[0, box.minX, 1], [0, box.maxX, -1], [1, box.minY, 1], [1, box.maxY, -1]];
+  for (const [axis, at, sign] of sides) {
+    const next: [number, number][] = [];
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i]!;
+      const q = poly[(i + 1) % poly.length]!;
+      const dp = (p[axis] - at) * sign;
+      const dq = (q[axis] - at) * sign;
+      if (dp >= 0) next.push(p);
+      if (dp >= 0 !== dq >= 0) {
+        const t = dp / (dp - dq);
+        next.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+      }
+    }
+    poly = next;
+    if (poly.length < 3) return { area: 0, cx: 0, cy: 0 };
+  }
+  let twice = 0;
+  let cx = 0;
+  let cy = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i]!;
+    const q = poly[(i + 1) % poly.length]!;
+    const cross = p[0] * q[1] - q[0] * p[1];
+    twice += cross;
+    cx += (p[0] + q[0]) * cross;
+    cy += (p[1] + q[1]) * cross;
+  }
+  if (Math.abs(twice) < 1e-9) return { area: 0, cx: 0, cy: 0 };
+  return { area: Math.abs(twice) / 2, cx: cx / (3 * twice), cy: cy / (3 * twice) };
+}
 
 interface Box2 {
   minX: number;
@@ -134,10 +177,21 @@ class PlanckWorld implements PhysicsWorld {
   private events: PartEvent[] = [];
   private on: boolean[] = Array.from({ length: SIGNALS }, () => false);
   private time = 0;
-  /** Trapdoors still held, timers still running and motors still waiting. */
+  /** How many times each signal's switches, sensors and timers have been set off. */
+  private counts: number[] = Array.from({ length: SIGNALS }, () => 0);
+  /** Signals whose motors and pistons have been turned round by a rule. */
+  private flipped: boolean[] = Array.from({ length: SIGNALS }, () => false);
+  /** Trapdoors still held, timers still running, and the motors and sliders that work on a signal. */
   private held: { id: string; body: Body; signal: number }[] = [];
   private timers: { id: string; at: number; signal: number }[] = [];
-  private waiting: { joint: RevoluteJoint; signal: number; speed: number }[] = [];
+  private driven: { joint: RevoluteJoint | PrismaticJoint; signal: number; speed: number }[] = [];
+  /** Sliders that go back and forth, and which way each is going. */
+  private pistons: { joint: PrismaticJoint; speed: number; dir: number; signal: number | null; length: number }[] = [];
+  private rules: { def: AutoRule; was: boolean }[] = [];
+  private pending: { at: number; def: AutoRule }[] = [];
+  /** How many places each switch or sensor is being touched by each thing, so one visit counts once. */
+  private touches = new Map<string, number>();
+  private gears = new Set<Body>();
   /** Things to do once the engine has finished its step: it must not be changed from inside its own callbacks. */
   private toFire: { signal: number; kind: 'switch' | 'sensor'; id: string; other: string }[] = [];
   private toLaunch: { launcher: Body; other: Body }[] = [];
@@ -154,6 +208,8 @@ class PlanckWorld implements PhysicsWorld {
   /** Area of each body (m²), for wind; and of each of its shapes, for floating. */
   private areas = new Map<Body, number>();
   private wet = new Set<Body>();
+  /** How much of each wet body was under water at the last step (0..1): moving air only pushes the part above. */
+  private under = new Map<Body, number>();
   /** Balls and wheels: the only things rolling resistance is for. */
   private round = new Set<Body>();
 
@@ -176,7 +232,11 @@ class PlanckWorld implements PhysicsWorld {
       this.touched(c, c.getFixtureA().getBody(), c.getFixtureB().getBody());
       this.touched(c, c.getFixtureB().getBody(), c.getFixtureA().getBody());
     });
-    this.world.on('end-contact', (c) => this.passing.delete(c));
+    this.world.on('end-contact', (c) => {
+      this.passing.delete(c);
+      this.parted(c.getFixtureA().getBody(), c.getFixtureB().getBody());
+      this.parted(c.getFixtureB().getBody(), c.getFixtureA().getBody());
+    });
     // A rope passes freely through the landscape it is tied to.
     this.world.on('pre-solve', (c) => {
       const fa = c.getFixtureA();
@@ -186,6 +246,8 @@ class PlanckWorld implements PhysicsWorld {
       if (ra && (ra.a === fb.getBody() || ra.b === fb.getBody())) c.setEnabled(false);
       if (rb && (rb.a === fa.getBody() || rb.b === fa.getBody())) c.setEnabled(false);
       if (ra || rb) return;
+      // Meshed gears are held together by their teeth, not by rubbing rims.
+      if (this.gears.has(fa.getBody()) && this.gears.has(fb.getBody())) return c.setEnabled(false);
       this.special(c, fa.getBody(), fb.getBody(), 1);
       this.special(c, fb.getBody(), fa.getBody(), -1);
     });
@@ -202,11 +264,38 @@ class PlanckWorld implements PhysicsWorld {
     this.floor = doc.world.bounds.minY - 20;
     for (const def of doc.bodies) this.add(def);
 
+    /** The pin each gear turns on. */
+    const axles = new Map<Body, RevoluteJoint>();
     for (const j of doc.joints) {
       const a = this.bodies.get(j.a);
       const b = j.b === null ? ground : this.bodies.get(j.b);
       if (!a || !b) continue;
       const anchor = new Vec2(j.anchor[0], j.anchor[1]);
+      if (j.type === 'slider' && j.anchorB) {
+        const dx = j.anchorB[0] - j.anchor[0];
+        const dy = j.anchorB[1] - j.anchor[1];
+        const length = Math.hypot(dx, dy);
+        const speed = j.params?.motor ? (j.params.motorSpeed ?? 0) : 0;
+        const waits = j.params?.motor && j.params.waitFor !== undefined;
+        const piston = !!j.params?.motor && !!j.params.piston;
+        const joint = this.world.createJoint(
+          new PrismaticJoint(
+            { enableLimit: true, lowerTranslation: 0, upperTranslation: length, enableMotor: j.params?.motor ?? false, motorSpeed: waits ? 0 : speed, maxMotorForce: SLIDER_FORCE, collideConnected: true },
+            b,
+            a,
+            anchor,
+            new Vec2(dx / length, dy / length),
+          ),
+        );
+        if (joint && piston) this.pistons.push({ joint, speed: Math.abs(speed), dir: speed < 0 ? -1 : 1, signal: waits ? j.params!.waitFor! : null, length });
+        else if (joint && waits) this.driven.push({ joint, signal: j.params!.waitFor!, speed });
+        continue;
+      }
+      if (j.type === 'pulley' && j.anchorB && j.params?.wheel && j.b !== null) {
+        const wheel = new Vec2(j.params.wheel[0], j.params.wheel[1]);
+        this.world.createJoint(new PulleyJoint({ collideConnected: true }, a, b, wheel, wheel.clone(), anchor, new Vec2(j.anchorB[0], j.anchorB[1]), 1));
+        continue;
+      }
       if (j.type === 'revolute') {
         // A motor told to wait holds still, like a brake, until its signal comes on.
         const waits = j.params?.motor && j.params.waitFor !== undefined;
@@ -222,7 +311,9 @@ class PlanckWorld implements PhysicsWorld {
             anchor,
           ),
         );
-        if (waits && joint) this.waiting.push({ joint, signal: j.params!.waitFor!, speed: j.params!.motorSpeed ?? 0 });
+        if (waits && joint) this.driven.push({ joint, signal: j.params!.waitFor!, speed: j.params!.motorSpeed ?? 0 });
+        // A gear's axle is the pin through its own middle.
+        if (joint && this.gears.has(a) && !axles.has(a) && Vec2.distance(anchor, a.getWorldCenter()) < 0.25 * this.gearRadius(a)) axles.set(a, joint);
       } else if (j.type === 'weld') {
         this.world.createJoint(new WeldJoint({}, b, a, anchor));
       } else if (j.anchorB) {
@@ -236,6 +327,25 @@ class PlanckWorld implements PhysicsWorld {
         }
       }
     }
+    // Every pair of gears whose rims meet is geared together: one turn of the small one is part of a turn of the big one, the other way.
+    const meshing = [...axles.keys()];
+    for (let i = 0; i < meshing.length; i++) {
+      for (let k = i + 1; k < meshing.length; k++) {
+        const g1 = meshing[i]!;
+        const g2 = meshing[k]!;
+        const r1 = this.gearRadius(g1);
+        const r2 = this.gearRadius(g2);
+        const gap = Vec2.distance(g1.getWorldCenter(), g2.getWorldCenter()) / (r1 + r2);
+        if (gap < GEAR_MESH.min || gap > GEAR_MESH.max) continue;
+        this.world.createJoint(new GearJoint({}, g1, g2, axles.get(g1)!, axles.get(g2)!, r2 / r1));
+      }
+    }
+    this.rules = (doc.automation ?? []).map((def) => ({ def, was: false }));
+  }
+
+  private gearRadius(body: Body): number {
+    const shape = this.info.get(body)?.shapes[0];
+    return shape?.type === 'circle' ? shape.r : 0.3;
   }
 
   /**
@@ -281,7 +391,13 @@ class PlanckWorld implements PhysicsWorld {
     const role = def?.props?.role;
     const whom = this.info.get(other);
     if (!def || !role || !whom || !other.isDynamic()) return;
-    if (role === 'switch' || role === 'sensor') this.toFire.push({ signal: def.props?.signal ?? 0, kind: role, id: def.id, other: whom.id });
+    if (role === 'switch' || role === 'sensor') {
+      const key = `${def.id}|${whom.id}`;
+      const n = this.touches.get(key) ?? 0;
+      this.touches.set(key, n + 1);
+      // A thing lying across several parts of a switch is one visit, not several.
+      if (n === 0) this.toFire.push({ signal: def.props?.signal ?? 0, kind: role, id: def.id, other: whom.id });
+    }
     else if (role === 'launcher') this.toLaunch.push({ launcher: self, other });
     else if (role === 'hazard') this.events.push({ kind: 'hazard', body: def.id, other: whom.id });
     else if (role === 'conveyor') this.events.push({ kind: 'conveyor', body: def.id, other: whom.id });
@@ -290,6 +406,16 @@ class PlanckWorld implements PhysicsWorld {
       const v = Vec2.sub(other.getLinearVelocity(), self.getLinearVelocity());
       if (n && Math.abs(v.x * n.x + v.y * n.y) > 1.5) this.events.push({ kind: 'bounce', body: def.id, other: whom.id });
     }
+  }
+
+  /** Two things have stopped touching. */
+  private parted(self: Body, other: Body): void {
+    const role = this.info.get(self)?.props?.role;
+    if (role !== 'switch' && role !== 'sensor') return;
+    const key = `${this.info.get(self)!.id}|${this.info.get(other)?.id}`;
+    const n = this.touches.get(key) ?? 0;
+    if (n <= 1) this.touches.delete(key);
+    else this.touches.set(key, n - 1);
   }
 
   /** Each step two things stay in touch: conveyors carry, one-way gates decide. `side` is +1 when `self` is the contact's first body. */
@@ -318,26 +444,90 @@ class PlanckWorld implements PhysicsWorld {
     }
   }
 
+  /** A switch, sensor or timer has been set off. */
   private fire(signal: number, kind: 'switch' | 'sensor' | 'timer', id: string, other?: string): void {
+    this.counts[signal]!++;
     if (this.on[signal]) return;
-    this.on[signal] = true;
     this.events.push({ kind, body: id, ...(other ? { other } : {}) });
-    for (const h of this.held) {
-      if (h.signal !== signal) continue;
-      h.body.setDynamic();
-      h.body.setAwake(true);
-      // Wake whatever was resting on it.
-      for (let e = h.body.getContactList(); e; e = e.next ?? null) e.other?.setAwake(true);
-      this.events.push({ kind: 'trapdoor', body: h.id });
+    this.setSignal(signal, true);
+  }
+
+  /** Turn a signal on or off, and everything that works on it with it. Returns whether that changed anything. */
+  private setSignal(signal: number, value: boolean): boolean {
+    if (this.on[signal] === value) return false;
+    this.on[signal] = value;
+    if (value) {
+      for (const h of this.held) {
+        if (h.signal !== signal) continue;
+        h.body.setDynamic();
+        this.events.push({ kind: 'trapdoor', body: h.id });
+      }
+      this.held = this.held.filter((h) => h.signal !== signal);
     }
-    this.held = this.held.filter((h) => h.signal !== signal);
-    for (const w of this.waiting) {
-      if (w.signal !== signal) continue;
-      w.joint.setMotorSpeed(w.speed);
-      w.joint.getBodyA().setAwake(true);
-      w.joint.getBodyB().setAwake(true);
+    this.drive(signal);
+    // Whatever was resting must notice that a trapdoor, fan or magnet has changed.
+    for (const b of this.bodies.values()) b.setAwake(true);
+    return true;
+  }
+
+  /** Set the motors and sliders that work on a signal going, stopped or turned round, as the signal now stands. */
+  private drive(signal: number): void {
+    for (const d of this.driven) {
+      if (d.signal !== signal) continue;
+      d.joint.setMotorSpeed(this.on[signal] ? d.speed * (this.flipped[signal] ? -1 : 1) : 0);
+      d.joint.getBodyA().setAwake(true);
+      d.joint.getBodyB().setAwake(true);
     }
-    this.waiting = this.waiting.filter((w) => w.signal !== signal);
+  }
+
+  private holds(t: AutoTrigger): boolean {
+    if ('on' in t) return this.on[t.on]!;
+    if ('off' in t) return !this.on[t.off]!;
+    return this.counts[t.count]! >= t.times;
+  }
+
+  /** Automation: a rule whose condition has just come true acts after its wait. */
+  private runRules(): void {
+    for (const r of this.rules) {
+      const first = this.holds(r.def.when);
+      const now = r.def.join && r.def.also ? (r.def.join === 'and' ? first && this.holds(r.def.also) : first || this.holds(r.def.also)) : first;
+      if (now && !r.was) this.pending.push({ at: this.time + r.def.wait, def: r.def });
+      r.was = now;
+    }
+    if (this.pending.length === 0) return;
+    const due = this.pending.filter((p) => this.time >= p.at - 1e-9);
+    this.pending = this.pending.filter((p) => this.time < p.at - 1e-9);
+    for (const { def } of due) {
+      const s = def.signal;
+      let acted: boolean;
+      if (def.then === 'reverse') {
+        this.flipped[s] = !this.flipped[s];
+        this.drive(s);
+        let any = this.driven.some((d) => d.signal === s);
+        for (const p of this.pistons) {
+          if (p.signal !== s) continue;
+          p.dir = -p.dir;
+          any = true;
+        }
+        acted = any;
+      } else acted = this.setSignal(s, def.then === 'toggle' ? !this.on[s] : def.then === 'on');
+      if (acted) this.events.push({ kind: 'rule', body: def.id });
+    }
+  }
+
+  /** Pistons run to the end of their track and come back; one working on a signal rests while it is off. */
+  private runPistons(): void {
+    for (const p of this.pistons) {
+      const at = p.joint.getJointTranslation();
+      if (at >= p.length - PISTON_TURN) p.dir = -1;
+      else if (at <= PISTON_TURN) p.dir = 1;
+      const going = p.signal === null || this.on[p.signal];
+      p.joint.setMotorSpeed(going ? p.dir * p.speed : 0);
+      if (going) {
+        p.joint.getBodyA().setAwake(true);
+        p.joint.getBodyB().setAwake(true);
+      }
+    }
   }
 
   /** What the special parts asked for during the engine's step. */
@@ -347,6 +537,7 @@ class PlanckWorld implements PhysicsWorld {
     this.toFire = [];
     for (const t of this.timers) if (this.time >= t.at - 1e-9) this.fire(t.signal, 'timer', t.id);
     this.timers = this.timers.filter((t) => this.time < t.at - 1e-9);
+    this.runRules();
     for (const { launcher, other } of this.toLaunch) {
       const def = this.info.get(launcher);
       const whom = this.info.get(other);
@@ -412,6 +603,7 @@ class PlanckWorld implements PhysicsWorld {
     this.info.set(body, def);
     this.areas.set(body, Math.max(area, 0.01));
     if (def.shapes.every((sh) => sh.type === 'circle')) this.round.add(body);
+    if (role === 'gear' && def.shapes[0]?.type === 'circle') this.gears.add(body);
     if (role === 'fan' || role === 'magnet' || role === 'water') {
       const bb = bodyBounds(def);
       const at = new Vec2((bb.minX + bb.maxX) / 2, (bb.minY + bb.maxY) / 2);
@@ -443,6 +635,11 @@ class PlanckWorld implements PhysicsWorld {
   add(def: BodyDef): void {
     // Decoration is not part of the physics, except as a sensor, which only watches.
     const watches = def.props?.role === 'sensor' || def.props?.role === 'water';
+    if (def.kind === 'decor' && def.props?.role === 'timer') {
+      // A timer that is only a picture still keeps time.
+      if (!this.timers.some((t) => t.id === def.id)) this.timers.push({ id: def.id, at: this.time + (def.props.seconds ?? 2), signal: def.props.signal ?? 0 });
+      return;
+    }
     if ((def.kind === 'decor' && !watches) || this.bodies.has(def.id)) return;
     this.bodies.set(def.id, this.createBody(def));
     this.defs.set(def.id, def);
@@ -450,7 +647,10 @@ class PlanckWorld implements PhysicsWorld {
 
   remove(id: string): void {
     const b = this.bodies.get(id);
-    if (!b) return;
+    if (!b) {
+      this.timers = this.timers.filter((t) => t.id !== id);
+      return;
+    }
     // Wake whatever was resting on it; the engine would otherwise leave it asleep in mid-air.
     for (let c = b.getContactList(); c; c = c.next ?? null) c.other?.setAwake(true);
     // A rope goes with either thing it was tied to.
@@ -462,7 +662,9 @@ class PlanckWorld implements PhysicsWorld {
     this.weights.delete(b);
     this.areas.delete(b);
     this.round.delete(b);
+    this.gears.delete(b);
     this.wet.delete(b);
+    this.under.delete(b);
     if (this.info.get(b)?.props?.role) {
       const before = this.fans.length + this.magnets.length + this.waters.length;
       this.fans = this.fans.filter((f) => f.body !== b);
@@ -490,6 +692,7 @@ class PlanckWorld implements PhysicsWorld {
       if (touching) b.setAngularVelocity(Math.abs(w) <= ROLLING_RESISTANCE * dt ? 0 : w - Math.sign(w) * ROLLING_RESISTANCE * dt);
     }
     this.knocks.clear();
+    this.runPistons();
     this.applyForces();
     this.world.step(dt, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
     this.afterStep(dt);
@@ -502,14 +705,15 @@ class PlanckWorld implements PhysicsWorld {
 
   /** Wind, fans, thrusters, magnets and water: pushes and pulls worked out afresh for every step. */
   private applyForces(): void {
+    const off = (def: BodyDef | undefined) => def?.props?.signal !== undefined && !this.on[def.props.signal];
     for (const t of this.thrusters) {
-      if (!t.body.isDynamic() || !t.body.isActive()) continue;
+      if (!t.body.isDynamic() || !t.body.isActive() || off(t.def)) continue;
       const d = this.arrow(t.body, t.def);
       t.body.applyForceToCenter(new Vec2(d.x * t.force, d.y * t.force), true);
     }
     if (!this.wind && !this.fans.length && !this.magnets.length && !this.waters.length) return;
-    const fans = this.fans.map((f) => ({ ...f, from: f.body.getWorldPoint(f.at), d: this.arrow(f.body, f.def) }));
-    const magnets = this.magnets.map((m) => ({ body: m.body, from: m.body.getWorldPoint(m.at), moving: m.body.isDynamic() && m.body.isAwake() }));
+    const fans = this.fans.filter((f) => !off(f.def)).map((f) => ({ ...f, from: f.body.getWorldPoint(f.at), d: this.arrow(f.body, f.def) }));
+    const magnets = this.magnets.filter((m) => !off(this.info.get(m.body))).map((m) => ({ body: m.body, from: m.body.getWorldPoint(m.at), moving: m.body.isDynamic() && m.body.isAwake() }));
     const aabb = new AABB();
     const md = { mass: 0, center: new Vec2(), I: 0 };
     for (const body of this.bodies.values()) {
@@ -521,7 +725,7 @@ class PlanckWorld implements PhysicsWorld {
         if (steel && magnets.some((m) => m.moving && m.body !== body && Vec2.distance(m.from, c) < MAGNET_RANGE)) body.setAwake(true);
         else continue;
       }
-      const size = Math.sqrt(this.areas.get(body) ?? 0.01);
+      const size = Math.sqrt(this.areas.get(body) ?? 0.01) * (1 - (this.under.get(body) ?? 0));
       const v = body.getLinearVelocity();
       let fx = this.wind ? AIR_PUSH * size * (this.wind * WIND_SPEED - v.x) : 0;
       let fy = 0;
@@ -555,8 +759,8 @@ class PlanckWorld implements PhysicsWorld {
   }
 
   /**
-   * Buoyancy: every shape of the body is lifted by the weight of the water it pushes aside. How much
-   * of a shape is under water is worked out from the box around it, which is close enough to float a boat.
+   * Buoyancy: every shape of the body is lifted by the weight of the water it pushes aside, at the
+   * middle of the part that is under. That is what rights a boat and tips a log under a load.
    */
   private float(body: Body, aabb: AABB, md: { mass: number; center: Vec2; I: number }): void {
     let under = 0;
@@ -565,26 +769,25 @@ class PlanckWorld implements PhysicsWorld {
     for (let f = body.getFixtureList(); f; f = f.getNext()) {
       const shape = f.getShape();
       shape.computeMass(md, 1);
-      const area = md.mass;
-      total += area;
+      total += md.mass;
       shape.computeAABB(aabb, body.getTransform(), 0);
       const lo = aabb.lowerBound;
       const hi = aabb.upperBound;
+      let outline: [number, number][] | null = null;
       for (const w of this.waters) {
-        const x0 = Math.max(lo.x, w.box.minX);
-        const x1 = Math.min(hi.x, w.box.maxX);
-        const y0 = Math.max(lo.y, w.box.minY);
-        const y1 = Math.min(hi.y, w.box.maxY);
-        if (x1 <= x0 || y1 <= y0) continue;
-        const part = area * ((x1 - x0) / Math.max(hi.x - lo.x, 1e-6)) * ((y1 - y0) / Math.max(hi.y - lo.y, 1e-6));
-        under += part;
+        if (hi.x <= w.box.minX || lo.x >= w.box.maxX || hi.y <= w.box.minY || lo.y >= w.box.maxY) continue;
+        outline ??= this.outline(body, shape);
+        const wet = clipToBox(outline, w.box);
+        if (wet.area <= 1e-6) continue;
+        under += wet.area;
         hit = w.id;
-        const lift = WATER_DENSITY * part;
-        body.applyForce(new Vec2(-this.gravity.x * lift, -this.gravity.y * lift), new Vec2((x0 + x1) / 2, (y0 + y1) / 2), false);
+        const lift = WATER_DENSITY * wet.area;
+        body.applyForce(new Vec2(-this.gravity.x * lift, -this.gravity.y * lift), new Vec2(wet.cx, wet.cy), false);
       }
     }
     if (!hit) {
       this.wet.delete(body);
+      this.under.delete(body);
       return;
     }
     const v = body.getLinearVelocity();
@@ -594,9 +797,27 @@ class PlanckWorld implements PhysicsWorld {
       if (def && Math.hypot(v.x, v.y) > SPLASH_SPEED) this.events.push({ kind: 'splash', body: hit, other: def.id });
     }
     const share = Math.min(1, under / Math.max(total, 1e-6));
+    this.under.set(body, share);
     const drag = WATER_DRAG * share;
     body.applyForceToCenter(new Vec2(-v.x * drag * body.getMass(), -v.y * drag * body.getMass()), false);
     body.applyTorque(-body.getAngularVelocity() * drag * body.getInertia(), false);
+  }
+
+  /** A shape's outline where the body is now, anticlockwise. A circle is taken as a 16-sided shape. */
+  private outline(body: Body, shape: Shape): [number, number][] {
+    const out: [number, number][] = [];
+    if (shape.getType() === 'circle') {
+      const circle = shape as Circle;
+      const c = body.getWorldPoint(circle.getCenter());
+      const r = circle.getRadius();
+      for (let i = 0; i < 16; i++) out.push([c.x + Math.cos((i / 16) * Math.PI * 2) * r, c.y + Math.sin((i / 16) * Math.PI * 2) * r]);
+    } else if (shape.getType() === 'polygon') {
+      for (const v of (shape as Polygon).m_vertices) {
+        const p = body.getWorldPoint(v);
+        out.push([p.x, p.y]);
+      }
+    }
+    return out;
   }
 
   private breakWhatWasHitTooHard(): void {

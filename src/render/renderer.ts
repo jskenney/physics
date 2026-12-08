@@ -6,7 +6,7 @@ import { seeded } from '../core/rng';
 import type { Camera } from '../input/camera';
 import { getMaterial } from '../materials/registry';
 import { FAN_RANGE } from '../physics/planck';
-import { jointEnds, selectionBounds } from '../scene/edit';
+import { jointEnds, selectionBounds, toLocal, toWorld } from '../scene/edit';
 import type { BodyDef, GoalDef, Pose, SceneDoc, ShapeDef, Vec } from '../scene/schema';
 import { selectionHandles, type Overlay } from '../tools/tools';
 import { paintSprite, type Sprite } from './crayon';
@@ -194,6 +194,23 @@ export class Renderer {
       // A sensor is not solid, and looks it.
       if (body.props?.role === 'sensor') ctx.globalAlpha = 0.4;
       ctx.drawImage(sprite.canvas, b.minX, -b.maxY, b.maxX - b.minX, b.maxY - b.minY);
+      const round = body.shapes[0];
+      if (body.props?.role === 'gear' && round?.type === 'circle') {
+        // Teeth round the rim: a gear is told from a wheel by its shape.
+        const teeth = Math.max(8, Math.round((2 * Math.PI * round.r) / 0.32));
+        const mat = getMaterial(body.material);
+        ctx.fillStyle = mat.ink;
+        ctx.translate(round.c?.[0] ?? 0, -(round.c?.[1] ?? 0));
+        for (let i = 0; i < teeth; i++) {
+          ctx.rotate((2 * Math.PI) / teeth);
+          ctx.fillRect(round.r - 0.04, -0.055, 0.14, 0.11);
+        }
+        ctx.beginPath();
+        ctx.arc(0, 0, round.r * 0.45, 0, Math.PI * 2);
+        ctx.strokeStyle = mat.ink;
+        ctx.lineWidth = 0.035;
+        ctx.stroke();
+      }
       ctx.restore();
     }
     // Characters go on top, so that wheels and trays put on them do not hide their faces.
@@ -281,6 +298,8 @@ export class Renderer {
     for (const body of f.doc.bodies) {
       const role = body.props?.role;
       if (role !== 'fan' && !(role === 'thruster' && body.kind === 'dynamic')) continue;
+      // One told to work on a signal shows nothing while the signal is off.
+      if (body.props?.signal !== undefined && !f.signals[body.props.signal]) continue;
       const pose = f.poseOf(body.id) ?? body.pose;
       const bb = bodyBounds(body);
       const dir = body.props?.dir ?? 0;
@@ -409,15 +428,54 @@ export class Renderer {
     ctx.restore();
   }
 
+  /** While building: a dashed line in a signal's colour from everything that turns it on to everything that works on it. */
+  private drawLinks(f: Frame): void {
+    if (f.signals) return;
+    const { ctx, camera: cam } = this;
+    const from: Vec[][] = SIGNAL_NAMES.map(() => []);
+    const to: Vec[][] = SIGNAL_NAMES.map(() => []);
+    for (const body of f.doc.bodies) {
+      const role = body.props?.role;
+      const signal = body.props?.signal;
+      if (!role || signal === undefined) continue;
+      const info = roleInfo(role);
+      const bb = bodyBounds(body, body.pose);
+      const at: Vec = [(bb.minX + bb.maxX) / 2, (bb.minY + bb.maxY) / 2];
+      if (role === 'switch' || role === 'sensor' || role === 'timer') from[signal]?.push(at);
+      else if (role === 'trapdoor' || info.power) to[signal]?.push(at);
+    }
+    for (const j of f.doc.joints) if (j.params?.motor && j.params.waitFor !== undefined) to[j.params.waitFor]?.push(j.anchor);
+    ctx.save();
+    ctx.lineWidth = 1.6 * this.bold;
+    ctx.setLineDash([2, 6]);
+    ctx.lineCap = 'round';
+    from.forEach((sources, s) => {
+      if (sources.length * to[s]!.length > 24) return;
+      ctx.strokeStyle = SIGNAL_COLORS[s]!;
+      for (const a of sources) {
+        for (const b of to[s]!) {
+          const p = cam.worldToScreen(a[0], a[1]);
+          const q = cam.worldToScreen(b[0], b[1]);
+          ctx.beginPath();
+          ctx.moveTo(p[0], p[1]);
+          ctx.lineTo(q[0], q[1]);
+          ctx.stroke();
+        }
+      }
+    });
+    ctx.restore();
+  }
+
   /** A badge on every special part: its arrow or its signal letter, and its name while building. */
   private drawRoles(f: Frame): void {
+    this.drawLinks(f);
     const { ctx, camera: cam } = this;
     const dark = this.theme.id === 'chalk';
     for (const body of f.doc.bodies) {
       const role = body.props?.role;
       if (!role) continue;
       const info = roleInfo(role);
-      if (role === 'water' && f.signals) continue;
+      if ((role === 'water' && f.signals) || role === 'gear') continue;
       const pose = f.poseOf(body.id) ?? body.pose;
       const bb = bodyBounds(body);
       const lx = (bb.minX + bb.maxX) / 2;
@@ -425,8 +483,10 @@ export class Renderer {
       const [x, y] = cam.worldToScreen(pose.x + lx * Math.cos(pose.angle) - ly * Math.sin(pose.angle), pose.y + lx * Math.sin(pose.angle) + ly * Math.cos(pose.angle));
       if (x < -40 || y < -40 || x > cam.width + 40 || y > cam.height + 40) continue;
       const signal = body.props?.signal ?? 0;
-      const lit = info.signal ? (f.signals?.[signal] ?? false) : false;
-      const colour = info.signal ? SIGNAL_COLORS[signal]! : role === 'hazard' ? '#a5402d' : '#2f2a25';
+      // A fan, thruster or magnet told to work on a signal shows that signal's colour, and lights with it.
+      const wired = info.signal || (info.power && body.props?.signal !== undefined);
+      const lit = wired ? (f.signals?.[signal] ?? false) : false;
+      const colour = wired ? SIGNAL_COLORS[signal]! : role === 'hazard' ? '#a5402d' : '#2f2a25';
       const R = 10;
       ctx.save();
       ctx.translate(x, y);
@@ -466,7 +526,7 @@ export class Renderer {
       }
       ctx.restore();
       if (f.signals) continue;
-      const label = `${info.label}${role === 'timer' ? ` ${body.props?.seconds ?? 2} s` : ''}`;
+      const label = `${info.label}${role === 'timer' ? ` ${body.props?.seconds ?? 2} s` : ''}${info.power && wired ? ` on ${SIGNAL_NAMES[signal]}` : ''}`;
       ctx.save();
       ctx.font = '600 11px system-ui, sans-serif';
       ctx.textAlign = 'center';
@@ -518,7 +578,73 @@ export class Renderer {
       ctx.save();
       ctx.lineWidth = Math.max(0.035, 2 * px) * this.bold;
       ctx.strokeStyle = picked ? SELECT : ink;
-      if (e.b) {
+      if (j.type === 'slider' && e.b) {
+        // The track, with a stop at each end, and a runner where the thing has got to along it.
+        const dx = e.b[0] - e.a[0];
+        const dy = e.b[1] - e.a[1];
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = (-dy / len) * r * 0.9;
+        const ny = (dx / len) * r * 0.9;
+        ctx.lineWidth = Math.max(0.05, 2.5 * px) * this.bold;
+        ctx.beginPath();
+        ctx.moveTo(e.a[0], e.a[1]);
+        ctx.lineTo(e.b[0], e.b[1]);
+        for (const p of [e.a, e.b]) {
+          ctx.moveTo(p[0] - nx, p[1] - ny);
+          ctx.lineTo(p[0] + nx, p[1] + ny);
+        }
+        ctx.stroke();
+        const rider = f.doc.bodies.find((b) => b.id === j.a);
+        const at = rider ? toWorld(f.poseOf(rider.id) ?? rider.pose, toLocal(rider.pose, j.anchor)) : j.anchor;
+        ctx.translate(at[0], at[1]);
+        ctx.rotate(Math.atan2(dy, dx));
+        ctx.fillStyle = j.params?.motor ? '#d2553f' : this.theme.hub;
+        ctx.fillRect(-r * 0.9, -r * 0.7, r * 1.8, r * 1.4);
+        ctx.strokeRect(-r * 0.9, -r * 0.7, r * 1.8, r * 1.4);
+        if (j.params?.motor) {
+          // An arrow for a pusher; an arrow each way for a piston.
+          ctx.strokeStyle = '#fff';
+          ctx.lineWidth = Math.max(0.03, 1.5 * px);
+          const back = (j.params.motorSpeed ?? 1) < 0;
+          ctx.beginPath();
+          ctx.moveTo(-r * 0.5, 0);
+          ctx.lineTo(r * 0.5, 0);
+          if (j.params.piston || !back) {
+            ctx.moveTo(r * 0.15, -r * 0.35);
+            ctx.lineTo(r * 0.5, 0);
+            ctx.lineTo(r * 0.15, r * 0.35);
+          }
+          if (j.params.piston || back) {
+            ctx.moveTo(-r * 0.15, -r * 0.35);
+            ctx.lineTo(-r * 0.5, 0);
+            ctx.lineTo(-r * 0.15, r * 0.35);
+          }
+          ctx.stroke();
+        }
+      } else if (j.type === 'pulley' && e.b && j.params?.wheel) {
+        const w = j.params.wheel;
+        const R = Math.max(0.18, 8 * px);
+        ctx.lineWidth = Math.max(0.06, 3 * px) * this.bold;
+        ctx.strokeStyle = picked ? SELECT : this.theme.rope;
+        ctx.beginPath();
+        ctx.moveTo(e.a[0], e.a[1]);
+        ctx.lineTo(w[0], w[1]);
+        ctx.lineTo(e.b[0], e.b[1]);
+        ctx.stroke();
+        ctx.lineWidth = Math.max(0.035, 2 * px) * this.bold;
+        ctx.strokeStyle = picked ? SELECT : ink;
+        ctx.fillStyle = this.theme.hub;
+        ctx.beginPath();
+        ctx.arc(w[0], w[1], R, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = ink;
+        for (const [p, size] of [[w, 0.3], [e.a, 0.55], [e.b, 0.55]] as const) {
+          ctx.beginPath();
+          ctx.arc(p[0], p[1], (p === w ? R : r) * size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (e.b) {
         const dx = e.b[0] - e.a[0];
         const dy = e.b[1] - e.a[1];
         const len = Math.hypot(dx, dy) || 1;

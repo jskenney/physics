@@ -65,6 +65,7 @@ export function drawThumb(canvas: HTMLCanvasElement, build: Build): void {
       g.lineWidth = 1 / scale;
       g.beginPath();
       g.moveTo(j.anchor[0], j.anchor[1]);
+      if (j.params?.wheel) g.lineTo(j.params.wheel[0], j.params.wheel[1]);
       g.lineTo(j.anchorB[0], j.anchorB[1]);
       g.stroke();
     }

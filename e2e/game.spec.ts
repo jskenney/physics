@@ -12,7 +12,7 @@ const game = (page: Page) => page.evaluateHandle(() => (window as unknown as { _
 const mine = async (page: Page) => (await game(page)).evaluate((g) => g.store.doc.bodies.filter((b) => !b.locked));
 const parts = async (page: Page) => (await game(page)).evaluate((g) => g.store.doc.joints.filter((j) => !j.locked));
 const KEY = 'physics-workshop:v1:progress';
-const LEVELS = ['w1-01', 'w1-02', 'w1-03', 'w1-04', 'w1-05', 'w1-06', 'w1-07', 'w1-08', 'w1-09', 'w1-10', 'w2-01', 'w2-02', 'w2-03', 'w2-04', 'w2-05', 'w2-06', 'w2-07', 'w2-08', 'w3-01', 'w3-02', 'w3-03', 'w3-04', 'w3-05', 'w3-06'];
+const LEVELS = ['w1-01', 'w1-02', 'w1-03', 'w1-04', 'w1-05', 'w1-06', 'w1-07', 'w1-08', 'w1-09', 'w1-10', 'w2-01', 'w2-02', 'w2-03', 'w2-04', 'w2-05', 'w2-06', 'w2-07', 'w2-08', 'w3-01', 'w3-02', 'w3-03', 'w3-04', 'w3-05', 'w3-06', 'w4-01', 'w4-02', 'w4-03', 'w4-04', 'w4-05', 'w5-01', 'w5-02', 'w5-03', 'w5-04', 'w5-05'];
 
 async function open(page: Page, hash = '') {
   await page.goto(`./${hash}`);
@@ -58,8 +58,8 @@ test('the menu leads to every mode, and a new player has only the first puzzle o
     await expect(page).toHaveURL(new RegExp(`${hash}$`));
   }
   await expect(page.locator('a.node')).toHaveCount(1);
-  await expect(page.locator('.node.locked')).toHaveCount(23);
-  await expect(page.locator('h3.world')).toHaveText(['World 1: Doodle Meadows', 'World 2: Tinker Town', 'World 3: Bridgewood Valley']);
+  await expect(page.locator('.node.locked')).toHaveCount(33);
+  await expect(page.locator('h3.world')).toHaveText(['World 1: Doodle Meadows', 'World 2: Tinker Town', 'World 3: Bridgewood Valley', 'World 4: Contraption Factory', 'World 5: Splashwater Islands']);
   // A locked puzzle cannot be opened by typing its address either.
   await open(page, '#/level/w1-07');
   await expect(page).toHaveURL(/#\/map$/);
@@ -173,7 +173,7 @@ for (const id of LEVELS) {
     await page.locator('#play').click();
     await expect(solvedCard(page)).toBeVisible({ timeout: 30_000 });
     const next = page.locator('#win-next');
-    if (id === 'w3-06') await expect(next).toBeHidden();
+    if (id === 'w5-05') await expect(next).toBeHidden();
     else {
       await next.click();
       await expect(page).toHaveURL(new RegExp(`#/level/${LEVELS[LEVELS.indexOf(id) + 1]}$`));
@@ -231,7 +231,7 @@ test('settings: sound can be turned off, complexity changes what is on screen, a
   await open(page, '#/settings');
   await page.locator(`button[data-complexity="master"]`).click();
   await open(page, '#/sandbox');
-  await expect(page.locator('[data-tool]:visible')).toHaveCount(13);
+  await expect(page.locator('[data-tool]:visible')).toHaveCount(16);
   await expect(page.locator('#values')).toContainText('Bounce');
   await expect(page.locator('#clock')).toContainText('step');
 });
@@ -271,7 +271,7 @@ test.describe('parts', () => {
   test('wheels pin themselves to what they are drawn on, and a motor makes a car drive', async ({ page }) => {
     desktopOnly();
     await sandbox(page);
-    await expect(page.locator('[data-tool]:visible')).toHaveCount(13);
+    await expect(page.locator('[data-tool]:visible')).toHaveCount(16);
     await drawCar(page);
     const made = await mine(page);
     expect(made).toHaveLength(3);

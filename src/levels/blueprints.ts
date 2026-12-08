@@ -1,4 +1,4 @@
-import { addBody, addJoint, MAX_BODIES, nextId, nextJointId } from '../scene/edit';
+import { addBody, addJoint, mapJointPoints, MAX_BODIES, nextId, nextJointId } from '../scene/edit';
 import type { SceneDoc, Vec } from '../scene/schema';
 import { box, disc, fixed, glue, motor, pieces, pin, plank, special, wheel, type Build } from './kit';
 
@@ -101,7 +101,7 @@ export function insertBuild(doc: SceneDoc, build: Build, dx: number, dy: number)
   for (const j of build.joints) {
     const a = names.get(j.a);
     if (!a) continue;
-    next = addJoint(next, { ...j, id: nextJointId(next), a, b: j.b === null ? null : (names.get(j.b) ?? null), anchor: shift(j.anchor), ...(j.anchorB ? { anchorB: shift(j.anchorB) } : {}) });
+    next = addJoint(next, { ...mapJointPoints(j, shift), id: nextJointId(next), a, b: j.b === null ? null : (names.get(j.b) ?? null) });
   }
   return { doc: next, ids: [...names.values()] };
 }

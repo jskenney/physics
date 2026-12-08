@@ -205,7 +205,7 @@ export const WORLD1: LevelDef[] = [
 export function sketchOf({ bodies, joints }: Build): { points: Vec[]; closed: boolean }[] {
   const marks = joints.flatMap((j) => {
     const ring = (c: Vec) => ({ points: Array.from({ length: 12 }, (_, i) => [c[0] + Math.cos((i / 12) * Math.PI * 2) * 0.12, c[1] + Math.sin((i / 12) * Math.PI * 2) * 0.12] as Vec), closed: true });
-    return j.anchorB ? [{ points: [j.anchor, j.anchorB], closed: false }] : [ring(j.anchor)];
+    return j.anchorB ? [{ points: j.params?.wheel ? [j.anchor, j.params.wheel, j.anchorB] : [j.anchor, j.anchorB], closed: false }] : [ring(j.anchor)];
   });
   const outlines = bodies.flatMap((b) => {
     const { x, y, angle } = b.pose;

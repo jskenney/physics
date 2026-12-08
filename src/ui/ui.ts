@@ -1,5 +1,5 @@
 import { DIFFICULTIES, type LevelSetup } from '../levels/custom';
-import { CRAYON_COLORS, PART_TOOLS, ROLE_INFO, roleInfo, SIGNAL_COLORS, SIGNAL_NAMES, THICKNESSES, TIMER_SECONDS, type Settings, type ToolId } from '../core/settings';
+import { CRAYON_COLORS, PART_TOOLS, ROLE_INFO, roleInfo, SIGNAL_COLORS, SIGNAL_NAMES, SLIDER_SPEEDS, THICKNESSES, TIMER_SECONDS, type Settings, type ToolId } from '../core/settings';
 import { BLUEPRINTS } from '../levels/blueprints';
 import { EXAMPLES } from '../levels/examples';
 import { EXPERIMENTS, GRAVITIES, WINDS, type Experiment, type Measure } from '../levels/lab';
@@ -9,7 +9,7 @@ import type { Complexity } from '../save/progress';
 import type { SavedMachine } from '../save/machines';
 import type { SavedScene } from '../save/storage';
 import { drawThumb } from '../render/thumb';
-import type { BodyKind, Role } from '../scene/schema';
+import { AUTO_TIMES, AUTO_WAITS, MAX_RULES, type AutoRule, type AutoTrigger, type BodyKind, type Role } from '../scene/schema';
 import { icon } from './icons';
 
 export interface UiActions {
@@ -38,9 +38,13 @@ export interface UiActions {
   importScene(file: File): void;
   scenes(): SavedScene[];
   /** Change the selected part. */
-  setPart(change: { motor?: 'off' | 'cw' | 'ccw'; speed?: number; stiffness?: number; wait?: number | null }): void;
+  setPart(change: { motor?: 'off' | 'cw' | 'ccw'; speed?: number; stiffness?: number; wait?: number | null; slide?: 'off' | 'push' | 'piston'; slideSpeed?: number }): void;
   /** Change the special behaviour of the selection, or of the next drawing. */
-  setRole(change: { role?: Role | null; signal?: number; dir?: number; seconds?: number }): void;
+  setRole(change: { role?: Role | null; signal?: number; dir?: number; seconds?: number; power?: number | null }): void;
+  /** Automation rules. */
+  addRule(): void;
+  setRule(index: number, rule: AutoRule): void;
+  removeRule(index: number): void;
   deletePart(): void;
   addBlueprint(id: string): void;
   setMarbles(change: { count?: number; gap?: number }): void;
@@ -74,7 +78,7 @@ export interface UiActions {
 export interface UiState {
   settings: Settings;
   /** What the object panel shows: the selection's properties, or the next drawing's. */
-  shown: { kind: BodyKind | null; material: string | null; color: string | null; role: Role | null; signal: number; dir: number; seconds: number };
+  shown: { kind: BodyKind | null; material: string | null; color: string | null; role: Role | null; signal: number; dir: number; seconds: number; power: number | null };
   /** Special behaviours on offer; none hides that part of the panel. */
   roles: Role[];
   canUndo: boolean;
@@ -109,9 +113,10 @@ export interface UiState {
     creator: { setup: LevelSetup; goals: string[]; chain: number; target: string } | null;
     /** Science Lab: the experiment on the page. */
     lab: Experiment | null;
-    /** Gravity and wind can be changed here. */
+    /** Gravity and wind can be changed here, and automation rules written. */
     world: boolean;
   };
+  rules: AutoRule[];
   measure: Measure;
   /** What the trail and graph are about, in words; null when there is nothing to follow. */
   following: string | null;
@@ -124,7 +129,7 @@ export interface UiState {
   complexity: Complexity;
   steps: number;
   /** The selected part, if any. */
-  part: { type: 'pin' | 'motor' | 'weld' | 'spring' | 'rope'; cw: boolean; speed: number; stiffness: number; wait: number | null } | null;
+  part: { type: 'pin' | 'motor' | 'weld' | 'spring' | 'rope' | 'pulley' | 'slider'; cw: boolean; speed: number; stiffness: number; wait: number | null; slide: 'off' | 'push' | 'piston'; slideSpeed: number } | null;
 }
 
 export interface HintView {
@@ -157,6 +162,9 @@ const TOOLS: { id: ToolId; label: string; key: string }[] = [
   { id: 'motor', label: 'Motor', key: 'M' },
   { id: 'spring', label: 'Spring', key: 'S' },
   { id: 'rope', label: 'Rope', key: 'O' },
+  { id: 'gear', label: 'Gear', key: 'T' },
+  { id: 'pulley', label: 'Pulley', key: 'Y' },
+  { id: 'slider', label: 'Slider', key: 'I' },
   { id: 'star', label: 'Star', key: '' },
   { id: 'zone', label: 'Goal', key: '' },
   { id: 'area', label: 'Build box', key: '' },
@@ -169,11 +177,14 @@ const TOOL_TIPS: Partial<Record<ToolId, string>> = {
   motor: 'Motor: click a pin (or where one should go) to make it turn by itself',
   spring: 'Spring: drag from one thing to another, or to the empty page',
   rope: 'Rope: drag from one thing to another, or to the empty page',
+  gear: 'Gear: drag a circle; it pins itself in place, and turns any gear whose teeth it meets',
+  pulley: 'Pulley: drag from one thing up to where the wheel should be, then click the thing for the other end',
+  slider: 'Slider: drag from a thing along the line it should move on',
   star: 'Star: click to place a star the chosen object must touch',
   zone: 'Goal: drag out a place the chosen object must come to rest in',
   area: 'Build box: drag out the only space the player may build in',
 };
-const PART_NAMES = { pin: 'Pin', motor: 'Motor', weld: 'Glue', spring: 'Spring', rope: 'Rope' };
+const PART_NAMES = { pin: 'Pin', motor: 'Motor', weld: 'Glue', spring: 'Spring', rope: 'Rope', pulley: 'Pulley', slider: 'Slider' };
 
 const KINDS: { id: BodyKind; label: string; icon: string; tip: string }[] = [
   { id: 'dynamic', label: 'Moving', icon: 'moving', tip: 'Falls and can be pushed' },
@@ -294,6 +305,13 @@ export function buildUi(root: HTMLElement, act: UiActions) {
             <div class="group" role="group" aria-label="Signal" id="role-signal" hidden>
               ${SIGNAL_NAMES.map((n, i) => `<button type="button" class="opt" data-signal="${i}" title="Signal ${n}" aria-label="Signal ${n}" aria-pressed="false"><i class="swatch" style="background:${SIGNAL_COLORS[i]};border-color:${SIGNAL_COLORS[i]}"></i><span>${n}</span></button>`).join('')}
             </div>
+            <div id="role-power" hidden>
+              <h3>Works</h3>
+              <div class="group" role="group" aria-label="Works">
+                <button type="button" class="opt" data-power="" title="Works from the moment you press Play" aria-pressed="false">Always</button>
+                ${SIGNAL_NAMES.map((n, i) => `<button type="button" class="opt" data-power="${i}" title="Works only while signal ${n} is on" aria-label="While signal ${n} is on" aria-pressed="false"><i class="swatch" style="background:${SIGNAL_COLORS[i]};border-color:${SIGNAL_COLORS[i]}"></i><span>${n}</span></button>`).join('')}
+              </div>
+            </div>
             <div class="group" role="group" aria-label="Timer seconds" id="role-seconds" hidden>
               ${TIMER_SECONDS.map((t) => `<button type="button" class="opt" data-seconds="${t}" title="${t} second${t === 1 ? '' : 's'} after Play" aria-pressed="false">${t} s</button>`).join('')}
             </div>
@@ -327,11 +345,26 @@ export function buildUi(root: HTMLElement, act: UiActions) {
                 </div>
               </div>
             </div>
+            <div id="part-slide">
+              <h3>Moving</h3>
+              <div class="group" role="group" aria-label="Slider drive">
+                <button type="button" class="opt" data-slide="off" title="Slides freely along its track" aria-pressed="false">Free</button>
+                <button type="button" class="opt" data-slide="push" title="Pushes to the far end of the track and holds there" aria-pressed="false">Push</button>
+                <button type="button" class="opt" data-slide="piston" title="A piston: goes to the end and comes back, over and over" aria-pressed="false">Back and forth</button>
+              </div>
+              <div id="part-slide-speed">
+                <h3>Speed</h3>
+                <div class="group" role="group" aria-label="Slider speed">
+                  ${SLIDER_SPEEDS.map((v, i) => `<button type="button" class="opt" data-slidespeed="${v}" title="${v} metre${v === 1 ? '' : 's'} a second" aria-pressed="false">${['Slow', 'Medium', 'Fast'][i]}</button>`).join('')}
+                </div>
+              </div>
+            </div>
+            <div id="part-pulley"><p class="note">The rope runs over a wheel fixed to the page. When one end goes up, the other comes down. To move the wheel, remove the pulley and make it again.</p></div>
             <div id="part-wait">
-              <h3>Starts</h3>
-              <div class="group" role="group" aria-label="Motor starts">
-                <button type="button" class="opt" data-wait="" title="Runs from the moment you press Play" aria-pressed="false">At Play</button>
-                ${SIGNAL_NAMES.map((n, i) => `<button type="button" class="opt" data-wait="${i}" title="Holds still until signal ${n} comes on" aria-label="On signal ${n}" aria-pressed="false"><i class="swatch" style="background:${SIGNAL_COLORS[i]};border-color:${SIGNAL_COLORS[i]}"></i><span>${n}</span></button>`).join('')}
+              <h3>Works</h3>
+              <div class="group" role="group" aria-label="Works">
+                <button type="button" class="opt" data-wait="" title="Runs from the moment you press Play" aria-pressed="false">Always</button>
+                ${SIGNAL_NAMES.map((n, i) => `<button type="button" class="opt" data-wait="${i}" title="Works only while signal ${n} is on" aria-label="While signal ${n} is on" aria-pressed="false"><i class="swatch" style="background:${SIGNAL_COLORS[i]};border-color:${SIGNAL_COLORS[i]}"></i><span>${n}</span></button>`).join('')}
               </div>
             </div>
             <div id="part-spring">
@@ -354,6 +387,11 @@ export function buildUi(root: HTMLElement, act: UiActions) {
             </div>
           </div>
           <div id="science">
+            <div id="auto-only">
+              <hr />
+              <h2>Automation</h2>
+              <div class="group"><button type="button" class="opt wide" data-act="rules" id="rules-button" title="Rules that turn signals on and off: WHEN this THEN that">${icon('motor', 20)}<span id="rules-count">Rules</span></button></div>
+            </div>
             <hr />
             <h2>Measure</h2>
             <div class="group" role="group" aria-label="Measure">
@@ -431,6 +469,12 @@ export function buildUi(root: HTMLElement, act: UiActions) {
       <button type="button" class="btn" data-act="clear" title="Remove everything you added">${icon('trash', 20)}<span>Clear</span></button>
     </footer>
     <div id="screen" class="screen" hidden></div>
+    <dialog id="rules" aria-labelledby="rules-title">
+      <div class="dialog-head"><h2 id="rules-title">Automation rules</h2><button type="button" class="btn sq" data-act="closeRules" aria-label="Close">${icon('close')}</button></div>
+      <p class="note">Switches, sensors and timers turn a signal on. A rule can turn signals on and off as well. Trapdoors open when their signal comes on; motors, sliders, fans, thrusters and magnets can be told to work only while a signal is on.</p>
+      <ol id="rule-list"></ol>
+      <div class="row"><button type="button" class="btn primary" data-act="addRule" id="rule-add">Add a rule</button></div>
+    </dialog>
     <dialog id="scenes" aria-labelledby="scenes-title">
       <div class="dialog-head"><h2 id="scenes-title">Scenes</h2><button type="button" class="btn sq" data-act="closeScenes" aria-label="Close">${icon('close')}</button></div>
       <div class="scenes-only">
@@ -459,6 +503,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
   const $ = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
   const canvas = $<HTMLCanvasElement>('#world');
   const dialog = $<HTMLDialogElement>('#scenes');
+  const rulesDialog = $<HTMLDialogElement>('#rules');
   const toastEl = $('#toast');
   const fileInput = $<HTMLInputElement>('#import-file');
   const nameInput = $<HTMLInputElement>('#save-name');
@@ -515,6 +560,58 @@ export function buildUi(root: HTMLElement, act: UiActions) {
   }
   function hideFail() {
     $('#fail').hidden = true;
+  }
+
+  const triggerValue = (t: AutoTrigger) => ('on' in t ? `on:${t.on}` : 'off' in t ? `off:${t.off}` : `count:${t.count}:${t.times}`);
+  function triggerOf(value: string): AutoTrigger {
+    const [kind, a, b] = value.split(':');
+    return kind === 'on' ? { on: Number(a) } : kind === 'off' ? { off: Number(a) } : { count: Number(a), times: Number(b) };
+  }
+  const triggerOptions =
+    SIGNAL_NAMES.map((n, i) => `<option value="on:${i}">${n} is on</option>`).join('') +
+    SIGNAL_NAMES.map((n, i) => `<option value="off:${i}">${n} is off</option>`).join('') +
+    SIGNAL_NAMES.map((n, i) => AUTO_TIMES.map((t) => `<option value="count:${i}:${t}">${n} has been set off ${t} times</option>`).join('')).join('');
+  const signalOptions = SIGNAL_NAMES.map((n, i) => `<option value="${i}">${n}</option>`).join('');
+  let shownRules: AutoRule[] = [];
+  /** In a puzzle or a played level the rules can be read but not changed. */
+  let rulesFrozen = false;
+
+  /** The rules as sentences made of drop-down lists: WHEN … THEN wait … THEN …. */
+  function renderRules(rules: AutoRule[]) {
+    shownRules = rules;
+    const list = $('#rule-list');
+    // Put the keyboard back where it was after the list is redrawn.
+    const active = document.activeElement instanceof HTMLElement && list.contains(document.activeElement) ? document.activeElement : null;
+    const where = active ? `[data-rule="${active.closest<HTMLElement>('[data-rule]')?.dataset.rule}"] [data-field="${active.dataset.field}"]` : null;
+    list.innerHTML = rules.length
+      ? rules
+          .map(
+            (r, i) => `<li data-rule="${i}">
+              <b>When</b> <select data-field="when" aria-label="Rule ${i + 1}: when">${triggerOptions}</select>
+              <select data-field="join" aria-label="Rule ${i + 1}: and or or"><option value="">and nothing else</option><option value="and">and</option><option value="or">or</option></select>
+              <select data-field="also" aria-label="Rule ${i + 1}: second condition" ${r.join ? '' : 'hidden'}>${triggerOptions}</select>
+              <b>then wait</b> <select data-field="wait" aria-label="Rule ${i + 1}: wait">${AUTO_WAITS.map((w) => `<option value="${w}">${w === 0 ? 'no time' : `${w} second${w === 1 ? '' : 's'}`}</option>`).join('')}</select>
+              <b>then</b> <select data-field="then" aria-label="Rule ${i + 1}: action"><option value="on">turn on</option><option value="off">turn off</option><option value="toggle">flip</option><option value="reverse">turn round the motors on</option></select>
+              <select data-field="signal" aria-label="Rule ${i + 1}: signal">${signalOptions}</select>
+              <button type="button" class="btn sq small" data-rule-remove="${i}" aria-label="Remove rule ${i + 1}" title="Remove this rule">${icon('trash', 16)}</button>
+            </li>`,
+          )
+          .join('')
+      : '<li class="note">No rules yet. A rule reads like: When A is on, then wait 2 seconds, then turn on B.</li>';
+    rules.forEach((r, i) => {
+      const row = list.querySelector<HTMLElement>(`[data-rule="${i}"]`)!;
+      const set = (field: string, value: string) => (row.querySelector<HTMLSelectElement>(`[data-field="${field}"]`)!.value = value);
+      set('when', triggerValue(r.when));
+      set('join', r.join ?? '');
+      set('also', triggerValue(r.also ?? { on: 0 }));
+      set('wait', String(r.wait));
+      set('then', r.then);
+      set('signal', String(r.signal));
+      // A level's own rules are shown but cannot be changed.
+      if (r.locked || rulesFrozen) row.querySelectorAll<HTMLSelectElement | HTMLButtonElement>('select, button').forEach((el) => (el.disabled = true));
+    });
+    $<HTMLButtonElement>('#rule-add').disabled = rules.length >= MAX_RULES;
+    if (where) list.querySelector<HTMLElement>(where)?.focus();
   }
 
   /** The player's own machines: a picture to add each by, a name that can be changed, and a way to delete it. */
@@ -587,6 +684,15 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     winClose: () => hideWin(),
     failClose: () => hideFail(),
     failReset: act.reset,
+    rules: () => {
+      renderRules(shownRules);
+      rulesDialog.showModal();
+    },
+    closeRules: () => {
+      rulesDialog.close();
+      canvas.focus({ preventScroll: true });
+    },
+    addRule: act.addRule,
     labAgain: () => act.setExperiment($<HTMLSelectElement>('#lab-pick').value),
     follow: act.follow,
     rewindNow: () => act.scrub(null),
@@ -607,6 +713,10 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     else if (d.speed) act.setPart({ speed: Number(d.speed) });
     else if (d.stiff) act.setPart({ stiffness: Number(d.stiff) });
     else if (d.wait !== undefined) act.setPart({ wait: d.wait === '' ? null : Number(d.wait) });
+    else if (d.slide) act.setPart({ slide: d.slide as 'off' | 'push' | 'piston' });
+    else if (d.slidespeed) act.setPart({ slideSpeed: Number(d.slidespeed) });
+    else if (d.power !== undefined) act.setRole({ power: d.power === '' ? null : Number(d.power) });
+    else if (d.ruleRemove !== undefined) act.removeRule(Number(d.ruleRemove));
     else if (d.dir) act.setRole({ dir: Number(d.dir) });
     else if (d.signal) act.setRole({ signal: Number(d.signal) });
     else if (d.seconds) act.setRole({ seconds: Number(d.seconds) });
@@ -634,9 +744,28 @@ export function buildUi(root: HTMLElement, act: UiActions) {
       renderSaved();
     }
     // Keep keyboard shortcuts working after a toolbar click.
-    if (!dialog.open && b.closest('.rail, .bar')) b.blur();
+    if (!dialog.open && !rulesDialog.open && b.closest('.rail, .bar')) b.blur();
   });
 
+  $('#rule-list').addEventListener('change', (e) => {
+    const row = (e.target as HTMLElement).closest<HTMLElement>('[data-rule]');
+    const old = row ? shownRules[Number(row.dataset.rule)] : undefined;
+    if (!row || !old) return;
+    const get = (field: string) => row.querySelector<HTMLSelectElement>(`[data-field="${field}"]`)!.value;
+    const join = get('join') as '' | 'and' | 'or';
+    act.setRule(Number(row.dataset.rule), {
+      id: old.id,
+      when: triggerOf(get('when')),
+      ...(join ? { join, also: triggerOf(get('also')) } : {}),
+      wait: Number(get('wait')),
+      then: get('then') as AutoRule['then'],
+      signal: Number(get('signal')),
+    });
+  });
+  rulesDialog.addEventListener('close', () => canvas.focus({ preventScroll: true }));
+  rulesDialog.addEventListener('click', (e) => {
+    if (e.target === rulesDialog) rulesDialog.close();
+  });
   $('#bp-mine').addEventListener('change', (e) => {
     const t = e.target as HTMLInputElement;
     if (t.dataset.machineName !== undefined) act.renameMachine(Number(t.dataset.machineName), t.value);
@@ -766,6 +895,8 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     root.querySelectorAll<HTMLElement>('[data-dir]').forEach((el) => (el.hidden = info?.arrow === 2 && Number(el.dataset.dir) % 2 === 1));
     $('#role-signal').hidden = !info?.signal;
     $('#role-seconds').hidden = !info?.seconds;
+    $('#role-power').hidden = !info?.power;
+    press('[data-power]', (el) => (el.dataset.power === '' ? null : Number(el.dataset.power)) === s.shown.power);
     press('[data-dir]', (el) => Number(el.dataset.dir) === s.shown.dir);
     press('[data-signal]', (el) => Number(el.dataset.signal) === s.shown.signal);
     press('[data-seconds]', (el) => Number(el.dataset.seconds) === s.shown.seconds);
@@ -773,7 +904,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     press('[data-toggle]', (el) => s.settings[el.dataset.toggle as 'tidy' | 'snap']);
     $<HTMLButtonElement>('[data-act="undo"]').disabled = !s.canUndo;
     $<HTMLButtonElement>('[data-act="redo"]').disabled = !s.canRedo;
-    $<HTMLButtonElement>('[data-act="clear"]').disabled = s.userBodies === 0;
+    $<HTMLButtonElement>('[data-act="clear"]').disabled = s.userBodies === 0 && !(page.world && s.rules.length > 0);
     $<HTMLButtonElement>('[data-act="reset"]').disabled = !s.live;
     $('#play').innerHTML = `${icon(s.playing ? 'pause' : 'play', 22)}<span>${s.playing ? 'Pause' : 'Play'}</span>`;
     const mode = $('#mode');
@@ -809,6 +940,14 @@ export function buildUi(root: HTMLElement, act: UiActions) {
       }
     }
     $('#science').hidden = s.complexity === 'little';
+    $('#auto-only').hidden = !page.world && s.rules.length === 0;
+    $('#rules-count').textContent = s.rules.length ? `Rules (${s.rules.length})` : 'Rules';
+    $('#rule-add').hidden = !page.world;
+    if (JSON.stringify(s.rules) !== JSON.stringify(shownRules) || rulesFrozen !== !page.world) {
+      shownRules = s.rules;
+      rulesFrozen = !page.world;
+      if (rulesDialog.open) renderRules(s.rules);
+    }
     $('#world-only').hidden = !page.world;
     press('[data-measure]', (el) => s.measure[el.dataset.measure as keyof Measure]);
     press('[data-gravity]', (el) => Number(el.dataset.gravity) === s.world.gravity);
@@ -834,7 +973,12 @@ export function buildUi(root: HTMLElement, act: UiActions) {
       $('#part-motor').hidden = !turning;
       $('#part-speed').hidden = part.type !== 'motor';
       $('#part-spring').hidden = part.type !== 'spring';
-      $('#part-wait').hidden = part.type !== 'motor' || s.roles.length === 0;
+      $('#part-slide').hidden = part.type !== 'slider';
+      $('#part-slide-speed').hidden = part.slide === 'off';
+      $('#part-pulley').hidden = part.type !== 'pulley';
+      $('#part-wait').hidden = !(part.type === 'motor' || (part.type === 'slider' && part.slide !== 'off')) || s.roles.length === 0;
+      press('[data-slide]', (el) => el.dataset.slide === part.slide);
+      press('[data-slidespeed]', (el) => Number(el.dataset.slidespeed) === part.slideSpeed);
       press('[data-wait]', (el) => (el.dataset.wait === '' ? null : Number(el.dataset.wait)) === part.wait);
       press('[data-motor]', (el) => el.dataset.motor === (part.type !== 'motor' ? 'off' : part.cw ? 'cw' : 'ccw'));
       press('[data-speed]', (el) => Number(el.dataset.speed) === part.speed);
@@ -847,5 +991,10 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     $<HTMLButtonElement>('#save-form button').disabled = !s.storageAvailable;
   }
 
-  return { canvas, refresh, toast, graph: $<HTMLCanvasElement>('#graph canvas'), graphSpeed: $('#graph-speed'), graphHeight: $('#graph-height'), clock: $('#clock'), dialog, screen: $('#screen'), showHint, hideHint, showWin, hideWin, showFail, hideFail };
+  const anyDialogOpen = () => dialog.open || rulesDialog.open;
+  const closeDialogs = () => {
+    if (dialog.open) dialog.close();
+    if (rulesDialog.open) rulesDialog.close();
+  };
+  return { anyDialogOpen, closeDialogs, canvas, refresh, toast, graph: $<HTMLCanvasElement>('#graph canvas'), graphSpeed: $('#graph-speed'), graphHeight: $('#graph-height'), clock: $('#clock'), dialog, screen: $('#screen'), showHint, hideHint, showWin, hideWin, showFail, hideFail };
 }

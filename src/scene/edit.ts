@@ -37,12 +37,24 @@ export function removeJoints(doc: SceneDoc, ids: Set<string>): SceneDoc {
   return doc.joints.some((j) => ids.has(j.id)) ? { ...doc, joints: doc.joints.filter((j) => !ids.has(j.id)) } : doc;
 }
 
+/** A joint with every one of its points put through the same change. */
+export function mapJointPoints(j: JointDef, f: (p: Vec) => Vec, which: { a?: boolean; b?: boolean; wheel?: boolean } = { a: true, b: true, wheel: true }): JointDef {
+  return {
+    ...j,
+    anchor: which.a ? f(j.anchor) : j.anchor,
+    ...(j.anchorB ? { anchorB: which.b ? f(j.anchorB) : j.anchorB } : {}),
+    ...(j.params?.wheel && which.wheel ? { params: { ...j.params, wheel: f(j.params.wheel) } } : {}),
+  };
+}
+
 /** Where a joint's ends are right now, given where its bodies have got to. */
 export function jointEnds(doc: SceneDoc, j: JointDef, poseOf: (b: BodyDef) => Pose = (b) => b.pose): { a: Vec; b: Vec | null } {
   const follow = (id: string | null, p: Vec): Vec => {
     const body = id === null ? undefined : doc.bodies.find((x) => x.id === id);
     return body ? toWorld(poseOf(body), toLocal(body.pose, p)) : p;
   };
+  // A slider's track is laid on its second body (or the background): both its ends go with that.
+  if (j.type === 'slider') return { a: follow(j.b, j.anchor), b: follow(j.b, j.anchorB!) };
   return { a: follow(j.a, j.anchor), b: j.anchorB ? follow(j.b, j.anchorB) : null };
 }
 
@@ -52,7 +64,7 @@ export function hitJoint(doc: SceneDoc, p: Vec, reach: number, poseOf: (b: BodyD
   let bestD = reach;
   for (const j of doc.joints) {
     const e = jointEnds(doc, j, poseOf);
-    const d = e.b ? distToPolyline(p, [e.a, e.b]) : Math.hypot(p[0] - e.a[0], p[1] - e.a[1]);
+    const d = e.b ? distToPolyline(p, j.params?.wheel ? [e.a, j.params.wheel, e.b] : [e.a, e.b]) : Math.hypot(p[0] - e.a[0], p[1] - e.a[1]);
     if (d <= bestD) {
       best = j;
       bestD = d;
@@ -91,7 +103,8 @@ export function transformBodies(doc: SceneDoc, ids: Set<string>, body: (b: BodyD
       const moveA = ids.has(j.a);
       const moveB = j.anchorB !== undefined && (j.b === null ? moveA : ids.has(j.b));
       if (!moveA && !moveB) return j;
-      return { ...j, anchor: moveA ? point(j.anchor) : j.anchor, ...(j.anchorB ? { anchorB: moveB ? point(j.anchorB) : j.anchorB } : {}) };
+      // A pulley's wheel comes along only when both of the things hanging from it do.
+      return mapJointPoints(j, point, { a: moveA, b: moveB, wheel: moveA && moveB });
     }),
   };
 }
@@ -265,7 +278,7 @@ export function duplicateBodies(doc: SceneDoc, ids: Set<string>, dx: number, dy:
     const a = copy.get(j.a);
     if (!a || (j.b !== null && !copy.has(j.b) && !scenery.has(j.b))) continue;
     const shift = (p: Vec): Vec => [p[0] + dx, p[1] + dy];
-    next = addJoint(next, { ...j, id: nextJointId(next), a, b: j.b === null ? null : (copy.get(j.b) ?? j.b), anchor: shift(j.anchor), ...(j.anchorB ? { anchorB: shift(j.anchorB) } : {}) });
+    next = addJoint(next, { ...mapJointPoints(j, shift), id: nextJointId(next), a, b: j.b === null ? null : (copy.get(j.b) ?? j.b) });
   }
   return { doc: next, ids: made };
 }

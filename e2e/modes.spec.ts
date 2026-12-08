@@ -156,7 +156,7 @@ test.describe('Inventor Workshop', () => {
       await expect(page.locator('#back-label')).toHaveText('Workshop');
       await expect(page.locator('#goal')).toBeVisible();
       // Every tool and material, and the machines, are on offer; only moving things can be drawn.
-      await expect(page.locator('[data-tool]:visible')).toHaveCount(13);
+      await expect(page.locator('[data-tool]:visible')).toHaveCount(16);
       await expect(page.locator('[data-material]:visible')).toHaveCount(8);
       await expect(page.locator('[data-act="machines"]')).toBeVisible();
       await expect(page.locator('[data-act="scenes"]')).toBeHidden();

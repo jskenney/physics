@@ -1,5 +1,5 @@
 import type { Build } from '../levels/kit';
-import { bodyBounds, connected, unionBounds } from '../scene/edit';
+import { bodyBounds, connected, mapJointPoints, unionBounds } from '../scene/edit';
 import { emptyScene, validateScene, type SceneDoc, type Vec } from '../scene/schema';
 import type { Storage } from './storage';
 
@@ -29,7 +29,7 @@ export function machineFrom(doc: SceneDoc, selection: Iterable<string>): Build |
     bodies: bodies.map((b) => ({ ...b, pose: { ...b.pose, x: b.pose.x + dx, y: b.pose.y + dy } })),
     joints: doc.joints
       .filter((j) => !j.locked && ids.has(j.a) && (j.b === null || ids.has(j.b)))
-      .map((j) => ({ ...j, anchor: shift(j.anchor), ...(j.anchorB ? { anchorB: shift(j.anchorB) } : {}) })),
+      .map((j) => mapJointPoints(j, shift)),
   };
 }
 

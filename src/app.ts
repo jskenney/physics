@@ -1,5 +1,5 @@
 import { Sound } from './audio/sound';
-import { defaultSettings, DRAW_TOOLS, LEVEL_TOOLS, PART_TOOLS, ROLE_INFO, withRole, type ToolId } from './core/settings';
+import { defaultSettings, DRAW_TOOLS, LEVEL_TOOLS, PART_TOOLS, ROLE_INFO, roleInfo, SLIDER_SPEEDS, withRole, type ToolId } from './core/settings';
 import { Store } from './core/store';
 import { Camera } from './input/camera';
 import { InputManager } from './input/input';
@@ -14,6 +14,8 @@ import { breach, pieceCount } from './levels/rules';
 import { SETS, setOf, type ChallengeSet } from './levels/sets';
 import { WORLD2 } from './levels/world2';
 import { WORLD3 } from './levels/world3';
+import { WORLD4 } from './levels/world4';
+import { WORLD5 } from './levels/world5';
 import { allMaterials, getMaterial } from './materials/registry';
 import { ChainLog, HAPPENINGS } from './objectives/chain';
 import { Evaluator } from './objectives/evaluator';
@@ -24,7 +26,7 @@ import { award, emptyProgress, isUnlocked, parsePrefs, parseProgress, recordSolv
 import { freshName, loadMachines, machineFrom, MAX_MACHINES, saveMachines } from './save/machines';
 import { exportScene, importScene, Storage } from './save/storage';
 import { bodyBounds, duplicateBodies, removeBodies, removeJoints, unionBounds, updateBodies } from './scene/edit';
-import { emptyScene, validateScene, type BodyDef, type Role, type SceneDoc, type Vec } from './scene/schema';
+import { emptyScene, MAX_RULES, validateScene, type AutoRule, type BodyDef, type Role, type SceneDoc, type Vec } from './scene/schema';
 import { Recorder } from './sim/recorder';
 import { Simulation, STEP } from './sim/simulation';
 import { createTools, MOTOR_SPEEDS, type ToolContext } from './tools/tools';
@@ -33,11 +35,11 @@ import { buildUi, type UiActions } from './ui/ui';
 
 const TOOL_KEYS: Record<string, ToolId> = {
   KeyD: 'crayon', KeyL: 'line', KeyB: 'rect', KeyC: 'circle', KeyP: 'polygon', KeyV: 'select', KeyE: 'eraser',
-  KeyW: 'wheel', KeyN: 'pin', KeyU: 'weld', KeyM: 'motor', KeyS: 'spring', KeyO: 'rope',
+  KeyW: 'wheel', KeyN: 'pin', KeyU: 'weld', KeyM: 'motor', KeyS: 'spring', KeyO: 'rope', KeyT: 'gear', KeyY: 'pulley', KeyI: 'slider',
   Digit1: 'crayon', Digit2: 'line', Digit3: 'rect', Digit4: 'circle', Digit5: 'polygon', Digit6: 'select', Digit7: 'eraser',
 };
 
-const LEVELS = [...WORLD1, ...WORLD2, ...WORLD3];
+const LEVELS = [...WORLD1, ...WORLD2, ...WORLD3, ...WORLD4, ...WORLD5];
 const ORDER = LEVELS.map((l) => l.id);
 const LITTLE_TOOLS: ToolId[] = ['crayon', 'circle', 'select', 'eraser', 'wheel', 'pin'];
 const ALL_TOOLS: ToolId[] = [...DRAW_TOOLS, ...PART_TOOLS];
@@ -106,6 +108,9 @@ export function startApp(root: HTMLElement) {
     return out.fresh.map((a) => a.title);
   }
 
+  /** The special behaviours a level's pieces may have: those it lists, and gears wherever the Gear tool is on offer. */
+  const rolesOf = (level: LevelDef): Role[] => [...(level.rules.roles ?? []), ...(level.rules.tools.includes('gear') && !level.rules.roles?.includes('gear') ? (['gear'] as Role[]) : [])];
+
   const userBodies = (doc: SceneDoc) => doc.bodies.filter((b) => !b.locked);
   /** What Clear removes: in the Marble Run Studio the dispenser and the cup stay. */
   const clearable = (doc: SceneDoc) => userBodies(doc).filter((b) => !inMarbles() || (b.id !== DISPENSER && b.id !== CUP));
@@ -143,11 +148,14 @@ export function startApp(root: HTMLElement) {
         if (change.signal !== undefined) settings.signal = change.signal;
         if (change.dir !== undefined) settings.dir = change.dir;
         if (change.seconds !== undefined) settings.seconds = change.seconds;
+        if (change.power !== undefined) settings.power = change.power;
         return refresh();
       }
       applyToSelection((b) => {
         const role = change.role !== undefined ? change.role : (b.props?.role ?? null);
-        const o = { signal: change.signal ?? b.props?.signal ?? settings.signal, dir: change.dir ?? b.props?.dir ?? settings.dir, seconds: change.seconds ?? b.props?.seconds ?? settings.seconds };
+        // What a fan, thruster or magnet works on is kept only between those: a switch's signal does not become a fan's.
+        const had = b.props?.role && roleInfo(b.props.role).power ? (b.props.signal ?? null) : null;
+        const o = { signal: change.signal ?? b.props?.signal ?? settings.signal, dir: change.dir ?? b.props?.dir ?? settings.dir, seconds: change.seconds ?? b.props?.seconds ?? settings.seconds, power: change.power !== undefined ? change.power : had };
         const { props: _old, ...rest } = b;
         const props = withRole(b.props, role, o);
         return props ? { ...rest, props } : rest;
@@ -193,9 +201,11 @@ export function startApp(root: HTMLElement) {
     clear() {
       const ids = new Set(clearable(store.doc).map((b) => b.id));
       const parts = new Set(userJoints(store.doc).map((j) => j.id));
-      if (ids.size + parts.size === 0) return;
+      const rules = session ? 0 : (store.doc.automation ?? []).length;
+      if (ids.size + parts.size + rules === 0) return;
       sim.reset();
-      store.commit(removeJoints(removeBodies(store.doc, ids), parts));
+      const { automation: _gone, ...rest } = removeJoints(removeBodies(store.doc, ids), parts);
+      store.commit(session ? { ...rest, ...(store.doc.automation ? { automation: store.doc.automation } : {}) } : rest);
       ui.toast('Page cleared. Undo brings it back.');
     },
     zoom(factor) {
@@ -252,6 +262,14 @@ export function startApp(root: HTMLElement) {
       if (change.stiffness) params.stiffness = change.stiffness;
       if (change.wait === null) delete params.waitFor;
       else if (change.wait !== undefined) params.waitFor = change.wait;
+      if (change.slide) {
+        params.motor = change.slide !== 'off';
+        params.motorSpeed = Math.abs(params.motorSpeed ?? SLIDER_SPEEDS[0]);
+        if (change.slide === 'piston') params.piston = true;
+        else delete params.piston;
+        if (change.slide === 'off') delete params.waitFor;
+      }
+      if (change.slideSpeed) params.motorSpeed = change.slideSpeed;
       const id = j.id;
       store.commit({ ...store.doc, joints: store.doc.joints.map((x) => (x === j ? { ...x, params } : x)) });
       store.selectJoint(id);
@@ -260,6 +278,33 @@ export function startApp(root: HTMLElement) {
       if (!store.joint) return;
       if (sim.live) return ui.toast('Press Reset to change parts.');
       store.commit(removeJoints(store.doc, new Set([store.joint])));
+    },
+    addRule() {
+      if (!rulesEditable()) return;
+      if (sim.live) return ui.toast('Press Reset to change the rules.');
+      const rules = store.doc.automation ?? [];
+      if (rules.length >= MAX_RULES) return ui.toast(`There is room for ${MAX_RULES} rules.`);
+      let n = 1;
+      while (rules.some((r) => r.id === `r${n}`)) n++;
+      store.commit({ ...store.doc, automation: [...rules, { id: `r${n}`, when: { on: 0 }, wait: 0, then: 'on', signal: 1 }] });
+    },
+    setRule(index, rule) {
+      const rules = store.doc.automation ?? [];
+      if (!rulesEditable() || !rules[index] || rules[index].locked) return;
+      if (sim.live) return ui.toast('Press Reset to change the rules.');
+      try {
+        store.commit(validateScene({ ...store.doc, automation: rules.map((r, i) => (i === index ? { ...rule, id: r.id } : r)) }));
+      } catch {
+        refresh();
+      }
+    },
+    removeRule(index) {
+      const rules = store.doc.automation ?? [];
+      if (!rulesEditable() || !rules[index] || rules[index].locked) return;
+      if (sim.live) return ui.toast('Press Reset to change the rules.');
+      const { automation: _old, ...rest } = store.doc;
+      const left = rules.filter((_r: AutoRule, i) => i !== index);
+      store.commit(left.length ? { ...rest, automation: left } : rest);
     },
     machines: () => machines,
     saveMachine() {
@@ -289,7 +334,7 @@ export function startApp(root: HTMLElement) {
       if (session) {
         // A challenge only takes machines made of what the challenge itself allows.
         const r = session.level.rules;
-        const fits = build.bodies.every((b) => r.materials.includes(b.material) && (b.kind === 'dynamic' || r.fixed) && (!b.props?.role || (r.roles ?? []).includes(b.props.role)));
+        const fits = build.bodies.every((b) => r.materials.includes(b.material) && (b.kind === 'dynamic' || r.fixed) && (!b.props?.role || rolesOf(session!.level).includes(b.props.role)));
         if (!fits) return ui.toast('That machine uses materials or special parts this challenge does not allow.');
       }
       sim.reset();
@@ -404,6 +449,9 @@ export function startApp(root: HTMLElement) {
       refresh();
     },
   };
+
+  /** Automation rules can be written on the free pages, not in puzzles or challenges. */
+  const rulesEditable = () => !session && prefs.complexity !== 'little';
 
   /** What the trail and the graph are about: the player's choice, or failing that the first moving thing they could have made. */
   function following(): BodyDef | null {
@@ -609,8 +657,9 @@ export function startApp(root: HTMLElement) {
             signal: same((b) => b.props?.signal ?? 0) ?? 0,
             dir: same((b) => b.props?.dir ?? 0) ?? 0,
             seconds: same((b) => b.props?.seconds ?? 2) ?? 2,
+            power: same((b) => (b.props?.role && roleInfo(b.props.role).power ? (b.props.signal ?? null) : null)),
           }
-        : { kind: settings.kind, material: settings.material, color: settings.color, role: settings.role, signal: settings.signal, dir: settings.dir, seconds: settings.seconds },
+        : { kind: settings.kind, material: settings.material, color: settings.color, role: settings.role, signal: settings.signal, dir: settings.dir, seconds: settings.seconds, power: settings.power },
       roles: allowedRoles(),
       canUndo: store.canUndo,
       canRedo: store.canRedo,
@@ -658,6 +707,7 @@ export function startApp(root: HTMLElement) {
             : page === 'lab'
               ? { title: 'Science Lab', back: { href: '#/', label: 'Menu' }, goal: experiment(labId)!.question, pieces: null, chain: chainView(), kinds: true, puzzle: false, scenes: true, machines: true, marbles: null, hints: false, creator: null, lab: experiment(labId)!, world: true }
           : { title: 'Sandbox', back: { href: '#/', label: 'Menu' }, goal: null, pieces: null, chain: chainView(), kinds: true, puzzle: false, scenes: true, machines: true, marbles: null, hints: false, creator: null, lab: null, world: true },
+      rules: store.doc.automation ?? [],
       measure,
       following: describe(following()),
       world: { gravity: Math.abs(store.doc.world.gravity[1]), wind: store.doc.world.wind ?? 0 },
@@ -669,6 +719,8 @@ export function startApp(root: HTMLElement) {
       part: part
         ? {
             type: part.type === 'revolute' ? (part.params?.motor ? 'motor' : 'pin') : part.type,
+            slide: part.type === 'slider' && part.params?.motor ? (part.params.piston ? 'piston' : 'push') : 'off',
+            slideSpeed: Math.abs(part.params?.motorSpeed ?? SLIDER_SPEEDS[0]),
             cw: (part.params?.motorSpeed ?? -1) < 0,
             speed: Math.abs(part.params?.motorSpeed ?? MOTOR_SPEEDS[1]),
             stiffness: part.params?.stiffness ?? 3,
@@ -747,7 +799,7 @@ export function startApp(root: HTMLElement) {
       const raw = JSON.parse(storage.get(`level:${level.id}`) ?? '{}') as Partial<Build> | BodyDef[];
       const saved: Partial<Build> = Array.isArray(raw) ? { bodies: raw } : raw;
       const taken = new Set(base.bodies.map((b) => b.id));
-      const roles = level.rules.roles ?? [];
+      const roles = rolesOf(level);
       const bodies = (saved.bodies ?? []).filter((b) => b && !b.locked && !taken.has(b.id) && (b.kind === 'dynamic' || level.rules.fixed) && level.rules.materials.includes(b.material) && (!b.props?.role || roles.includes(b.props.role)));
       const known = new Set([...taken, ...bodies.map((b) => b.id)]);
       const fixed = new Set(base.joints.map((j) => j.id));
@@ -771,7 +823,7 @@ export function startApp(root: HTMLElement) {
     ui.hideHint();
     ui.hideWin();
     ui.hideFail();
-    if (ui.dialog.open) ui.dialog.close();
+    ui.closeDialogs();
   }
 
   function fitTools() {
@@ -967,7 +1019,7 @@ export function startApp(root: HTMLElement) {
 
   window.addEventListener('keydown', (e) => {
     const t = e.target;
-    if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement || ui.dialog.open || screens.open) return;
+    if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement || ui.anyDialogOpen() || screens.open) return;
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.code === 'KeyZ') e.shiftKey ? store.redo() : store.undo();
     else if (mod && e.code === 'KeyY') store.redo();
@@ -997,7 +1049,7 @@ export function startApp(root: HTMLElement) {
     e.preventDefault();
   });
   window.addEventListener('keyup', (e) => {
-    if (e.code !== 'Space' || ui.dialog.open || screens.open) return;
+    if (e.code !== 'Space' || ui.anyDialogOpen() || screens.open) return;
     const t = e.target;
     if (t instanceof HTMLButtonElement || t instanceof HTMLInputElement || t instanceof HTMLSelectElement) return;
     if (!input.spacePanned) actions.playPause();

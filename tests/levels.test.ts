@@ -10,6 +10,8 @@ import { breach, pieceCount } from '../src/levels/rules';
 import { SETS } from '../src/levels/sets';
 import { WORLD2 } from '../src/levels/world2';
 import { WORLD3 } from '../src/levels/world3';
+import { WORLD4 } from '../src/levels/world4';
+import { WORLD5 } from '../src/levels/world5';
 import { CHALLENGES, INVENTIONS } from '../src/save/progress';
 import { Simulation } from '../src/sim/simulation';
 import type { LevelDef } from '../src/levels/kit';
@@ -18,15 +20,19 @@ import type { BodyState } from '../src/physics/adapter';
 import { createPlanckWorld } from '../src/physics/planck';
 import { emptyScene, MINE, validateScene, type GoalDef } from '../src/scene/schema';
 
-const LEVELS = [...WORLD1, ...WORLD2, ...WORLD3];
+const LEVELS = [...WORLD1, ...WORLD2, ...WORLD3, ...WORLD4, ...WORLD5];
 
 describe('Adventure levels', () => {
-  it('has ten levels in World 1, eight in World 2 and six in World 3, numbered in order with unique ids', () => {
+  it('has ten levels in World 1, eight in World 2, six in World 3 and five each in Worlds 4 and 5, numbered in order with unique ids', () => {
     expect(WORLD1).toHaveLength(10);
     expect(WORLD2).toHaveLength(8);
     expect(WORLD3).toHaveLength(6);
     for (const l of WORLD3) expect(l.world).toBe(3);
-    expect(new Set(LEVELS.map((l) => l.id)).size).toBe(24);
+    expect(WORLD4).toHaveLength(5);
+    expect(WORLD5).toHaveLength(5);
+    for (const l of WORLD4) expect(l.world).toBe(4);
+    for (const l of WORLD5) expect(l.world).toBe(5);
+    expect(new Set(LEVELS.map((l) => l.id)).size).toBe(34);
     LEVELS.forEach((l, i) => expect(l.number).toBe(i + 1));
     for (const l of WORLD1) expect(l.world).toBe(1);
     for (const l of WORLD2) expect(l.world).toBe(2);
@@ -175,8 +181,17 @@ function checkLevel(level: LevelDef, solutions: number) {
         for (const s of level.solutions) {
           const build = s.build();
           for (const b of build.bodies) expect(level.rules.materials).toContain(b.material);
-          const allowed = (type: string, motor: boolean) => (type === 'weld' ? ['weld'] : type === 'revolute' ? (motor ? ['motor'] : ['pin', 'wheel']) : [type]);
-          for (const j of build.joints) expect(level.rules.tools.some((t) => allowed(j.type, j.params?.motor ?? false).includes(t))).toBe(true);
+          // Special behaviours must be on offer; a gear comes from the Gear tool; fixed pieces only where allowed.
+          for (const b of build.bodies) {
+            if (b.props?.role === 'gear') expect(level.rules.tools, `${level.id}: gear`).toContain('gear');
+            else if (b.props?.role) expect(level.rules.roles ?? [], `${level.id}: ${b.props.role}`).toContain(b.props.role);
+            if (b.kind !== 'dynamic') expect(level.rules.fixed, `${level.id}: fixed piece`).toBe(true);
+          }
+          const gears = new Set(build.bodies.filter((b) => b.props?.role === 'gear').map((b) => b.id));
+          const allowed = (j: { type: string; a: string; params?: { motor?: boolean } }) => (j.type === 'weld' ? ['weld'] : j.type === 'revolute' ? (j.params?.motor ? ['motor'] : gears.has(j.a) ? ['gear'] : ['pin', 'wheel']) : [j.type]);
+          for (const j of build.joints) expect(level.rules.tools.some((t) => allowed(j).includes(t)), `${level.id}: ${j.type}`).toBe(true);
+          // Nothing is built outside the dashed box, where there is one.
+          expect(breach(level.rules, withPieces(level, build), withPieces(level, NO_BUILD)), `${level.id}: ${s.name}`).toBeNull();
           expect(() => validateScene(withPieces(level, build))).not.toThrow();
         }
       });

@@ -79,7 +79,7 @@ test.describe('Chain Reaction Workshop', () => {
       // Here fixed pieces and the special parts are on offer, but not hazards.
       await expect(page.locator('[data-kind="fixed"]')).toBeVisible();
       await expect(page.locator('#special')).toBeVisible();
-      expect(await page.locator('#role option:not([hidden])').allTextContents()).toEqual(['Ordinary object', 'Trampoline', 'Conveyor belt', 'One-way gate', 'Launcher', 'Switch', 'Sensor', 'Timer', 'Trapdoor', 'Fan', 'Thruster', 'Magnet', 'Water']);
+      expect(await page.locator('#role option:not([hidden])').allTextContents()).toEqual(['Ordinary object', 'Trampoline', 'Conveyor belt', 'One-way gate', 'Launcher', 'Switch', 'Sensor', 'Timer', 'Trapdoor', 'Fan', 'Thruster', 'Magnet', 'Gear', 'Water']);
       await play(page, 10);
       await expect(page.locator('#win')).toBeHidden();
       await page.locator('[data-act="reset"]').click();
@@ -260,7 +260,7 @@ test.describe('Level Creator', () => {
     await expect(page.locator('#level-no-area')).toBeVisible();
     const g = await game(page);
     const rules = await g.evaluate((w) => w.store.doc.rules as { area: { minX: number; minY: number; maxX: number; maxY: number } });
-    expect(rules).toMatchObject({ title: 'Park it', maxPieces: 2, materials: ['wood'], parts: ['wheel', 'pin', 'weld', 'spring', 'rope'] });
+    expect(rules).toMatchObject({ title: 'Park it', maxPieces: 2, materials: ['wood'], parts: ['wheel', 'pin', 'weld', 'spring', 'rope', 'gear', 'pulley', 'slider'] });
     expect([rules.area.minX, rules.area.minY, rules.area.maxX, rules.area.maxY].map((v) => Math.round(v * 100) / 100)).toEqual([-2, 0, 7, 5]);
 
     await page.locator('#level-test').click();

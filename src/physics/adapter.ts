@@ -16,7 +16,7 @@ export interface BodyState extends Pose {
 
 /** Something a special part did, or had done to it, during a step. */
 export interface PartEvent {
-  kind: 'switch' | 'sensor' | 'timer' | 'trapdoor' | 'launch' | 'bounce' | 'conveyor' | 'gate' | 'hazard' | 'splash';
+  kind: 'switch' | 'sensor' | 'timer' | 'trapdoor' | 'launch' | 'bounce' | 'conveyor' | 'gate' | 'hazard' | 'splash' | 'rule';
   /** The special part. */
   body: string;
   /** What touched it, if anything did. */

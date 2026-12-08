@@ -146,6 +146,21 @@ export function spring(a: Ref, at: Vec, b: Ref | null, to: Vec, stiffness?: numb
 export function rope(a: Ref, at: Vec, b: Ref | null, to: Vec): void {
   parts.push({ id: jid(), type: 'rope', a: idOf(a)!, b: idOf(b), anchor: at, anchorB: to });
 }
+/** A slider: `a` moves along the track from `from` to `to`, laid on `b` or the background. With a speed it is driven: pushing one way, or back and forth as a piston. */
+export function slider(a: Ref, from: Vec, b: Ref | null, to: Vec, drive?: { speed: number; piston?: boolean; waitFor?: number }): void {
+  parts.push({ id: jid(), type: 'slider', a: idOf(a)!, b: idOf(b), anchor: from, anchorB: to, ...(drive ? { params: { motor: true, motorSpeed: drive.speed, ...(drive.piston ? { piston: true } : {}), ...(drive.waitFor === undefined ? {} : { waitFor: drive.waitFor }) } } : {}) });
+}
+/** A pulley: a rope from `a` up over a wheel and down to `b`. */
+export function pulley(a: Ref, at: Vec, wheelAt: Vec, b: Ref, to: Vec): void {
+  parts.push({ id: jid(), type: 'pulley', a: idOf(a)!, b: idOf(b), anchor: at, anchorB: to, params: { wheel: wheelAt } });
+}
+/** What the Gear tool makes: a toothed wheel on its own pin, on `on` or on the background. */
+export function gear(c: Vec, r: number, on: Ref | null = null, material = 'wood'): BodyDef {
+  const g: BodyDef = { ...disc(c, r, material), props: { role: 'gear' } };
+  pin(g, on, c);
+  return g;
+}
+
 /** A wheel drawn on top of something: a disc pinned at its centre. */
 export function wheel(c: Vec, r: number, on: Ref, material = 'wood', speed?: number): BodyDef {
   const w = disc(c, r, material);

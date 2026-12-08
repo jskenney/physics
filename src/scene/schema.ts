@@ -47,15 +47,19 @@ export interface StrokeDef {
  * - thruster: pushes itself along its arrow, and whatever it is joined to with it.
  * - magnet: pulls steel towards it.
  * - water: not solid; things in it are buoyed up and slowed. Light materials float, heavy ones sink.
+ * - gear: a wheel with teeth. Two gears that touch, each turning on its own pin, turn each other.
  */
-export type Role = 'trampoline' | 'conveyor' | 'oneway' | 'launcher' | 'trapdoor' | 'switch' | 'sensor' | 'timer' | 'hazard' | 'fan' | 'thruster' | 'magnet' | 'water';
-export const ROLES: Role[] = ['trampoline', 'conveyor', 'oneway', 'launcher', 'trapdoor', 'switch', 'sensor', 'timer', 'hazard', 'fan', 'thruster', 'magnet', 'water'];
+export type Role = 'trampoline' | 'conveyor' | 'oneway' | 'launcher' | 'trapdoor' | 'switch' | 'sensor' | 'timer' | 'hazard' | 'fan' | 'thruster' | 'magnet' | 'water' | 'gear';
+export const ROLES: Role[] = ['trampoline', 'conveyor', 'oneway', 'launcher', 'trapdoor', 'switch', 'sensor', 'timer', 'hazard', 'fan', 'thruster', 'magnet', 'water', 'gear'];
 /** How many separate signals there are. A signal, once on, stays on until Reset. */
 export const SIGNALS = 4;
 
 export interface BodyProps {
   role?: Role;
-  /** Which signal a switch, sensor or timer turns on, or a trapdoor waits for (0..SIGNALS-1). */
+  /**
+   * Which signal a switch, sensor or timer turns on, or a trapdoor waits for (0..SIGNALS-1).
+   * On a fan, thruster or magnet: it works only while this signal is on (unset: always).
+   */
   signal?: number;
   /** Which way an arrow points, in quarter turns from the body's own "right" (0..3). Conveyors use 0 or 2. */
   dir?: number;
@@ -90,9 +94,13 @@ export interface BodyDef {
   look?: string;
 }
 
-/** A pin lets two things turn about a point; glue fixes them; springs and ropes join two separate points. */
-export type JointType = 'revolute' | 'weld' | 'spring' | 'rope';
-export const JOINT_TYPES: JointType[] = ['revolute', 'weld', 'spring', 'rope'];
+/**
+ * A pin lets two things turn about a point; glue fixes them; springs and ropes join two separate points.
+ * A pulley is a rope from `a` up over a wheel on the background and down to `b`: when one end rises the other falls.
+ * A slider lets `a` move only along a straight track, from `anchor` to `anchorB`, laid on `b` or on the background.
+ */
+export type JointType = 'revolute' | 'weld' | 'spring' | 'rope' | 'pulley' | 'slider';
+export const JOINT_TYPES: JointType[] = ['revolute', 'weld', 'spring', 'rope', 'pulley', 'slider'];
 
 export interface JointDef {
   id: string;
@@ -108,11 +116,15 @@ export interface JointDef {
   anchorB?: Vec;
   params?: {
     motor?: boolean;
-    /** Radians per second; positive is counter-clockwise. */
+    /** Pins: radians per second, positive is counter-clockwise. Sliders: metres per second, positive is towards the far end. */
     motorSpeed?: number;
     maxTorque?: number;
-    /** Motors: hold still until this signal comes on. */
+    /** Motors and driven sliders: work only while this signal is on. */
     waitFor?: number;
+    /** Driven sliders: go to the end and come back, over and over (a piston). Otherwise they push one way and hold. */
+    piston?: boolean;
+    /** Pulleys: where the wheel is. It is fixed to the background. */
+    wheel?: Vec;
     /** Springs: how stiff, as a bounce rate in Hz, and how quickly the bouncing dies away (0..1). */
     stiffness?: number;
     damping?: number;
@@ -152,6 +164,32 @@ export interface WorldDef {
   theme: string;
 }
 
+/** What an automation rule waits for: a signal being on or off, or its switches and sensors having been set off a number of times. */
+export type AutoTrigger = { on: number } | { off: number } | { count: number; times: number };
+export const AUTO_WAITS = [0, 1, 2, 3, 5] as const;
+export const AUTO_TIMES = [2, 3, 5] as const;
+export const AUTO_ACTIONS = ['on', 'off', 'toggle', 'reverse'] as const;
+export const MAX_RULES = 8;
+
+/**
+ * "WHEN this THEN wait THEN that." A rule acts once each time its condition becomes true.
+ * - on / off / toggle: change the signal, which starts and stops everything that works on it.
+ * - reverse: turn round the motors and pistons that work on the signal.
+ */
+export interface AutoRule {
+  id: string;
+  when: AutoTrigger;
+  /** A second condition and how it is joined to the first. */
+  join?: 'and' | 'or';
+  also?: AutoTrigger;
+  /** Seconds between the condition coming true and the action. */
+  wait: number;
+  then: (typeof AUTO_ACTIONS)[number];
+  signal: number;
+  /** Part of a level: the player cannot change it. */
+  locked?: boolean;
+}
+
 export interface SceneDoc {
   schema: number;
   world: WorldDef;
@@ -161,6 +199,8 @@ export interface SceneDoc {
   parts: unknown[];
   goals: GoalDef[];
   rules: Record<string, unknown>;
+  /** Automation rules, if there are any. */
+  automation?: AutoRule[];
 }
 
 export function emptyScene(): SceneDoc {
@@ -243,10 +283,24 @@ export function validateScene(doc: SceneDoc): SceneDoc {
     if (j.b !== null && !ids.has(j.b)) throw new SceneError(`${j.id}: unknown body ${String(j.b)}`);
     if (!isVec(j.anchor)) throw new SceneError(`${j.id}: bad anchor`);
     if (!JOINT_TYPES.includes(j.type)) throw new SceneError(`${j.id}: unknown joint type`);
-    if ((j.type === 'spring' || j.type === 'rope') && !isVec(j.anchorB)) throw new SceneError(`${j.id}: needs two ends`);
+    if (j.type !== 'revolute' && j.type !== 'weld' && !isVec(j.anchorB)) throw new SceneError(`${j.id}: needs two ends`);
+    if (j.type === 'pulley' && (j.b === null || !isVec(j.params?.wheel))) throw new SceneError(`${j.id}: a pulley needs two things and a wheel`);
+    if (j.type === 'slider' && Math.hypot(j.anchorB![0] - j.anchor[0], j.anchorB![1] - j.anchor[1]) < 0.05) throw new SceneError(`${j.id}: track too short`);
     if (j.a === j.b) throw new SceneError(`${j.id}: joins a body to itself`);
     const w = j.params?.waitFor;
     if (w !== undefined && !(Number.isInteger(w) && w >= 0 && w < SIGNALS)) throw new SceneError(`${j.id}: bad signal`);
+  }
+  if (doc.automation !== undefined) {
+    if (!Array.isArray(doc.automation) || doc.automation.length > MAX_RULES) throw new SceneError('bad automation');
+    const isSignal = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) < SIGNALS;
+    const isTrigger = (t: AutoTrigger | undefined) => !!t && typeof t === 'object' && ('on' in t ? isSignal(t.on) : 'off' in t ? isSignal(t.off) : isSignal(t.count) && Number.isInteger(t.times) && t.times >= 1 && t.times <= 99);
+    const seen = new Set<string>();
+    for (const r of doc.automation) {
+      if (!r || typeof r.id !== 'string' || seen.has(r.id)) throw new SceneError('rule without its own id');
+      seen.add(r.id);
+      if (!isTrigger(r.when) || (r.join !== undefined && (!['and', 'or'].includes(r.join) || !isTrigger(r.also)))) throw new SceneError(`rule ${r.id}: bad condition`);
+      if (!(isNum(r.wait) && r.wait >= 0 && r.wait <= 60) || !AUTO_ACTIONS.includes(r.then) || !isSignal(r.signal)) throw new SceneError(`rule ${r.id}: bad action`);
+    }
   }
   if (!Array.isArray(doc.goals)) throw new SceneError('goals missing');
   for (const g of doc.goals) {

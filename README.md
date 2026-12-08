@@ -8,11 +8,11 @@ A web game where you draw shapes and they become physical objects.
 
 ## Status
 
-Milestones 1 to 4 and the first half of Milestone 5 are in place. Milestones
-1 to 3 were the planned version 1; Milestone 4 added breakable materials,
-special parts, four more modes and a machine library; the first half of
-Milestone 5 adds forces that act at a distance, measuring, looking back over
-a run, and the Science Lab.
+Milestones 1 to 5 are in place, except for the last three Adventure worlds.
+Milestones 1 to 3 were the planned version 1; Milestone 4 added breakable
+materials, special parts, four more modes and a machine library; Milestone 5
+added forces that act at a distance, measuring, looking back over a run, the
+Science Lab, gears, pulleys, sliders, automation rules and two more worlds.
 
 **Sandbox.** Draw freehand lines and closed shapes that become physical
 objects, use line, box, circle and multi-corner shape tools, choose moving /
@@ -27,6 +27,21 @@ anything, including freehand shapes. Ropes hang, swing and drape over the
 landscape. Machines move, copy and delete as one piece, and there are
 nine ready-made ones to take apart. Anything you build can be saved as a
 machine of your own, with a picture, and added to another page later.
+
+**Gears, pulleys and sliders.** The Gear tool makes a toothed wheel on its
+own pin; gears whose teeth meet turn each other, the small one faster. The
+Pulley tool runs a rope from one thing up over a wheel and down to another,
+so that one rises as the other falls. The Slider tool lays a straight track
+for a thing to move along; a slider can be left free, set to push to the end,
+or set to go back and forth as a piston.
+
+**Automation.** Rules read "When A is on, then wait 2 seconds, then turn on
+B". A rule can wait for a signal to be on or off, or for its switches and
+sensors to have been set off a number of times, join two conditions with
+"and" or "or", and then turn a signal on, off, flip it, or turn round the
+motors that work on it. Motors, sliders, fans, thrusters and magnets can be
+told to work only while a signal is on. While building, dashed lines in each
+signal's colour join what turns it on to what works on it.
 
 **Special parts.** Any drawing can be made a trampoline, conveyor belt,
 one-way gate, launcher, switch, sensor, timer or trapdoor from the Special
@@ -50,9 +65,11 @@ try and an explanation: falling, friction, bouncing, pendulums, balance,
 floating, magnets, wind, thrust and gravity. Everything in them can be
 changed and run again.
 
-**Adventure.** 24 puzzles in three worlds: Doodle Meadows (drawing, gravity
-and ramps), Tinker Town (wheels, pins, glue, motors and ropes) and Bridgewood
-Valley (bridges, hanging ropes and counterweights). Each has more than one
+**Adventure.** 34 puzzles in five worlds: Doodle Meadows (drawing, gravity
+and ramps), Tinker Town (wheels, pins, glue, motors and ropes), Bridgewood
+Valley (bridges, hanging ropes and counterweights), Contraption Factory
+(conveyors, gears, lifts and chain reactions) and Splashwater Islands
+(floating, sinking and crossing water). Each has more than one
 solution, and the game judges them from the real physics. There is a world map
 (solving a puzzle opens the next two), free three-step hints (words, a sketch,
 a worked example you can undo), a solved screen, and an Inventor's Notebook
@@ -85,8 +102,8 @@ scenes, in the browser or as files.
 Chalkboard); high contrast, bigger buttons and less motion; and three
 complexity levels. Progress and settings are kept in this browser.
 
-Next is the second half of Milestone 5: gears, pulleys, pistons and sliders,
-"when this, then that" automation, and further Adventure worlds (see
+Still to come from Milestone 5 are Adventure worlds 6 to 8 (wind and flight,
+changing gravity, and automation). After that is Milestone 6, polish (see
 [DESIGN.md](DESIGN.md) §12).
 
 ## Publishing

@@ -434,6 +434,8 @@ class SelectTool extends BaseTool {
 /** Most parts a scene may hold. */
 export const MAX_JOINTS = 300;
 export const MOTOR_SPEEDS = [2.5, 5, 10] as const;
+/** A new gear's rim is pulled to meet a nearby gear's when it is within this share of meeting it. */
+const GEAR_SNAP = 0.3;
 const MOTOR_TORQUE = 60;
 
 /** Everything solid under a point, topmost first. */
@@ -572,9 +574,30 @@ class LinkTool extends PartTool {
   }
 }
 
-/** A wheel is a circle that pins itself to whatever it is drawn on. */
+/** A wheel is a circle that pins itself to whatever it is drawn on. A gear is a wheel with teeth, which also pins itself to the empty page. */
 class WheelTool extends PartTool {
   private c: Vec | null = null;
+  constructor(ctx: ToolContext, private gear = false) {
+    super(ctx);
+  }
+
+  /** Where the rim is: for a gear, pulled out or in to meet the nearest gear so the two mesh. */
+  private rim(): Vec | null {
+    const c = this.c;
+    const at = this.at;
+    if (!c || !at || !this.gear) return at;
+    const r = Math.hypot(at[0] - c[0], at[1] - c[1]);
+    let best: number | null = null;
+    for (const b of this.ctx.store.doc.bodies) {
+      const s = b.shapes[0];
+      if (b.props?.role !== 'gear' || s?.type !== 'circle') continue;
+      const meet = Math.hypot(b.pose.x - c[0], b.pose.y - c[1]) - s.r;
+      if (meet > 0.12 && Math.abs(meet - r) < GEAR_SNAP * (r + s.r) && (best === null || Math.abs(meet - r) < Math.abs(best - r))) best = meet;
+    }
+    if (best === null) return at;
+    const k = r > 1e-6 ? best / r : 0;
+    return k ? [c[0] + (at[0] - c[0]) * k, c[1] + (at[1] - c[1]) * k] : [c[0] + best, c[1]];
+  }
 
   down(sx: number, sy: number) {
     if (!this.ready()) return;
@@ -582,7 +605,7 @@ class WheelTool extends PartTool {
   }
   up() {
     const c = this.c;
-    const edge = this.at;
+    const edge = this.rim();
     this.c = null;
     if (!c || !edge) return;
     const { store, settings } = this.ctx;
@@ -599,18 +622,112 @@ class WheelTool extends PartTool {
     const under = bodiesAt(store.doc, c, this.slack());
     const on = under.find((b) => b.kind === 'dynamic') ?? under[0];
     const id = nextId(store.doc);
-    let next = addBody(store.doc, { id, kind: 'dynamic', material: settings.material, ...(settings.color ? { color: settings.color } : {}), shapes: made.shapes, pose: made.pose });
-    if (on) next = this.add(next, { type: 'revolute', a: id, b: on.id, anchor: [made.pose.x, made.pose.y] }) ?? next;
+    let next = addBody(store.doc, { id, kind: 'dynamic', material: settings.material, ...(settings.color ? { color: settings.color } : {}), shapes: made.shapes, pose: made.pose, ...(this.gear ? { props: { role: 'gear' as const } } : {}) });
+    if (on || this.gear) next = this.add(next, { type: 'revolute', a: id, b: on?.id ?? null, anchor: [made.pose.x, made.pose.y] }) ?? next;
     else this.ctx.toast('This wheel is loose. Draw wheels on top of something to attach them.');
     if (!store.commit(next)) return;
     this.ctx.placed('drawing');
-    if (on) this.ctx.placed('part');
+    if (on || this.gear) this.ctx.placed('part');
   }
   cancel() {
     this.c = null;
   }
   overlay(): Overlay[] {
-    return this.c && this.at ? [{ type: 'circle', c: this.c, r: Math.hypot(this.at[0] - this.c[0], this.at[1] - this.c[1]) }, { type: 'dots', points: [this.c] }] : [];
+    const edge = this.rim();
+    return this.c && edge ? [{ type: 'circle', c: this.c, r: Math.hypot(edge[0] - this.c[0], edge[1] - this.c[1]) }, { type: 'dots', points: [this.c] }] : [];
+  }
+}
+
+/**
+ * A pulley: drag from one thing up to where the wheel should be, then click the thing for the other end.
+ * The rope runs from the first, over the wheel, to the second.
+ */
+class PulleyTool extends PartTool {
+  private from: Vec | null = null;
+  /** The first end and the wheel, once the first drag is done. */
+  private leg: { a: BodyDef; at: Vec; wheel: Vec } | null = null;
+
+  down(sx: number, sy: number) {
+    if (!this.ready()) return;
+    const { store } = this.ctx;
+    const p = (this.at = this.world(sx, sy));
+    const leg = this.leg;
+    if (!leg) {
+      this.from = p;
+      return;
+    }
+    this.leg = null;
+    // The page may have changed since the first end was hooked on.
+    if (!store.doc.bodies.includes(leg.a)) return;
+    const b = bodiesAt(store.doc, p, this.slack()).find((x) => x.kind === 'dynamic' && x !== leg.a);
+    if (!b) {
+      this.ctx.poof(p);
+      this.ctx.toast('Click a second thing that moves to hang it from the other end.');
+      return;
+    }
+    const next = this.add(store.doc, { type: 'pulley', a: leg.a.id, b: b.id, anchor: leg.at, anchorB: p, params: { wheel: leg.wheel } });
+    if (!next || !store.commit(next)) return;
+    store.selectJoint(next.joints[next.joints.length - 1]!.id);
+    this.ctx.placed('part');
+  }
+  up() {
+    const from = this.from;
+    const to = this.at;
+    this.from = null;
+    if (!from || !to) return;
+    const a = bodiesAt(this.ctx.store.doc, from, this.slack()).find((b) => b.kind === 'dynamic');
+    if (!a || Math.hypot(to[0] - from[0], to[1] - from[1]) < 0.4) {
+      this.ctx.poof(to);
+      this.ctx.toast('Drag from something that moves up to where the pulley wheel should be.');
+      return;
+    }
+    this.leg = { a, at: from, wheel: to };
+    this.ctx.toast('Now click the thing to hang from the other end.');
+  }
+  cancel() {
+    this.from = null;
+    this.leg = null;
+  }
+  overlay(): Overlay[] {
+    if (this.leg) return [{ type: 'path', points: [this.leg.at, this.leg.wheel, ...(this.at ? [this.at] : [])], width: 0.06, closed: false }, { type: 'circle', c: this.leg.wheel, r: 0.18 }, { type: 'dots', points: [this.leg.at] }];
+    if (this.from && this.at) return [{ type: 'path', points: [this.from, this.at], width: 0.06, closed: false }, { type: 'circle', c: this.at, r: 0.18 }, { type: 'dots', points: [this.from] }];
+    return this.at && bodiesAt(this.ctx.store.doc, this.at, this.slack()).length ? [{ type: 'dots', points: [this.at] }] : [];
+  }
+}
+
+/** A slider: drag from a thing along the line it should move on. The track is laid on whatever is under it, or on the page. */
+class SliderTool extends PartTool {
+  private from: Vec | null = null;
+
+  down(sx: number, sy: number) {
+    if (!this.ready()) return;
+    this.from = this.at = this.world(sx, sy);
+  }
+  up() {
+    const from = this.from;
+    const to = this.at;
+    this.from = null;
+    if (!from || !to) return;
+    const { store } = this.ctx;
+    const under = bodiesAt(store.doc, from, this.slack());
+    const a = under.find((b) => b.kind === 'dynamic');
+    if (!a || Math.hypot(to[0] - from[0], to[1] - from[1]) < 0.3) {
+      this.ctx.poof(to);
+      this.ctx.toast(a ? 'Drag further: the track runs from where you press to where you let go.' : 'Start the drag on something that moves.');
+      return;
+    }
+    const b = under.find((x) => x !== a) ?? null;
+    const next = this.add(store.doc, { type: 'slider', a: a.id, b: b?.id ?? null, anchor: from, anchorB: to });
+    if (!next || !store.commit(next)) return;
+    store.selectJoint(next.joints[next.joints.length - 1]!.id);
+    this.ctx.placed('part');
+  }
+  cancel() {
+    this.from = null;
+  }
+  overlay(): Overlay[] {
+    if (this.from && this.at) return [{ type: 'path', points: [this.from, this.at], width: 0.08, closed: false }, { type: 'dots', points: [this.from, this.at] }];
+    return this.at && bodiesAt(this.ctx.store.doc, this.at, this.slack()).length ? [{ type: 'dots', points: [this.at] }] : [];
   }
 }
 
@@ -673,6 +790,9 @@ export function createTools(ctx: ToolContext): Record<ToolId, Tool> {
     motor: new PinTool(ctx, 'motor'),
     spring: new LinkTool(ctx, 'spring'),
     rope: new LinkTool(ctx, 'rope'),
+    gear: new WheelTool(ctx, true),
+    pulley: new PulleyTool(ctx),
+    slider: new SliderTool(ctx),
     star: new LevelTool(ctx, 'star'),
     zone: new LevelTool(ctx, 'zone'),
     area: new LevelTool(ctx, 'area'),

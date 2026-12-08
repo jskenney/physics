@@ -1,9 +1,9 @@
 import type { BodyKind, BodyProps, Role } from '../scene/schema';
 
-export type ToolId = 'crayon' | 'line' | 'rect' | 'circle' | 'polygon' | 'select' | 'eraser' | 'wheel' | 'pin' | 'weld' | 'motor' | 'spring' | 'rope' | 'star' | 'zone' | 'area';
+export type ToolId = 'crayon' | 'line' | 'rect' | 'circle' | 'polygon' | 'select' | 'eraser' | 'wheel' | 'pin' | 'weld' | 'motor' | 'spring' | 'rope' | 'gear' | 'pulley' | 'slider' | 'star' | 'zone' | 'area';
 
 export const DRAW_TOOLS: ToolId[] = ['crayon', 'line', 'rect', 'circle', 'polygon', 'select', 'eraser'];
-export const PART_TOOLS: ToolId[] = ['wheel', 'pin', 'weld', 'motor', 'spring', 'rope'];
+export const PART_TOOLS: ToolId[] = ['wheel', 'pin', 'weld', 'motor', 'spring', 'rope', 'gear', 'pulley', 'slider'];
 /** Tools for the author of a level: a star to touch, a place to rest in, and the space the player may build in. */
 export const LEVEL_TOOLS: ToolId[] = ['star', 'zone', 'area'];
 
@@ -22,6 +22,8 @@ export interface Settings {
   signal: number;
   dir: number;
   seconds: number;
+  /** For a fan, thruster or magnet: the signal it works on, or null to work all the time. */
+  power: number | null;
 }
 
 export interface RoleInfo {
@@ -32,6 +34,8 @@ export interface RoleInfo {
   arrow?: 4 | 2;
   signal?: boolean;
   seconds?: boolean;
+  /** It can be told to work only while a signal is on. */
+  power?: boolean;
 }
 
 export const ROLE_INFO: RoleInfo[] = [
@@ -43,9 +47,10 @@ export const ROLE_INFO: RoleInfo[] = [
   { id: 'sensor', label: 'Sensor', about: 'Not solid. Turns its signal on when a moving thing passes through.', signal: true },
   { id: 'timer', label: 'Timer', about: 'Turns its signal on a set time after Play.', signal: true, seconds: true },
   { id: 'trapdoor', label: 'Trapdoor', about: 'Held still until its signal comes on, then let go.', signal: true },
-  { id: 'fan', label: 'Fan', about: 'Blows whatever is in front of it along the arrow. Light things go furthest. It blows through walls.', arrow: 4 },
-  { id: 'thruster', label: 'Thruster', about: 'Pushes itself along the arrow, and whatever it is joined to. Make it a moving object.', arrow: 4 },
-  { id: 'magnet', label: 'Magnet', about: 'Pulls steel towards it. Nothing else feels it.' },
+  { id: 'fan', label: 'Fan', about: 'Blows whatever is in front of it along the arrow. Light things go furthest. It blows through walls.', arrow: 4, power: true },
+  { id: 'thruster', label: 'Thruster', about: 'Pushes itself along the arrow, and whatever it is joined to. Make it a moving object.', arrow: 4, power: true },
+  { id: 'magnet', label: 'Magnet', about: 'Pulls steel towards it. Nothing else feels it.', power: true },
+  { id: 'gear', label: 'Gear', about: 'A round wheel with teeth. Gears that touch, each on its own pin, turn each other. The Gear tool makes one.' },
   { id: 'water', label: 'Water', about: 'Not solid. Light materials float in it, heavy ones sink. It fills the box around the drawing.' },
   { id: 'hazard', label: 'Hazard', about: 'The attempt fails if the thing that must reach the goal touches it.' },
 ];
@@ -55,19 +60,19 @@ export const SIGNAL_COLORS = ['#d2553f', '#3f7fc0', '#4f9a4a', '#b58a12'] as con
 export const TIMER_SECONDS = [1, 2, 3, 5] as const;
 
 /** The special-behaviour properties a body gets for a role and its options; only the options that role uses. */
-export function roleProps(role: Role | null, o: { signal: number; dir: number; seconds: number }): Pick<BodyProps, 'role' | 'signal' | 'dir' | 'seconds'> {
+export function roleProps(role: Role | null, o: { signal: number; dir: number; seconds: number; power?: number | null }): Pick<BodyProps, 'role' | 'signal' | 'dir' | 'seconds'> {
   if (!role) return {};
   const info = roleInfo(role);
   return {
     role,
-    ...(info.signal ? { signal: o.signal } : {}),
+    ...(info.signal ? { signal: o.signal } : info.power && o.power != null ? { signal: o.power } : {}),
     ...(info.arrow ? { dir: info.arrow === 2 ? (o.dir === 2 ? 2 : 0) : o.dir } : {}),
     ...(info.seconds ? { seconds: o.seconds } : {}),
   };
 }
 
 /** A body's properties with its special behaviour replaced (or removed). */
-export function withRole(props: BodyProps | undefined, role: Role | null, o: { signal: number; dir: number; seconds: number }): BodyProps | undefined {
+export function withRole(props: BodyProps | undefined, role: Role | null, o: { signal: number; dir: number; seconds: number; power?: number | null }): BodyProps | undefined {
   const { role: _r, signal: _s, dir: _d, seconds: _t, ...rest } = props ?? {};
   const next = { ...rest, ...roleProps(role, o) };
   return Object.keys(next).length ? next : undefined;
@@ -79,5 +84,8 @@ export const GRID = 0.25;
 export const CRAYON_COLORS = ['#d2553f', '#e79a3c', '#e3c43d', '#5fa55a', '#4a8fc7', '#8b68b8', '#4b4540'] as const;
 
 export function defaultSettings(): Settings {
-  return { tool: 'crayon', kind: 'dynamic', material: 'wood', color: null, thickness: THICKNESSES[1], tidy: true, snap: false, role: null, signal: 0, dir: 0, seconds: 2 };
+  return { tool: 'crayon', kind: 'dynamic', material: 'wood', color: null, thickness: THICKNESSES[1], tidy: true, snap: false, role: null, signal: 0, dir: 0, seconds: 2, power: null };
 }
+
+/** How fast a driven slider moves (m/s). */
+export const SLIDER_SPEEDS = [1, 2, 4] as const;

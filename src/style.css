@@ -27,7 +27,7 @@ html, body {
 
 #app { position: fixed; inset: 0; display: grid; grid-template-rows: auto 1fr auto; }
 
-.stage { position: relative; min-height: 0; overflow: hidden; }
+.stage { position: relative; min-height: 0; overflow: hidden; overflow: clip; }
 #world { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
 
 .bar {
@@ -94,12 +94,15 @@ button:focus-visible, select:focus-visible, input:focus-visible, #world:focus-vi
 .rail {
   position: absolute;
   top: 10px;
+  bottom: 10px;
   display: flex;
   align-items: flex-start;
-  max-height: calc(100% - 20px);
+  /* The rail is as tall as the stage so that a long panel scrolls inside it; only the panel itself takes clicks. */
+  pointer-events: none;
   z-index: 1;
   transition: transform 0.18s ease;
 }
+.rail > * { pointer-events: auto; }
 .rail.left { left: 0; }
 .rail.right { right: 0; }
 .rail-body {
@@ -107,6 +110,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, #world:focus-vi
   border: 1.5px solid var(--edge);
   padding: 8px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   max-height: 100%;
   box-shadow: 0 2px 0 rgba(90, 70, 40, 0.08);
 }
@@ -509,3 +513,15 @@ button.bp:hover, .bp-add:hover canvas { outline: 2px solid var(--accent); }
 @media (max-width: 720px) {
   .graph { left: 8px; width: 240px; }
 }
+
+/* Automation rules: each rule is a sentence made of drop-down lists */
+#rules { width: min(760px, calc(100vw - 24px)); }
+#rule-list { margin: 12px 0; padding-left: 26px; display: grid; gap: 10px; }
+#rule-list li { line-height: 2.5; }
+#rule-list li.note { list-style: none; margin-left: -26px; line-height: 1.4; }
+#rule-list select { height: 36px; border-radius: 9px; border: 1.5px solid var(--ink); background: var(--tab); color: var(--ink); font: inherit; padding: 0 6px; max-width: 100%; }
+#rule-list select:disabled { opacity: 0.6; }
+#rule-list b { font-weight: 700; text-transform: uppercase; font-size: 0.75rem; letter-spacing: 0.06em; color: var(--accent-dark); }
+#rule-list .btn { vertical-align: middle; }
+/* A third column of tools for the newer parts */
+.rail.left .rail-body { max-width: calc(100vw - 60px); }

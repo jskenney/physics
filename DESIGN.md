@@ -793,10 +793,9 @@ visual automation and further worlds are the second half.
   stream and a steel ball of the same size stays put. Fans and wind go
   through walls: there is no shelter. Still air does not slow anything, so
   heavy and light things fall together.
-- **Water is the box around its drawing,** not the drawing's exact outline,
-  and how much of a shape is under water is worked out from the box around
-  that shape. A block floats at the right depth (a wooden one 60% under);
-  a round or tilted shape is approximate. Water does not flow or pour.
+- **Water is the box around its drawing,** not the drawing's exact outline.
+  (In the second half this was made exact for what floats in it: see below.)
+  Water does not flow or pour.
 - **Thrusters are always on** from Play. They cannot be started by a signal.
 - **Gravity and wind belong to the page** and are saved with it, so a level
   made in the Level Creator keeps them. They can be changed in the Sandbox,
@@ -830,6 +829,68 @@ visual automation and further worlds are the second half.
   something splashing into water counts as a kind of happening.
 - **Not verified by me:** whether the explanations read well to a child, and
   real touch hardware.
+
+**Milestone 5, second half (gears, pulleys, sliders, automation, Worlds 4 and 5)**
+
+- **Gears are wheels with a behaviour.** The Gear tool draws a circle with
+  the "gear" behaviour and pins it, to whatever is under it or to the page.
+  When the simulation is built, every two gears whose rims meet (within about
+  a fifth of their combined radius), each on a pin through its own middle,
+  are geared together at the ratio of their sizes. Teeth are drawn but are
+  not physical: meshed gears do not collide with each other at all. A new
+  gear drawn close to another has its rim pulled to meet it. A gear added
+  while the simulation is running does not mesh until Reset.
+- **Pulleys have one wheel, fixed to the page.** The tool takes two steps:
+  drag from the first thing up to where the wheel should be, then click the
+  second thing. The rope never goes slack: it behaves as a fixed total
+  length, so pushing one end up pushes the other down. The wheel cannot be
+  dragged afterwards; the pulley has to be made again.
+- **Sliders and pistons are one part.** A slider is a straight track from
+  where the drag starts to where it ends, laid on whatever is under the
+  thing (or on the page). It can be free, pushing (to the far end, and
+  holding), or going back and forth, at three speeds. There is no separate
+  piston tool.
+- **Signals can now go off, and automation is a list of rules,** not a
+  diagram of blocks and wires. A rule is one sentence of drop-down lists:
+  WHEN (a signal is on / is off / has been set off N times) [and/or a second
+  condition] THEN wait (0 to 5 seconds) THEN (turn on / turn off / flip a
+  signal, or turn round the motors on it). A rule acts once each time its
+  condition becomes true. Up to eight rules a page. This covers the brief's
+  collision triggers, proximity sensors, timers, counters, switches, AND/OR,
+  toggles, motor activation, direction changes, gates and sequences.
+- **"Works on a signal" replaces "starts on a signal".** A motor or driven
+  slider told to work on a signal now runs only while the signal is on, so a
+  rule can stop it again. Fans, thrusters and magnets have the same option.
+  Trapdoors still open once and stay open.
+- **Connection lines are drawn while building,** from each switch, sensor
+  and timer to everything that works on the same signal, in the signal's
+  colour. Rules themselves are not drawn on the page; they are read in the
+  Rules list.
+- **Rules can be written on the free pages only** (Sandbox, Marble Run
+  Studio, Science Lab, Level Creator). A level made in the Level Creator
+  keeps its rules; whoever plays it can read them but not change them.
+  Players cannot add rules in puzzles or challenges.
+- **Buoyancy is now worked out from the real part of each shape that is
+  under water,** and pushes up at the middle of that part. A loaded raft
+  tips, a wide hull rights itself, and a log bridge sinks under too much
+  weight. Before, it used the box around each shape and could not right
+  anything. Wind and fans push only on the part of a thing above water.
+- **Two more worlds, ten puzzles, not five worlds.** World 4, Contraption
+  Factory (conveyor, gears and a winch, a switch and a hatch, a lift on a
+  pulley or slider, a relay of belts) and World 5, Splashwater Islands (a
+  log bridge, an overloaded raft, a star at the bottom of a well, a boat
+  with no engine, a lid to lift). Each has two recorded solutions that the
+  tests play through. Worlds 6 to 8 are not made: their physics exists (wind
+  and thrust, changing gravity, automation) but their puzzles do not.
+- **A fault found and fixed.** The properties panel had grown taller than a
+  laptop screen and did not scroll, so on a 768-pixel-high window the
+  Measure, Gravity and Wind sections added in the first half (and the lower
+  part of the Level Creator panel before that) could not be reached with a
+  mouse. The automated tests had not caught it because they scroll to a
+  button before clicking it. The panel now scrolls inside itself, and a test
+  checks that with the mouse wheel.
+- **Not verified by me:** real touch hardware (the two-step pulley gesture in
+  particular), and whether the rule sentences are understandable to a child.
 
 ## 13. Risks
 
