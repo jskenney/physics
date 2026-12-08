@@ -4,7 +4,7 @@ type Vec = [number, number];
 interface Game {
   camera: { worldToScreen(x: number, y: number): Vec };
   sim: { playing: boolean; steps: number; state(id: string): { x: number; y: number } | undefined };
-  store: { joint: string | null; selection: Set<string>; doc: { bodies: { id: string; kind: string; material: string; locked?: boolean; pose: { x: number; y: number } }[]; joints: { id: string; type: string; a: string; b: string | null; anchor: Vec; anchorB?: Vec; locked?: boolean; params?: { motor?: boolean; motorSpeed?: number; stiffness?: number } }[] } };
+  store: { joint: string | null; selection: Set<string>; doc: { bodies: { id: string; kind: string; material: string; locked?: boolean; pose: { x: number; y: number } }[]; joints: { id: string; type: string; a: string; b: string | null; anchor: Vec; anchorB?: Vec; locked?: boolean; params?: { motor?: boolean; motorSpeed?: number; stiffness?: number } }[]; automation?: { id: string; locked?: boolean }[] } };
   sound: { played: Record<string, number> };
   progress(): { levels: Record<string, { solved: number; bestPieces: number }>; unaided: string[]; achievements: Record<string, number> };
 }
@@ -12,7 +12,7 @@ const game = (page: Page) => page.evaluateHandle(() => (window as unknown as { _
 const mine = async (page: Page) => (await game(page)).evaluate((g) => g.store.doc.bodies.filter((b) => !b.locked));
 const parts = async (page: Page) => (await game(page)).evaluate((g) => g.store.doc.joints.filter((j) => !j.locked));
 const KEY = 'physics-workshop:v1:progress';
-const LEVELS = ['w1-01', 'w1-02', 'w1-03', 'w1-04', 'w1-05', 'w1-06', 'w1-07', 'w1-08', 'w1-09', 'w1-10', 'w2-01', 'w2-02', 'w2-03', 'w2-04', 'w2-05', 'w2-06', 'w2-07', 'w2-08', 'w3-01', 'w3-02', 'w3-03', 'w3-04', 'w3-05', 'w3-06', 'w4-01', 'w4-02', 'w4-03', 'w4-04', 'w4-05', 'w5-01', 'w5-02', 'w5-03', 'w5-04', 'w5-05'];
+const LEVELS = ['w1-01', 'w1-02', 'w1-03', 'w1-04', 'w1-05', 'w1-06', 'w1-07', 'w1-08', 'w1-09', 'w1-10', 'w2-01', 'w2-02', 'w2-03', 'w2-04', 'w2-05', 'w2-06', 'w2-07', 'w2-08', 'w3-01', 'w3-02', 'w3-03', 'w3-04', 'w3-05', 'w3-06', 'w4-01', 'w4-02', 'w4-03', 'w4-04', 'w4-05', 'w5-01', 'w5-02', 'w5-03', 'w5-04', 'w5-05', 'w6-01', 'w6-02', 'w6-03', 'w6-04', 'w6-05', 'w7-01', 'w7-02', 'w7-03', 'w7-04', 'w7-05', 'w8-01', 'w8-02', 'w8-03', 'w8-04', 'w8-05'];
 
 async function open(page: Page, hash = '') {
   await page.goto(`./${hash}`);
@@ -58,8 +58,8 @@ test('the menu leads to every mode, and a new player has only the first puzzle o
     await expect(page).toHaveURL(new RegExp(`${hash}$`));
   }
   await expect(page.locator('a.node')).toHaveCount(1);
-  await expect(page.locator('.node.locked')).toHaveCount(33);
-  await expect(page.locator('h3.world')).toHaveText(['World 1: Doodle Meadows', 'World 2: Tinker Town', 'World 3: Bridgewood Valley', 'World 4: Contraption Factory', 'World 5: Splashwater Islands']);
+  await expect(page.locator('.node.locked')).toHaveCount(48);
+  await expect(page.locator('h3.world')).toHaveText(['World 1: Doodle Meadows', 'World 2: Tinker Town', 'World 3: Bridgewood Valley', 'World 4: Contraption Factory', 'World 5: Splashwater Islands', 'World 6: Skybound Kingdom', 'World 7: Cosmic Sketchbook', 'World 8: Grand Inventor’s Laboratory']);
   // A locked puzzle cannot be opened by typing its address either.
   await open(page, '#/level/w1-07');
   await expect(page).toHaveURL(/#\/map$/);
@@ -168,12 +168,14 @@ for (const id of LEVELS) {
     await page.locator('#hint-button').click();
     await page.locator('#hint-more').click();
     await page.locator('#hint-more').click();
-    expect((await mine(page)).length + (await parts(page)).length).toBeGreaterThan(0);
+    // Something has been put there: drawings, parts, or (in the last world) rules.
+    const written = await (await game(page)).evaluate((g) => (g.store.doc.automation ?? []).filter((r) => !r.locked).length);
+    expect((await mine(page)).length + (await parts(page)).length + written).toBeGreaterThan(0);
     await page.locator('#speed').selectOption('2');
     await page.locator('#play').click();
     await expect(solvedCard(page)).toBeVisible({ timeout: 30_000 });
     const next = page.locator('#win-next');
-    if (id === 'w5-05') await expect(next).toBeHidden();
+    if (id === 'w8-05') await expect(next).toBeHidden();
     else {
       await next.click();
       await expect(page).toHaveURL(new RegExp(`#/level/${LEVELS[LEVELS.indexOf(id) + 1]}$`));

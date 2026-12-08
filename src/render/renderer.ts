@@ -466,9 +466,40 @@ export class Renderer {
     ctx.restore();
   }
 
+  /** The letter of its signal beside every motor and slider that works on one, lit while the signal is on. */
+  private drawWaits(f: Frame): void {
+    const { ctx, camera: cam } = this;
+    for (const j of f.doc.joints) {
+      const signal = j.params?.waitFor;
+      if (!j.params?.motor || signal === undefined) continue;
+      const body = f.doc.bodies.find((b) => b.id === j.a);
+      const at = body ? toWorld(f.poseOf(body.id) ?? body.pose, toLocal(body.pose, j.anchor)) : j.anchor;
+      const [x, y] = cam.worldToScreen(at[0], at[1]);
+      if (x < -30 || y < -30 || x > cam.width + 30 || y > cam.height + 30) continue;
+      const lit = f.signals?.[signal] ?? false;
+      const colour = SIGNAL_COLORS[signal]!;
+      ctx.save();
+      ctx.translate(x + 13, y - 13);
+      ctx.beginPath();
+      ctx.arc(0, 0, 8, 0, Math.PI * 2);
+      ctx.fillStyle = lit ? colour : '#fffaf0';
+      ctx.fill();
+      ctx.lineWidth = 2 * this.bold;
+      ctx.strokeStyle = lit ? '#fffaf0' : colour;
+      ctx.stroke();
+      ctx.fillStyle = lit ? '#fffaf0' : colour;
+      ctx.font = '700 10px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(SIGNAL_NAMES[signal]!, 0, 0.5);
+      ctx.restore();
+    }
+  }
+
   /** A badge on every special part: its arrow or its signal letter, and its name while building. */
   private drawRoles(f: Frame): void {
     this.drawLinks(f);
+    this.drawWaits(f);
     const { ctx, camera: cam } = this;
     const dark = this.theme.id === 'chalk';
     for (const body of f.doc.bodies) {

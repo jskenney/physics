@@ -12,6 +12,10 @@ import { WORLD2 } from '../src/levels/world2';
 import { WORLD3 } from '../src/levels/world3';
 import { WORLD4 } from '../src/levels/world4';
 import { WORLD5 } from '../src/levels/world5';
+import { WORLD6 } from '../src/levels/world6';
+import { WORLD7 } from '../src/levels/world7';
+import { WORLD8 } from '../src/levels/world8';
+import { pieces, rule } from '../src/levels/kit';
 import { CHALLENGES, INVENTIONS } from '../src/save/progress';
 import { Simulation } from '../src/sim/simulation';
 import type { LevelDef } from '../src/levels/kit';
@@ -20,7 +24,7 @@ import type { BodyState } from '../src/physics/adapter';
 import { createPlanckWorld } from '../src/physics/planck';
 import { emptyScene, MINE, validateScene, type GoalDef } from '../src/scene/schema';
 
-const LEVELS = [...WORLD1, ...WORLD2, ...WORLD3, ...WORLD4, ...WORLD5];
+const LEVELS = [...WORLD1, ...WORLD2, ...WORLD3, ...WORLD4, ...WORLD5, ...WORLD6, ...WORLD7, ...WORLD8];
 
 describe('Adventure levels', () => {
   it('has ten levels in World 1, eight in World 2, six in World 3 and five each in Worlds 4 and 5, numbered in order with unique ids', () => {
@@ -32,13 +36,57 @@ describe('Adventure levels', () => {
     expect(WORLD5).toHaveLength(5);
     for (const l of WORLD4) expect(l.world).toBe(4);
     for (const l of WORLD5) expect(l.world).toBe(5);
-    expect(new Set(LEVELS.map((l) => l.id)).size).toBe(34);
+    [WORLD6, WORLD7, WORLD8].forEach((w, i) => {
+      expect(w).toHaveLength(5);
+      for (const l of w) {
+        expect(l.world).toBe(6 + i);
+        expect(l.id.startsWith(`w${6 + i}-`)).toBe(true);
+      }
+    });
+    expect(new Set(LEVELS.map((l) => l.id)).size).toBe(49);
     LEVELS.forEach((l, i) => expect(l.number).toBe(i + 1));
     for (const l of WORLD1) expect(l.world).toBe(1);
     for (const l of WORLD2) expect(l.world).toBe(2);
   });
 
   for (const level of LEVELS) checkLevel(level, 2);
+});
+
+describe('worlds with their own gravity, wind and rules', () => {
+  it('World 7 has the gravity its puzzles talk about, and nowhere else does', () => {
+    expect(WORLD7.map((l) => Math.abs(l.scene().world.gravity[1]))).toEqual([1.6, 0, 0, 24, 0]);
+    for (const l of [...WORLD1, ...WORLD2, ...WORLD3, ...WORLD4, ...WORLD5, ...WORLD6, ...WORLD8]) expect(l.scene().world.gravity, l.id).toEqual([0, -9.8]);
+    expect(WORLD6[0]!.scene().world.wind).toBe(2);
+  });
+  it('every World 8 puzzle lets the player write rules, and the machinery in it is the level\'s own', () => {
+    for (const l of WORLD8) {
+      expect(l.rules.auto, l.id).toBe(true);
+      const doc = l.scene();
+      expect(doc.joints.every((j) => j.locked), l.id).toBe(true);
+      expect(doc.automation ?? [], l.id).toEqual([]);
+    }
+    for (const l of LEVELS.filter((x) => x.world !== 8)) expect(l.rules.auto, l.id).toBeUndefined();
+  });
+  it('in World 8 the wrong rule is a wrong answer: the order and the timing matter', () => {
+    const tryRules = (level: LevelDef, write: () => void) => attempt(level, pieces(() => (write(), []))(), createPlanckWorld, 25).solved;
+    // Wait For It: sending the lift up at once leaves the crate behind.
+    expect(tryRules(WORLD8[1]!, () => rule({ on: 0 }, 'on', 1))).toBe(false);
+    // Third Time Lucky: lifting the bridge at once puts the wrong crate in the bin; lifting it after one crate does too.
+    expect(tryRules(WORLD8[2]!, () => rule({ on: 2 }, 'on', 1))).toBe(false);
+    expect(tryRules(WORLD8[2]!, () => rule({ on: 0 }, 'on', 1))).toBe(false);
+    // Both Aboard: going up as soon as the first crate arrives leaves the second behind.
+    expect(tryRules(WORLD8[3]!, () => rule({ on: 0 }, 'on', 2))).toBe(false);
+    // The Grand Machine: raising the lift before the ball is on it, or never lifting the gate.
+    expect(tryRules(WORLD8[4]!, () => (rule({ on: 0 }, 'on', 1), rule({ on: 0 }, 'on', 2), rule({ on: 0 }, 'on', 3)))).toBe(false);
+    expect(tryRules(WORLD8[4]!, () => (rule({ on: 0 }, 'on', 1), rule({ on: 1 }, 'on', 2, 3)))).toBe(false);
+  });
+  it('Heavy Lifting: a wooden thruster the same size as the foam one cannot lift itself on the giant planet', () => {
+    const level = WORLD7[3]!;
+    const foam = level.solutions[1]!.build();
+    const wood = { ...foam, bodies: foam.bodies.map((b) => ({ ...b, material: 'wood' })) };
+    expect(attempt(level, foam, createPlanckWorld, 10).solved).toBe(true);
+    expect(attempt(level, wood, createPlanckWorld, 10).solved).toBe(false);
+  });
 });
 
 describe('Inventor Workshop challenges', () => {
@@ -190,6 +238,8 @@ function checkLevel(level: LevelDef, solutions: number) {
           const gears = new Set(build.bodies.filter((b) => b.props?.role === 'gear').map((b) => b.id));
           const allowed = (j: { type: string; a: string; params?: { motor?: boolean } }) => (j.type === 'weld' ? ['weld'] : j.type === 'revolute' ? (j.params?.motor ? ['motor'] : gears.has(j.a) ? ['gear'] : ['pin', 'wheel']) : [j.type]);
           for (const j of build.joints) expect(level.rules.tools.some((t) => allowed(j).includes(t)), `${level.id}: ${j.type}`).toBe(true);
+          // Rules only where the level lets the player write them.
+          if (build.rules?.length) expect(level.rules.auto, `${level.id}: rules`).toBe(true);
           // Nothing is built outside the dashed box, where there is one.
           expect(breach(level.rules, withPieces(level, build), withPieces(level, NO_BUILD)), `${level.id}: ${s.name}`).toBeNull();
           expect(() => validateScene(withPieces(level, build))).not.toThrow();

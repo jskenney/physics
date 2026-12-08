@@ -1,11 +1,13 @@
 import type { ToolId } from '../core/settings';
 import { makeCircle, makeLine, makePolygon, makeRect, type StrokeResult } from '../drawing/stroke';
-import { emptyScene, MINE, type BodyDef, type GoalDef, type JointDef, type Role, type SceneDoc, type Vec } from '../scene/schema';
+import { emptyScene, MINE, type AutoRule, type BodyDef, type GoalDef, type JointDef, type Role, type SceneDoc, type Vec } from '../scene/schema';
 
 /** What a player adds to a level: drawings and the parts joining them. */
 export interface Build {
   bodies: BodyDef[];
   joints: JointDef[];
+  /** Automation rules the player writes, where a level lets them. */
+  rules?: AutoRule[];
 }
 
 export interface Solution {
@@ -31,6 +33,8 @@ export interface LevelDef {
     roles?: Role[];
     /** The player may also draw fixed pieces and decoration. */
     fixed?: boolean;
+    /** The player may write automation rules. */
+    auto?: boolean;
     /** Where the player's things must be when built, if not anywhere. */
     area?: { minX: number; minY: number; maxX: number; maxY: number };
   };
@@ -113,14 +117,21 @@ const sid = () => `s${++n}`;
 const jid = () => `sj${++jn}`;
 /** Start numbering a solution's pieces. Parts made by the helpers below are collected automatically. */
 let parts: JointDef[] = [];
+let written: AutoRule[] = [];
 export function pieces(make: () => BodyDef[]): () => Build {
   return () => {
     n = 0;
     jn = 0;
     parts = [];
+    written = [];
     const bodies = make();
-    return { bodies, joints: parts };
+    return { bodies, joints: parts, ...(written.length ? { rules: written } : {}) };
   };
+}
+
+/** A rule the player writes: WHEN this THEN wait THEN that. */
+export function rule(when: AutoRule['when'], then: AutoRule['then'], signal: number, wait = 0, more: Pick<AutoRule, 'join' | 'also'> = {}): void {
+  written.push({ id: `sr${written.length + 1}`, when, ...more, wait, then, signal });
 }
 
 export const plank = (a: Vec, b: Vec, material = 'wood', thickness = 0.16): BodyDef => fromResult(makeLine(a, b, thickness), sid(), { kind: 'dynamic', material });

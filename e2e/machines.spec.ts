@@ -308,6 +308,42 @@ test.describe('automation rules', () => {
     expect((await doc(page)).rules).toHaveLength(1);
   });
 
+  test('a puzzle that is about rules lets the player write them, keeps them, and is solved by them', async ({ page }) => {
+    await page.goto('./');
+    const all = Array.from({ length: 8 }, (_w, w) => Array.from({ length: 10 }, (_n, n) => `w${w + 1}-${String(n + 1).padStart(2, '0')}`)).flat();
+    await page.evaluate((solved) => localStorage.setItem('physics-workshop:v1:progress', JSON.stringify({ levels: Object.fromEntries(solved.map((id) => [id, { solved: 1, bestPieces: 2, bestTime: 5 }])), unaided: [], achievements: {}, drawn: 0, parts: 0, inventions: [], marbles: 0 })), all);
+    await page.evaluate(() => localStorage.setItem('physics-workshop:v1:prefs', JSON.stringify({ sound: true, complexity: 'little', theme: 'sketchbook', contrast: false, bigButtons: false, reduceMotion: null })));
+    await page.reload();
+    await open(page, '#/level/w8-01');
+    await expect(page.locator('#title')).toContainText('Missing Link');
+    // Even at the Little Inventor level, where the free pages do not offer rules: no puzzle is ever locked out.
+    await expect(page.locator('#rules-button')).toBeVisible();
+    await expect(page.locator('#science')).toBeHidden();
+    // Nothing happens without a rule: the weight presses A, and the hatch stays shut.
+    await play(page, 4);
+    expect(await (await game(page)).evaluate((g) => g.sim.signals().slice(0, 2))).toEqual([true, false]);
+    await expect(page.locator('#win')).toBeHidden();
+    await page.locator('[data-act="reset"]').click();
+    await page.locator('#rules-button').click();
+    await page.locator('#rule-add').click();
+    // The rule a new one starts as is the very one this puzzle needs: When A is on, turn on B.
+    await expect(page.locator('[data-rule="0"] [data-field="when"]')).toHaveValue('on:0');
+    await expect(page.locator('[data-rule="0"] [data-field="signal"]')).toHaveValue('1');
+    await page.locator('[data-act="closeRules"]').click();
+    await page.waitForTimeout(450);
+    await page.reload();
+    await page.waitForFunction(() => !!(window as unknown as { __workshop?: unknown }).__workshop);
+    await expect(page.locator('#rules-count')).toHaveText('Rules (1)');
+    await page.locator('#play').click();
+    await expect(page.locator('#win')).toBeVisible({ timeout: 20_000 });
+    await page.locator('[data-act="winClose"]').click();
+    await page.locator('[data-act="reset"]').click();
+    await page.locator('[data-act="clear"]').click();
+    expect((await doc(page)).rules).toHaveLength(0);
+    await page.locator('[data-act="undo"]').click();
+    expect((await doc(page)).rules).toHaveLength(1);
+  });
+
   test('rules are not offered in puzzles, nor at the Little Inventor level', async ({ page }) => {
     await open(page, '#/level/w1-01');
     await expect(page.locator('#auto-only')).toBeHidden();
@@ -319,10 +355,10 @@ test.describe('automation rules', () => {
 });
 
 test.describe('new worlds', () => {
-  test('the map shows five worlds and 34 puzzles, and the Level Creator offers the new parts', async ({ page }) => {
+  test('the map shows eight worlds and 49 puzzles, and the Level Creator offers the new parts', async ({ page }) => {
     await open(page, '#/map');
-    await expect(page.locator('h3.world')).toHaveText(['World 1: Doodle Meadows', 'World 2: Tinker Town', 'World 3: Bridgewood Valley', 'World 4: Contraption Factory', 'World 5: Splashwater Islands']);
-    await expect(page.locator('[data-level]')).toHaveCount(34);
+    await expect(page.locator('h3.world')).toHaveText(['World 1: Doodle Meadows', 'World 2: Tinker Town', 'World 3: Bridgewood Valley', 'World 4: Contraption Factory', 'World 5: Splashwater Islands', 'World 6: Skybound Kingdom', 'World 7: Cosmic Sketchbook', 'World 8: Grand Inventor’s Laboratory']);
+    await expect(page.locator('[data-level]')).toHaveCount(49);
     await open(page, '#/creator');
     await expect(page.locator('[data-level-part]')).toHaveCount(9);
     for (const t of ['gear', 'pulley', 'slider']) await expect(page.locator(`[data-level-part="${t}"]`)).toBeAttached();

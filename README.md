@@ -8,11 +8,10 @@ A web game where you draw shapes and they become physical objects.
 
 ## Status
 
-Milestones 1 to 5 are in place, except for the last three Adventure worlds.
-Milestones 1 to 3 were the planned version 1; Milestone 4 added breakable
+Milestones 1 to 5 are in place. Milestones 1 to 3 were the planned version 1; Milestone 4 added breakable
 materials, special parts, four more modes and a machine library; Milestone 5
 added forces that act at a distance, measuring, looking back over a run, the
-Science Lab, gears, pulleys, sliders, automation rules and two more worlds.
+Science Lab, gears, pulleys, sliders, automation rules and five more worlds.
 
 **Sandbox.** Draw freehand lines and closed shapes that become physical
 objects, use line, box, circle and multi-corner shape tools, choose moving /
@@ -65,11 +64,14 @@ try and an explanation: falling, friction, bouncing, pendulums, balance,
 floating, magnets, wind, thrust and gravity. Everything in them can be
 changed and run again.
 
-**Adventure.** 34 puzzles in five worlds: Doodle Meadows (drawing, gravity
+**Adventure.** 49 puzzles in eight worlds: Doodle Meadows (drawing, gravity
 and ramps), Tinker Town (wheels, pins, glue, motors and ropes), Bridgewood
 Valley (bridges, hanging ropes and counterweights), Contraption Factory
-(conveyors, gears, lifts and chain reactions) and Splashwater Islands
-(floating, sinking and crossing water). Each has more than one
+(conveyors, gears, lifts and chain reactions), Splashwater Islands
+(floating, sinking and crossing water), Skybound Kingdom (wind, thrust and
+balance), Cosmic Sketchbook (the Moon, a giant planet and empty space) and
+the Grand Inventor's Laboratory (where the player writes the automation
+rules that run ready-built machines). Each has more than one
 solution, and the game judges them from the real physics. There is a world map
 (solving a puzzle opens the next two), free three-step hints (words, a sketch,
 a worked example you can undo), a solved screen, and an Inventor's Notebook
@@ -102,9 +104,7 @@ scenes, in the browser or as files.
 Chalkboard); high contrast, bigger buttons and less motion; and three
 complexity levels. Progress and settings are kept in this browser.
 
-Still to come from Milestone 5 are Adventure worlds 6 to 8 (wind and flight,
-changing gravity, and automation). After that is Milestone 6, polish (see
-[DESIGN.md](DESIGN.md) §12).
+Next, when wanted, is Milestone 6, polish (see [DESIGN.md](DESIGN.md) §12).
 
 ## Publishing
 

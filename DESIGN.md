@@ -892,6 +892,40 @@ visual automation and further worlds are the second half.
 - **Not verified by me:** real touch hardware (the two-step pulley gesture in
   particular), and whether the rule sentences are understandable to a child.
 
+**Milestone 5, Worlds 6 to 8**
+
+- **Fifteen more puzzles, five a world,** each with two recorded solutions
+  that the tests play through, and a check that it does not solve itself.
+  World 6, Skybound Kingdom: a wagon and a sail, an updraught, a beam that
+  must not tip, a lift by thrust, a cable car. World 7, Cosmic Sketchbook:
+  the Moon (gravity 1.6), empty space (no gravity, three puzzles) and a giant
+  planet (gravity 24). World 8, Grand Inventor's Laboratory: five machines
+  that are already built and need rules.
+- **World 8 lets the player write rules,** which no other puzzle does. A
+  level can now say so (`auto`), its rules are saved with the attempt, and
+  the worked example writes them. This holds at the Little Inventor level
+  too, where the free pages hide rules, so that no puzzle is locked out. In
+  World 8 a wrong rule is a wrong answer: tests check that sending the lift
+  up at once, opening the bridge after one crate instead of two, and so on,
+  all fail.
+- **Rolling resistance now follows gravity.** It was a fixed amount, which
+  on the Moon was enough to stop a ball rolling down a hill at all. It is
+  now in proportion to gravity (unchanged on Earth, a sixth on the Moon,
+  none in empty space).
+- **A timer that is only a decoration now keeps time.** The clocks on the
+  walls of Worlds 4 and 8 are such timers.
+- **Parts that work on a signal show its letter,** lit while the signal is
+  on, so the machines in World 8 can be read.
+- **What the worlds are not.** The brief's world names suggest flight and
+  orbits; these are small puzzles about one idea each. There is no orbital
+  gravity (gravity is one direction for the whole page), and "Moon Hop" is
+  solved by bridging or filling the crater, not by a ramp jump, because a
+  ball loses too much speed on a drawn ramp for that to be a fair answer.
+  In "Both Aboard" a rule on the second sensor alone also works; the puzzle
+  teaches "and" but does not force it.
+- **Not verified by me:** how hard these fifteen are for a child. I tuned
+  them so that my recorded answers work, not by watching anyone play.
+
 ## 13. Risks
 
 | Risk | Mitigation |

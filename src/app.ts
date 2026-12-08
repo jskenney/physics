@@ -16,6 +16,9 @@ import { WORLD2 } from './levels/world2';
 import { WORLD3 } from './levels/world3';
 import { WORLD4 } from './levels/world4';
 import { WORLD5 } from './levels/world5';
+import { WORLD6 } from './levels/world6';
+import { WORLD7 } from './levels/world7';
+import { WORLD8 } from './levels/world8';
 import { allMaterials, getMaterial } from './materials/registry';
 import { ChainLog, HAPPENINGS } from './objectives/chain';
 import { Evaluator } from './objectives/evaluator';
@@ -39,7 +42,7 @@ const TOOL_KEYS: Record<string, ToolId> = {
   Digit1: 'crayon', Digit2: 'line', Digit3: 'rect', Digit4: 'circle', Digit5: 'polygon', Digit6: 'select', Digit7: 'eraser',
 };
 
-const LEVELS = [...WORLD1, ...WORLD2, ...WORLD3, ...WORLD4, ...WORLD5];
+const LEVELS = [...WORLD1, ...WORLD2, ...WORLD3, ...WORLD4, ...WORLD5, ...WORLD6, ...WORLD7, ...WORLD8];
 const ORDER = LEVELS.map((l) => l.id);
 const LITTLE_TOOLS: ToolId[] = ['crayon', 'circle', 'select', 'eraser', 'wheel', 'pin'];
 const ALL_TOOLS: ToolId[] = [...DRAW_TOOLS, ...PART_TOOLS];
@@ -201,11 +204,13 @@ export function startApp(root: HTMLElement) {
     clear() {
       const ids = new Set(clearable(store.doc).map((b) => b.id));
       const parts = new Set(userJoints(store.doc).map((j) => j.id));
-      const rules = session ? 0 : (store.doc.automation ?? []).length;
+      // The player's own rules go too; a level's rules stay.
+      const kept = (store.doc.automation ?? []).filter((r) => r.locked || !rulesEditable());
+      const rules = (store.doc.automation ?? []).length - kept.length;
       if (ids.size + parts.size + rules === 0) return;
       sim.reset();
       const { automation: _gone, ...rest } = removeJoints(removeBodies(store.doc, ids), parts);
-      store.commit(session ? { ...rest, ...(store.doc.automation ? { automation: store.doc.automation } : {}) } : rest);
+      store.commit(kept.length ? { ...rest, automation: kept } : rest);
       ui.toast('Page cleared. Undo brings it back.');
     },
     zoom(factor) {
@@ -286,6 +291,7 @@ export function startApp(root: HTMLElement) {
       if (rules.length >= MAX_RULES) return ui.toast(`There is room for ${MAX_RULES} rules.`);
       let n = 1;
       while (rules.some((r) => r.id === `r${n}`)) n++;
+      // A level's own rules count towards the room there is.
       store.commit({ ...store.doc, automation: [...rules, { id: `r${n}`, when: { on: 0 }, wait: 0, then: 'on', signal: 1 }] });
     },
     setRule(index, rule) {
@@ -403,7 +409,9 @@ export function startApp(root: HTMLElement) {
         session.ghost = [];
         sim.reset();
         store.select([]);
-        store.commit({ ...store.doc, bodies: [...store.doc.bodies.filter((b) => b.locked), ...answer.bodies], joints: [...store.doc.joints.filter((j) => j.locked), ...answer.joints] });
+        const rules = [...(store.doc.automation ?? []).filter((r) => r.locked), ...(answer.rules ?? [])];
+        const { automation: _old, ...rest } = store.doc;
+        store.commit({ ...rest, bodies: [...store.doc.bodies.filter((b) => b.locked), ...answer.bodies], joints: [...store.doc.joints.filter((j) => j.locked), ...answer.joints], ...(rules.length ? { automation: rules } : {}) });
       }
       showHint();
     },
@@ -451,7 +459,7 @@ export function startApp(root: HTMLElement) {
   };
 
   /** Automation rules can be written on the free pages, not in puzzles or challenges. */
-  const rulesEditable = () => !session && prefs.complexity !== 'little';
+  const rulesEditable = () => (session ? !!session.level.rules.auto : prefs.complexity !== 'little');
 
   /** What the trail and the graph are about: the player's choice, or failing that the first moving thing they could have made. */
   function following(): BodyDef | null {
@@ -466,8 +474,8 @@ export function startApp(root: HTMLElement) {
       step <= 1
         ? { text: session.level.hint, more: 'Show me a sketch' }
         : step === 2
-          ? { text: `${session.level.hint} The dashed blue lines show one way to do it. There are others!`, more: 'Build it for me' }
-          : { text: 'One way to do it is on the page. Press Play to watch it work. Undo brings your own drawings back.', more: null },
+          ? { text: session.ghost.length ? `${session.level.hint} The dashed blue lines show one way to do it. There are others!` : `${session.level.hint} One way needs nothing drawn at all, only rules. There are others!`, more: 'Build it for me' }
+          : { text: (store.doc.automation ?? []).some((r) => !r.locked) ? 'One way to do it is set up: its rules are under Rules in the panel. Press Play to watch it work. Undo brings your own work back.' : 'One way to do it is on the page. Press Play to watch it work. Undo brings your own drawings back.', more: null },
     );
   }
 
@@ -684,6 +692,7 @@ export function startApp(root: HTMLElement) {
             creator: null,
             lab: null,
             world: false,
+            auto: !!session.level.rules.auto,
           }
         : page === 'marbles'
           ? {
@@ -700,13 +709,13 @@ export function startApp(root: HTMLElement) {
               hints: false,
               creator: null,
               lab: null,
-              world: true,
+              world: true, auto: prefs.complexity !== 'little',
             }
           : page === 'creator'
-            ? { title: 'Level Creator', back: { href: '#/', label: 'Menu' }, goal: describeGoals(store.doc), pieces: null, chain: chainView(), kinds: true, puzzle: false, scenes: true, machines: true, marbles: null, hints: false, creator: creatorView(), lab: null, world: true }
+            ? { title: 'Level Creator', back: { href: '#/', label: 'Menu' }, goal: describeGoals(store.doc), pieces: null, chain: chainView(), kinds: true, puzzle: false, scenes: true, machines: true, marbles: null, hints: false, creator: creatorView(), lab: null, world: true, auto: prefs.complexity !== 'little' }
             : page === 'lab'
-              ? { title: 'Science Lab', back: { href: '#/', label: 'Menu' }, goal: experiment(labId)!.question, pieces: null, chain: chainView(), kinds: true, puzzle: false, scenes: true, machines: true, marbles: null, hints: false, creator: null, lab: experiment(labId)!, world: true }
-          : { title: 'Sandbox', back: { href: '#/', label: 'Menu' }, goal: null, pieces: null, chain: chainView(), kinds: true, puzzle: false, scenes: true, machines: true, marbles: null, hints: false, creator: null, lab: null, world: true },
+              ? { title: 'Science Lab', back: { href: '#/', label: 'Menu' }, goal: experiment(labId)!.question, pieces: null, chain: chainView(), kinds: true, puzzle: false, scenes: true, machines: true, marbles: null, hints: false, creator: null, lab: experiment(labId)!, world: true, auto: prefs.complexity !== 'little' }
+          : { title: 'Sandbox', back: { href: '#/', label: 'Menu' }, goal: null, pieces: null, chain: chainView(), kinds: true, puzzle: false, scenes: true, machines: true, marbles: null, hints: false, creator: null, lab: null, world: true, auto: prefs.complexity !== 'little' },
       rules: store.doc.automation ?? [],
       measure,
       following: describe(following()),
@@ -755,7 +764,7 @@ export function startApp(root: HTMLElement) {
     clearTimeout(saveTimer);
     saveTimer = 0;
     if (session?.custom) return;
-    if (session) storage.set(`level:${session.level.id}`, JSON.stringify({ bodies: userBodies(store.doc), joints: userJoints(store.doc) }));
+    if (session) storage.set(`level:${session.level.id}`, JSON.stringify({ bodies: userBodies(store.doc), joints: userJoints(store.doc), rules: (store.doc.automation ?? []).filter((r) => !r.locked) }));
     else if (page === 'creator') storage.set('creator', JSON.stringify(store.doc));
     else if (page === 'lab') storage.set('lab', JSON.stringify({ doc: store.doc, id: labId }));
     else if (page === 'marbles') storage.set('marbles', JSON.stringify({ doc: store.doc, count: run.count, gap: run.gap }));
@@ -804,8 +813,10 @@ export function startApp(root: HTMLElement) {
       const known = new Set([...taken, ...bodies.map((b) => b.id)]);
       const fixed = new Set(base.joints.map((j) => j.id));
       const joints = (saved.joints ?? []).filter((j) => j && !j.locked && !fixed.has(j.id) && known.has(j.a) && (j.b === null || known.has(j.b)));
-      validateScene({ ...base, bodies: [...base.bodies, ...bodies], joints: [...base.joints, ...joints] });
-      return { bodies, joints };
+      const own = new Set((base.automation ?? []).map((r) => r.id));
+      const rules = level.rules.auto ? (saved.rules ?? []).filter((r) => r && !r.locked && !own.has(r.id)) : [];
+      validateScene({ ...base, bodies: [...base.bodies, ...bodies], joints: [...base.joints, ...joints], ...(rules.length || base.automation ? { automation: [...(base.automation ?? []), ...rules] } : {}) });
+      return { bodies, joints, rules };
     } catch {
       return { bodies: [], joints: [] };
     }
@@ -861,7 +872,8 @@ export function startApp(root: HTMLElement) {
     session = { level, set, custom, hintStep: 0, celebrated: false, ghost: [] };
     sim.reset();
     const mine = custom ? { bodies: [], joints: [] } : savedPieces(level, base);
-    store.load({ ...base, bodies: [...base.bodies, ...mine.bodies], joints: [...base.joints, ...mine.joints] });
+    const rules = [...(base.automation ?? []), ...(mine.rules ?? [])];
+    store.load({ ...base, bodies: [...base.bodies, ...mine.bodies], joints: [...base.joints, ...mine.joints], ...(rules.length ? { automation: rules } : {}) });
     settings.kind = 'dynamic';
     fitTools();
     fit();

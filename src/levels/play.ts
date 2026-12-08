@@ -19,7 +19,8 @@ export interface Attempt {
 /** A level's scene with the player's objects added. */
 export function withPieces(level: LevelDef, build: Build): SceneDoc {
   const doc = level.scene();
-  return { ...doc, bodies: [...doc.bodies, ...build.bodies], joints: [...doc.joints, ...build.joints] };
+  const rules = [...(doc.automation ?? []), ...(build.rules ?? [])];
+  return { ...doc, bodies: [...doc.bodies, ...build.bodies], joints: [...doc.joints, ...build.joints], ...(rules.length ? { automation: rules } : {}) };
 }
 
 /** Run an attempt at a level with no display: the same physics and the same judge as the game. */

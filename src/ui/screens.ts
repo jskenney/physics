@@ -46,6 +46,9 @@ const WORLDS = [
   { n: 3, name: 'Bridgewood Valley', about: 'Bridges, hanging ropes and weights that lift.' },
   { n: 4, name: 'Contraption Factory', about: 'Conveyor belts, gears, lifts, and one thing setting off the next.' },
   { n: 5, name: 'Splashwater Islands', about: 'What floats, what sinks, and how to cross water.' },
+  { n: 6, name: 'Skybound Kingdom', about: 'Islands in the sky: wind, thrust and keeping things steady.' },
+  { n: 7, name: 'Cosmic Sketchbook', about: 'The Moon, a giant planet, and empty space where nothing falls.' },
+  { n: 8, name: 'Grand Inventor’s Laboratory', about: 'The machines are built. You write the rules that say when each one goes.' },
 ];
 
 const COMPLEXITY: { id: Complexity; label: string; about: string }[] = [

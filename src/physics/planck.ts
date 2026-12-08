@@ -683,13 +683,15 @@ class PlanckWorld implements PhysicsWorld {
   }
 
   step(dt: number): void {
+    // Rolling resistance comes from weight pressing on the ground: less on the Moon, none with no gravity.
+    const resistance = (ROLLING_RESISTANCE * this.gravity.length()) / 9.8;
     for (const b of this.bodies.values()) {
       if (!b.isDynamic() || !b.isAwake() || !this.round.has(b)) continue;
       const w = b.getAngularVelocity();
       if (w === 0) continue;
       let touching = false;
       for (let c = b.getContactList(); c && !touching; c = c.next ?? null) touching = c.contact.isTouching();
-      if (touching) b.setAngularVelocity(Math.abs(w) <= ROLLING_RESISTANCE * dt ? 0 : w - Math.sign(w) * ROLLING_RESISTANCE * dt);
+      if (touching) b.setAngularVelocity(Math.abs(w) <= resistance * dt ? 0 : w - Math.sign(w) * resistance * dt);
     }
     this.knocks.clear();
     this.runPistons();

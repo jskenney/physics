@@ -113,8 +113,10 @@ export interface UiState {
     creator: { setup: LevelSetup; goals: string[]; chain: number; target: string } | null;
     /** Science Lab: the experiment on the page. */
     lab: Experiment | null;
-    /** Gravity and wind can be changed here, and automation rules written. */
+    /** Gravity and wind can be changed here. */
     world: boolean;
+    /** Automation rules can be written here. */
+    auto: boolean;
   };
   rules: AutoRule[];
   measure: Measure;
@@ -386,12 +388,12 @@ export function buildUi(root: HTMLElement, act: UiActions) {
               <button type="button" class="opt wide" data-act="delete" title="Delete (Del)">${icon('trash', 20)}<span>Delete</span></button>
             </div>
           </div>
+          <div id="auto-only">
+            <hr />
+            <h2>Automation</h2>
+            <div class="group"><button type="button" class="opt wide" data-act="rules" id="rules-button" title="Rules that turn signals on and off: WHEN this THEN that">${icon('motor', 20)}<span id="rules-count">Rules</span></button></div>
+          </div>
           <div id="science">
-            <div id="auto-only">
-              <hr />
-              <h2>Automation</h2>
-              <div class="group"><button type="button" class="opt wide" data-act="rules" id="rules-button" title="Rules that turn signals on and off: WHEN this THEN that">${icon('motor', 20)}<span id="rules-count">Rules</span></button></div>
-            </div>
             <hr />
             <h2>Measure</h2>
             <div class="group" role="group" aria-label="Measure">
@@ -904,7 +906,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     press('[data-toggle]', (el) => s.settings[el.dataset.toggle as 'tidy' | 'snap']);
     $<HTMLButtonElement>('[data-act="undo"]').disabled = !s.canUndo;
     $<HTMLButtonElement>('[data-act="redo"]').disabled = !s.canRedo;
-    $<HTMLButtonElement>('[data-act="clear"]').disabled = s.userBodies === 0 && !(page.world && s.rules.length > 0);
+    $<HTMLButtonElement>('[data-act="clear"]').disabled = s.userBodies === 0 && !(page.auto && s.rules.some((r) => !r.locked));
     $<HTMLButtonElement>('[data-act="reset"]').disabled = !s.live;
     $('#play').innerHTML = `${icon(s.playing ? 'pause' : 'play', 22)}<span>${s.playing ? 'Pause' : 'Play'}</span>`;
     const mode = $('#mode');
@@ -940,12 +942,12 @@ export function buildUi(root: HTMLElement, act: UiActions) {
       }
     }
     $('#science').hidden = s.complexity === 'little';
-    $('#auto-only').hidden = !page.world && s.rules.length === 0;
+    $('#auto-only').hidden = !page.auto && s.rules.length === 0;
     $('#rules-count').textContent = s.rules.length ? `Rules (${s.rules.length})` : 'Rules';
-    $('#rule-add').hidden = !page.world;
-    if (JSON.stringify(s.rules) !== JSON.stringify(shownRules) || rulesFrozen !== !page.world) {
+    $('#rule-add').hidden = !page.auto;
+    if (JSON.stringify(s.rules) !== JSON.stringify(shownRules) || rulesFrozen !== !page.auto) {
       shownRules = s.rules;
-      rulesFrozen = !page.world;
+      rulesFrozen = !page.auto;
       if (rulesDialog.open) renderRules(s.rules);
     }
     $('#world-only').hidden = !page.world;
