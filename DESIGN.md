@@ -1006,6 +1006,31 @@ Profiles, turn-taking, install / offline and performance are the second.
   that notes are scheduled, not what they sound like), any real device's
   voice, and whether the three tips are the right three for a child.
 
+**Melting ice (asked for after the first half of Milestone 6)**
+
+- **Ice melts by itself, from the moment Play is pressed.** Its surface
+  melts back at 6 mm a second all round, so a line 16 cm thick lasts about
+  13 seconds and a metre-wide block about 80. In water it goes up to three
+  times as fast, by how much of it is under. There is no heat source to
+  place and no temperature setting: melting is a property of ice, and works
+  as a natural timer (a prop that gives way, a bridge that will not last).
+- **What it does to the physics.** The body's real shape shrinks a few times
+  a second, so it gets lighter, sits lower, and lets go of what it was
+  holding. A box or ball loses the same from every side; a drawn line keeps
+  its length and loses thickness; a drawn outline shrinks towards its
+  middle. When less than 3 cm is left it is removed, and that counts as a
+  kind of happening in a chain reaction.
+- **What stays frozen.** Ice that is part of a puzzle's own scenery (so no
+  existing puzzle changed: every recorded solution still passes), ice given
+  a special behaviour (an ice trampoline, an ice planet), decoration, and
+  ice marked "cold" in a scene file, which the Thrust experiment uses for
+  its tracks. There is no button for "cold".
+- **Melting is part of the run, not of the construction.** Reset puts the
+  ice back, and nothing is ever removed from what the player built. No
+  meltwater is left behind: the ice simply goes.
+- **While looking back over a run,** ice is drawn at its full size until the
+  moment it vanished; the sizes in between are not remembered.
+
 ## 13. Risks
 
 | Risk | Mitigation |

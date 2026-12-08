@@ -204,7 +204,8 @@ export const EXPERIMENTS: Experiment[] = [
       });
       const light = sled('x-light', 'wood', 3.1);
       const heavy = sled('x-heavy', 'stone', 0.2);
-      return page([wall('x-track1', 'ice', 0, 0.1, 12.5, 0.1), wall('x-track2', 'ice', 0, 3, 12.5, 0.1), ...light.bodies, ...heavy.bodies], [light.joint, heavy.joint]);
+      // The tracks are kept cold: this experiment is about thrust, not about melting.
+      return page([wall('x-track1', 'ice', 0, 0.1, 12.5, 0.1, { props: { cold: true } }), wall('x-track2', 'ice', 0, 3, 12.5, 0.1, { props: { cold: true } }), ...light.bodies, ...heavy.bodies], [light.joint, heavy.joint]);
     },
   },
   {

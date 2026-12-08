@@ -53,6 +53,12 @@ joined to), a magnet (pulls steel) and water (light materials float, heavy
 ones sink). On free pages gravity can be set to none, Moon, Earth or a giant
 planet, and a steady wind can blow either way.
 
+**Melting ice.** Ice you draw melts once Play is pressed: it gets thinner
+and lighter until nothing is left, a thin line in a few seconds and a thick
+block in a minute or so, and about three times as fast in water. Whatever
+stood on it comes down. Reset brings it back. Ice that is part of a puzzle's
+own scenery stays frozen.
+
 **Planets.** One more behaviour in the Special list: a planet pulls
 everything towards its middle, harder the closer it is, so things thrown
 past it curve, and thrown at the right speed they go round and round. A

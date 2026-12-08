@@ -23,6 +23,10 @@ export class Simulation {
   onReset: (() => void) | null = null;
   /** Things that have broken in this run, and the loose pieces that replaced each. */
   readonly broken = new Map<string, BodyDef[]>();
+  /** Ice that has melted in this run: each piece as it is now, or null once it has melted away. */
+  readonly melted = new Map<string, BodyDef | null>();
+  /** Goes up every time any ice changes shape. */
+  meltCount = 0;
   /** What the special parts did in the latest step. */
   events: PartEvent[] = [];
   /** Called when something breaks. */
@@ -63,6 +67,7 @@ export class Simulation {
       // Erasing something that had already broken sweeps up its pieces too.
       for (const piece of this.broken.get(b.id) ?? []) this.world.remove(piece.id);
       this.broken.delete(b.id);
+      this.melted.delete(b.id);
     }
     const had = new Set(prev.bodies.map((b) => b.id));
     for (const b of doc.bodies) if (!had.has(b.id)) this.world.add(b);
@@ -72,6 +77,7 @@ export class Simulation {
     if (!this.dirty) return;
     this.dirty = false;
     this.broken.clear();
+    this.melted.clear();
     this.world.destroy();
     this.world = this.factory(this.doc);
   }
@@ -110,6 +116,10 @@ export class Simulation {
     this.world.step(STEP);
     this.steps++;
     this.events = this.world.takeEvents();
+    for (const m of this.world.takeMelts()) {
+      this.melted.set(m.id, m.now);
+      this.meltCount++;
+    }
     for (const b of this.world.takeBreaks()) {
       // A piece of a piece never breaks, so every break is of something in the construction.
       this.broken.set(b.id, b.pieces);

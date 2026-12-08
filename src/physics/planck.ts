@@ -5,6 +5,7 @@ import { bodyBounds } from '../scene/edit';
 import { SIGNALS, type AutoRule, type AutoTrigger, type BodyDef, type SceneDoc, type ShapeDef } from '../scene/schema';
 import type { BodyState, PartEvent, PhysicsWorld } from './adapter';
 import { polylineOutline } from './outline';
+import { MELT_IN_WATER, MELT_RATE, meltedShape, melts } from './melt';
 import { shatter } from './shatter';
 
 /** Most loose pieces from broken things at once; past this, things stop breaking. */
@@ -199,6 +200,9 @@ class PlanckWorld implements PhysicsWorld {
   /** How many places each switch or sensor is being touched by each thing, so one visit counts once. */
   private touches = new Map<string, number>();
   private gears = new Set<Body>();
+  /** Ice that is melting: what it was to begin with, and how far its surface has melted back. */
+  private ice: { id: string; body: Body; whole: BodyDef; lost: number; shown: number }[] = [];
+  private melted: { id: string; now: BodyDef | null }[] = [];
   /** Things to do once the engine has finished its step: it must not be changed from inside its own callbacks. */
   private toFire: { signal: number; kind: 'switch' | 'sensor'; id: string; other: string }[] = [];
   private toLaunch: { launcher: Body; other: Body }[] = [];
@@ -574,21 +578,15 @@ class PlanckWorld implements PhysicsWorld {
     return [...this.on];
   }
 
-  private createBody(def: BodyDef): Body {
+  /** Give a body the shapes its definition has, in place of any it had. Returns its area. */
+  private shape(body: Body, def: BodyDef): number {
+    for (let f = body.getFixtureList(); f; ) {
+      const next = f.getNext();
+      body.destroyFixture(f);
+      f = next;
+    }
     const mat = getMaterial(def.material);
     const role = def.props?.role;
-    // A trapdoor is held where it was built until its signal comes on.
-    const heldStill = role === 'trapdoor' && def.kind === 'dynamic';
-    const body = this.world.createBody({
-      // Water stays where it is drawn.
-      type: def.kind === 'dynamic' && !heldStill && role !== 'water' ? 'dynamic' : 'static',
-      position: new Vec2(def.pose.x, def.pose.y),
-      angle: def.pose.angle,
-      bullet: def.props?.bullet ?? false,
-      // A little rolling and air resistance, so balls on flat ground eventually stop. Not where there is no gravity: that is empty space.
-      angularDamping: (this.gravity.length() > 0 ? SPIN_DAMPING : 0) + (def.props?.drag ?? 0),
-      linearDamping: (this.gravity.length() > 0 ? AIR_RESISTANCE : 0) + (def.props?.drag ?? 0),
-    });
     let weight = 0;
     let area = 0;
     const md = { mass: 0, center: new Vec2(), I: 0 };
@@ -611,6 +609,60 @@ class PlanckWorld implements PhysicsWorld {
     this.weights.set(body, Math.max(weight, 0.02));
     this.info.set(body, def);
     this.areas.set(body, Math.max(area, 0.01));
+    return area;
+  }
+
+  /** Ice melts a little every step. Its shape is brought up to date a few times a second, and it is taken away when nothing is left. */
+  private melt(dt: number): void {
+    if (this.ice.length === 0) return;
+    const gone: string[] = [];
+    for (const m of this.ice) {
+      m.lost += MELT_RATE * dt * (1 + (MELT_IN_WATER - 1) * (this.under.get(m.body) ?? 0));
+      if (m.lost - m.shown < 0.004) continue;
+      m.shown = m.lost;
+      const left = meltedShape(m.whole, m.lost);
+      if (!left) {
+        gone.push(m.id);
+        continue;
+      }
+      const { stroke: _was, ...rest } = m.whole;
+      const now: BodyDef = { ...rest, ...left };
+      // Whatever rests on it must notice that it has shrunk.
+      for (let c = m.body.getContactList(); c; c = c.next ?? null) c.other?.setAwake(true);
+      this.shape(m.body, now);
+      m.body.setAwake(true);
+      this.defs.set(m.id, now);
+      this.melted.push({ id: m.id, now });
+    }
+    for (const id of gone) {
+      this.remove(id);
+      this.melted.push({ id, now: null });
+      this.events.push({ kind: 'melt', body: id });
+    }
+  }
+
+  takeMelts(): { id: string; now: BodyDef | null }[] {
+    const out = this.melted;
+    this.melted = [];
+    return out;
+  }
+
+  private createBody(def: BodyDef): Body {
+    const role = def.props?.role;
+    // A trapdoor is held where it was built until its signal comes on.
+    const heldStill = role === 'trapdoor' && def.kind === 'dynamic';
+    const body = this.world.createBody({
+      // Water stays where it is drawn.
+      type: def.kind === 'dynamic' && !heldStill && role !== 'water' ? 'dynamic' : 'static',
+      position: new Vec2(def.pose.x, def.pose.y),
+      angle: def.pose.angle,
+      bullet: def.props?.bullet ?? false,
+      // A little rolling and air resistance, so balls on flat ground eventually stop. Not where there is no gravity: that is empty space.
+      angularDamping: (this.gravity.length() > 0 ? SPIN_DAMPING : 0) + (def.props?.drag ?? 0),
+      linearDamping: (this.gravity.length() > 0 ? AIR_RESISTANCE : 0) + (def.props?.drag ?? 0),
+    });
+    const area = this.shape(body, def);
+    if (melts(def)) this.ice.push({ id: def.id, body, whole: def, lost: 0, shown: 0 });
     if (def.shapes.every((sh) => sh.type === 'circle')) this.round.add(body);
     if (role === 'gear' && def.shapes[0]?.type === 'circle') this.gears.add(body);
     if (role === 'fan' || role === 'magnet' || role === 'water' || role === 'planet') {
@@ -672,6 +724,7 @@ class PlanckWorld implements PhysicsWorld {
     this.weights.delete(b);
     this.areas.delete(b);
     this.round.delete(b);
+    this.ice = this.ice.filter((m) => m.body !== b);
     this.gears.delete(b);
     this.wet.delete(b);
     this.under.delete(b);
@@ -709,6 +762,7 @@ class PlanckWorld implements PhysicsWorld {
     this.applyForces();
     this.world.step(dt, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
     this.afterStep(dt);
+    this.melt(dt);
     this.breakWhatWasHitTooHard();
     // Anything that has fallen far out of the world stops costing simulation time.
     for (const b of this.bodies.values()) {

@@ -176,6 +176,42 @@ test.describe('bigger writing', () => {
   });
 });
 
+test.describe('melting ice', () => {
+  test('ice drawn on the page shrinks while it runs, disappears, and comes back on Reset; other materials do not', async ({ page }) => {
+    desktopOnly();
+    await open(page, '#/sandbox');
+    if (await page.locator('[data-act="clear"]').isEnabled()) await page.locator('[data-act="clear"]').click();
+    await expect(page.locator('#ice-note')).toBeHidden();
+    await page.locator('[data-material="ice"]').click();
+    await expect(page.locator('#ice-note')).toBeVisible();
+    await expect(page.locator('#ice-note')).toContainText('Ice melts');
+    await page.locator('[data-tool="rect"]').click();
+    await dragWorld(page, [[-3, 0.02], [-2.4, 0.5]]);
+    await page.locator('[data-material="wood"]').click();
+    await expect(page.locator('#ice-note')).toBeHidden();
+    await dragWorld(page, [[2, 0.02], [2.6, 0.5]]);
+    type G = { store: { doc: { bodies: { id: string; material: string; locked?: boolean }[] } }; sim: { stepOnce(): void; state(id: string): { mass: number } | undefined; melted: Map<string, unknown> } };
+    const g = await page.evaluateHandle(() => (window as unknown as { __workshop: G }).__workshop);
+    const [ice, wood] = await g.evaluate((w) => w.store.doc.bodies.filter((b) => !b.locked).map((b) => b.id));
+    await page.locator('#play').click();
+    await page.locator('#play').click();
+    const massAfter = (steps: number) => g.evaluate((w, [n, a, b]) => { for (let i = 0; i < (n as number); i++) w.sim.stepOnce(); return [w.sim.state(a as string)?.mass ?? 0, w.sim.state(b as string)?.mass ?? 0]; }, [steps, ice, wood] as const);
+    const start = await massAfter(1);
+    const later = await massAfter(60 * 10);
+    expect(later[0]).toBeLessThan(start[0]! * 0.75);
+    expect(later[1]).toBeCloseTo(start[1]!, 6);
+    // A quarter of a metre thick: gone well inside a minute.
+    const end = await massAfter(60 * 40);
+    expect(end[0]).toBe(0);
+    expect(await g.evaluate((w, id) => w.sim.melted.get(id), ice!)).toBeNull();
+    await page.locator('[data-act="step"]').click();
+    await page.locator('[data-act="reset"]').click();
+    expect((await massAfter(0))[0]).toBeCloseTo(start[0]!, 2);
+    // It is still part of the construction: melting never changes what was built.
+    expect(await g.evaluate((w) => w.store.doc.bodies.filter((b) => !b.locked).length)).toBe(2);
+  });
+});
+
 test.describe('first steps', () => {
   // These tests are about a brand-new player, so they start with nothing saved at all.
   test.use({ storageState: { cookies: [], origins: [] } });

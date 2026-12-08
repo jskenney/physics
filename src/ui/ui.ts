@@ -291,6 +291,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
             ${allMaterials().map((m) => `<button type="button" class="opt" data-material="${m.id}" aria-pressed="false"><i class="swatch" style="background:${m.fill};border-color:${m.ink}"></i><span>${m.label}</span></button>`).join('')}
           </div>
           <p class="note" id="values" hidden></p>
+          <p class="note" id="ice-note" hidden>Ice melts once you press Play: a thin line in a few seconds, a thick block in a minute or so, and faster in water. Reset brings it back.</p>
           <h3>Colour</h3>
           <div class="group colors" role="group" aria-label="Colour">
             <button type="button" class="dot auto" data-color="" title="Use the material's colour" aria-pressed="false">A</button>
@@ -892,6 +893,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     const values = $('#values');
     const m = s.shown.material ? getMaterial(s.shown.material) : null;
     values.hidden = s.complexity !== 'master' || !m;
+    $('#ice-note').hidden = s.shown.material !== 'ice' || !s.materials.includes('ice');
     if (m) values.textContent = `Weight ${m.density} · Grip ${m.friction} · Bounce ${m.restitution}`;
     press('[data-tool]', (el) => el.dataset.tool === s.settings.tool);
     press('[data-kind]', (el) => el.dataset.kind === s.shown.kind);

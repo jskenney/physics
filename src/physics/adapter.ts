@@ -16,7 +16,7 @@ export interface BodyState extends Pose {
 
 /** Something a special part did, or had done to it, during a step. */
 export interface PartEvent {
-  kind: 'switch' | 'sensor' | 'timer' | 'trapdoor' | 'launch' | 'bounce' | 'conveyor' | 'gate' | 'hazard' | 'splash' | 'rule';
+  kind: 'switch' | 'sensor' | 'timer' | 'trapdoor' | 'launch' | 'bounce' | 'conveyor' | 'gate' | 'hazard' | 'splash' | 'rule' | 'melt';
   /** The special part. */
   body: string;
   /** What touched it, if anything did. */
@@ -39,6 +39,8 @@ export interface PhysicsWorld {
   takeImpact(): number;
   /** Bodies that broke since this was last asked, with the pieces that replaced them; asking clears it. */
   takeBreaks(): { id: string; pieces: BodyDef[] }[];
+  /** Ice that has melted smaller since this was last asked, as it is now, or null if it has melted away; asking clears it. */
+  takeMelts(): { id: string; now: BodyDef | null }[];
   /** What the special parts did since this was last asked; asking clears it. */
   takeEvents(): PartEvent[];
   /** Which signals are on. */

@@ -593,7 +593,7 @@ export function startApp(root: HTMLElement) {
     for (const e of sim.events) {
       if (e.kind === 'launch' || e.kind === 'bounce') sound.boing();
       else if (e.kind === 'switch' || e.kind === 'sensor' || e.kind === 'timer') sound.click();
-      else if (e.kind === 'splash') sound.splash();
+      else if (e.kind === 'splash' || e.kind === 'melt') sound.splash();
     }
     if (fresh.length) refresh();
     judge.step((id) => sim.state(id), STEP, sim.time, mine, { happened: chain.kinds.length, hazards: sim.events.filter((e) => e.kind === 'hazard' && e.other).map((e) => e.other!) });
@@ -1153,18 +1153,21 @@ export function startApp(root: HTMLElement) {
   ui.canvas.style.cursor = tools[settings.tool].cursor;
 
   /** What is on the page right now: the construction, minus anything that has broken, plus loose pieces and marbles. */
-  let shownFor: { doc: SceneDoc; broken: number; marbles: number; out: SceneDoc } | null = null;
+  let shownFor: { doc: SceneDoc; broken: number; marbles: number; melt: number; out: SceneDoc } | null = null;
   function shownDoc(): SceneDoc {
     const doc = store.doc;
-    if (sim.broken.size === 0 && run.released.length === 0) return doc;
-    if (shownFor && shownFor.doc === doc && shownFor.broken === sim.broken.size && shownFor.marbles === run.released.length) return shownFor.out;
+    if (sim.broken.size === 0 && run.released.length === 0 && sim.melted.size === 0) return doc;
+    if (shownFor && shownFor.doc === doc && shownFor.broken === sim.broken.size && shownFor.marbles === run.released.length && shownFor.melt === sim.meltCount) return shownFor.out;
     const gone = sim.broken;
+    const ice = sim.melted;
+    // Ice is shown as small as it has melted to, and not at all once it has melted away.
+    const away = (id: string | null) => id !== null && (gone.has(id) || ice.get(id) === null);
     const out = {
       ...doc,
-      bodies: [...doc.bodies.filter((b) => !gone.has(b.id)), ...[...gone.values()].flat(), ...run.released],
-      joints: doc.joints.filter((j) => !gone.has(j.a) && !(j.b !== null && gone.has(j.b))),
+      bodies: [...doc.bodies.filter((b) => !away(b.id)).map((b) => ice.get(b.id) ?? b), ...[...gone.values()].flat(), ...run.released],
+      joints: doc.joints.filter((j) => !away(j.a) && !away(j.b)),
     };
-    shownFor = { doc, broken: gone.size, marbles: run.released.length, out };
+    shownFor = { doc, broken: gone.size, marbles: run.released.length, melt: sim.meltCount, out };
     return out;
   }
 

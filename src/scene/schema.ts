@@ -66,6 +66,8 @@ export interface BodyProps {
   dir?: number;
   /** Timers: how long after Play. */
   seconds?: number;
+  /** Ice only: kept cold, so it never melts. */
+  cold?: boolean;
   /** Launchers: how fast they send things off (m/s). Unset: the usual hard kick. */
   kick?: number;
   density?: number;
@@ -268,6 +270,7 @@ export function validateScene(doc: SceneDoc): SceneDoc {
     if (!Array.isArray(b.shapes) || b.shapes.length === 0) throw new SceneError(`${b.id}: no shapes`);
     b.shapes.forEach((s, i) => checkShape(s, `${b.id}.shapes[${i}]`));
     if (b.look !== undefined && typeof b.look !== 'string') throw new SceneError(`${b.id}: bad look`);
+    if (b.props?.cold !== undefined && typeof b.props.cold !== 'boolean') throw new SceneError(`${b.id}: bad cold`);
     if (b.props?.role !== undefined && !ROLES.includes(b.props.role)) throw new SceneError(`${b.id}: unknown role`);
     for (const key of ['signal', 'dir'] as const) {
       const v = b.props?.[key];
