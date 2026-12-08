@@ -5,6 +5,7 @@ import { CRAYON_COLORS, GRID } from '../core/settings';
 import { seeded } from '../core/rng';
 import type { Camera } from '../input/camera';
 import { getMaterial } from '../materials/registry';
+import { FAN_RANGE } from '../physics/planck';
 import { jointEnds, selectionBounds } from '../scene/edit';
 import type { BodyDef, GoalDef, Pose, SceneDoc, ShapeDef, Vec } from '../scene/schema';
 import { selectionHandles, type Overlay } from '../tools/tools';
@@ -44,7 +45,26 @@ export interface Frame {
   marked?: string | null;
   /** The only place the player may build, if a challenge limits it. */
   area?: { minX: number; minY: number; maxX: number; maxY: number } | null;
+  /** Measurements to draw over the page. */
+  measure?: MeasureView | null;
 }
+
+export interface MeasureView {
+  velocity: boolean;
+  centre: boolean;
+  /** Where a body's centre of mass is and how it is moving, or undefined for things that are not in the physics. */
+  stateOf: (id: string) => { cx: number; cy: number; vx: number; vy: number } | undefined;
+  /** The path the followed object has taken. */
+  trail: Vec[] | null;
+  /** The object the trail and the graph are about. */
+  followed: string | null;
+}
+
+/** How long a speed arrow is: the distance the thing would cover in this many seconds. */
+const ARROW_SECONDS = 0.2;
+const MEASURE = '#2f6fb3';
+const MEASURE_DARK = '#9fd0ff';
+const WATER = '74, 143, 199';
 
 export interface GoalView {
   goal: GoalDef;
@@ -157,6 +177,10 @@ export class Renderer {
     const [vx1, vy0] = cam.screenToWorld(cam.width, cam.height);
     for (const body of f.doc.bodies) {
       const pose = f.poseOf(body.id) ?? body.pose;
+      if (body.props?.role === 'water') {
+        this.drawWater(body, pose, f);
+        continue;
+      }
       const sprite = this.spriteFor(body, budget);
       const b = sprite.box;
       const reach = Math.hypot(Math.max(-b.minX, b.maxX), Math.max(-b.minY, b.maxY));
@@ -214,12 +238,175 @@ export class Renderer {
 
     this.drawJoints(f);
     this.drawGoals(f);
+    this.drawAir(f);
+    if (f.measure) this.drawMeasure(f, f.measure);
     this.drawOverlays(f);
     ctx.restore();
 
     this.drawRoles(f);
     this.drawSelection(f);
     this.drawPoofs(f);
+  }
+
+  /** Water fills the box around its drawing, which is what the physics uses too. */
+  private drawWater(body: BodyDef, pose: Pose, f: Frame): void {
+    const { ctx } = this;
+    const b = bodyBounds(body, pose);
+    const px = 1 / this.camera.zoom;
+    ctx.save();
+    ctx.fillStyle = `rgba(${WATER}, ${body.kind === 'decor' ? 0.22 : 0.32})`;
+    ctx.fillRect(b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY);
+    // A rippled surface, so water is told apart by shape as well as colour.
+    ctx.strokeStyle = `rgba(${WATER}, 0.95)`;
+    ctx.lineWidth = 2.5 * px * this.bold;
+    const drift = f.still || !f.signals ? 0 : f.now / 900;
+    ctx.beginPath();
+    const n = Math.max(2, Math.round((b.maxX - b.minX) / 0.25));
+    for (let i = 0; i <= n; i++) {
+      const x = b.minX + ((b.maxX - b.minX) * i) / n;
+      const y = b.maxY + Math.sin(x * 4 + drift) * 0.04;
+      if (i) ctx.lineTo(x, y);
+      else ctx.moveTo(x, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** While running: the stream of air from each fan and the flame of each thruster. */
+  private drawAir(f: Frame): void {
+    if (!f.signals) return;
+    const { ctx } = this;
+    const px = 1 / this.camera.zoom;
+    const dark = this.theme.id === 'chalk';
+    for (const body of f.doc.bodies) {
+      const role = body.props?.role;
+      if (role !== 'fan' && !(role === 'thruster' && body.kind === 'dynamic')) continue;
+      const pose = f.poseOf(body.id) ?? body.pose;
+      const bb = bodyBounds(body);
+      const dir = body.props?.dir ?? 0;
+      const across = dir % 2 === 0 ? bb.maxY - bb.minY : bb.maxX - bb.minX;
+      const along = dir % 2 === 0 ? bb.maxX - bb.minX : bb.maxY - bb.minY;
+      ctx.save();
+      ctx.translate(pose.x, pose.y);
+      ctx.rotate(pose.angle);
+      ctx.translate((bb.minX + bb.maxX) / 2, (bb.minY + bb.maxY) / 2);
+      ctx.rotate((dir * Math.PI) / 2);
+      if (role === 'fan') {
+        // Dashes that travel with the air and thin out as it slows.
+        const half = Math.max(0.4, across / 2);
+        const t = f.still ? 0 : (f.now / 1000) % 1;
+        ctx.lineWidth = 2 * px * this.bold;
+        ctx.lineCap = 'round';
+        for (let lane = -1; lane <= 1; lane++) {
+          for (let k = 0; k < 5; k++) {
+            const at = along / 2 + ((k + t + (lane ? 0.5 : 0)) % 5) * (FAN_RANGE / 5);
+            const fade = 1 - at / FAN_RANGE;
+            if (fade <= 0) continue;
+            ctx.strokeStyle = dark ? `rgba(243, 239, 228, ${0.55 * fade})` : `rgba(47, 42, 37, ${0.45 * fade})`;
+            ctx.beginPath();
+            ctx.moveTo(at, lane * half * 0.7);
+            ctx.lineTo(at + 0.35 * fade + 0.1, lane * half * 0.7);
+            ctx.stroke();
+          }
+        }
+      } else {
+        const flick = f.still ? 1 : 0.85 + 0.15 * Math.sin(f.now / 45 + pose.x);
+        const len = Math.max(0.3, across) * 1.2 * flick;
+        ctx.fillStyle = 'rgba(231, 154, 60, 0.9)';
+        ctx.strokeStyle = '#a5402d';
+        ctx.lineWidth = 1.5 * px * this.bold;
+        ctx.beginPath();
+        ctx.moveTo(-along / 2, across * 0.4);
+        ctx.lineTo(-along / 2 - len, 0);
+        ctx.lineTo(-along / 2, -across * 0.4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  /** Speed arrows, balance points, and the trail and ring of the followed object. In world coordinates. */
+  private drawMeasure(f: Frame, m: MeasureView): void {
+    const { ctx } = this;
+    const px = 1 / this.camera.zoom;
+    const colour = this.theme.id === 'chalk' ? MEASURE_DARK : MEASURE;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (m.trail && m.trail.length > 1) {
+      ctx.strokeStyle = colour;
+      ctx.globalAlpha = 0.75;
+      ctx.lineWidth = 2 * px * this.bold;
+      ctx.setLineDash([2 * px, 5 * px]);
+      ctx.beginPath();
+      m.trail.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    }
+    for (const body of f.doc.bodies) {
+      if (body.kind !== 'dynamic') continue;
+      const s = m.stateOf(body.id);
+      if (!s) continue;
+      if (body.id === m.followed) {
+        const bb = bodyBounds(body);
+        const r = Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY) / 2 + 7 * px;
+        const pose = f.poseOf(body.id) ?? body.pose;
+        const lx = (bb.minX + bb.maxX) / 2;
+        const ly = (bb.minY + bb.maxY) / 2;
+        ctx.strokeStyle = colour;
+        ctx.lineWidth = 2.5 * px * this.bold;
+        ctx.setLineDash([7 * px, 5 * px]);
+        ctx.beginPath();
+        ctx.arc(pose.x + lx * Math.cos(pose.angle) - ly * Math.sin(pose.angle), pose.y + lx * Math.sin(pose.angle) + ly * Math.cos(pose.angle), r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      if (m.centre) {
+        // The usual sign for a centre of mass: a circle in quarters, two of them filled.
+        const r = 6 * px;
+        ctx.lineWidth = 1.5 * px * this.bold;
+        ctx.strokeStyle = '#2f2a25';
+        ctx.fillStyle = '#fffaf0';
+        ctx.beginPath();
+        ctx.arc(s.cx, s.cy, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#2f2a25';
+        for (const a of [0, Math.PI]) {
+          ctx.beginPath();
+          ctx.moveTo(s.cx, s.cy);
+          ctx.arc(s.cx, s.cy, r, a, a + Math.PI / 2);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.beginPath();
+        ctx.arc(s.cx, s.cy, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      const speed = Math.hypot(s.vx, s.vy);
+      if (m.velocity && f.signals && speed > 0.25) {
+        const ex = s.cx + s.vx * ARROW_SECONDS;
+        const ey = s.cy + s.vy * ARROW_SECONDS;
+        const head = Math.min(9 * px, speed * ARROW_SECONDS * 0.5);
+        const ux = s.vx / speed;
+        const uy = s.vy / speed;
+        ctx.strokeStyle = ctx.fillStyle = colour;
+        ctx.lineWidth = 3 * px * this.bold;
+        ctx.beginPath();
+        ctx.moveTo(s.cx, s.cy);
+        ctx.lineTo(ex - ux * head, ey - uy * head);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(ex, ey);
+        ctx.lineTo(ex - ux * head * 1.6 - uy * head * 0.7, ey - uy * head * 1.6 + ux * head * 0.7);
+        ctx.lineTo(ex - ux * head * 1.6 + uy * head * 0.7, ey - uy * head * 1.6 - ux * head * 0.7);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    ctx.restore();
   }
 
   /** A badge on every special part: its arrow or its signal letter, and its name while building. */
@@ -230,6 +417,7 @@ export class Renderer {
       const role = body.props?.role;
       if (!role) continue;
       const info = roleInfo(role);
+      if (role === 'water' && f.signals) continue;
       const pose = f.poseOf(body.id) ?? body.pose;
       const bb = bodyBounds(body);
       const lx = (bb.minX + bb.maxX) / 2;
@@ -274,7 +462,7 @@ export class Renderer {
         ctx.font = '700 12px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(info.signal ? SIGNAL_NAMES[signal]! : role === 'hazard' ? '!' : '≈', 0, 1);
+        ctx.fillText(info.signal ? SIGNAL_NAMES[signal]! : role === 'hazard' ? '!' : role === 'magnet' ? 'N' : role === 'water' ? '~' : '≈', 0, 1);
       }
       ctx.restore();
       if (f.signals) continue;

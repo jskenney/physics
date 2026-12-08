@@ -273,7 +273,7 @@ a.btn.primary { color: #fff; }
 #fail { top: 64px; text-align: center; border-color: #a5402d; }
 #fail .row { justify-content: center; }
 #chain.full { background: #e4f1dc; border-color: #5d9454; color: #2f5d28; }
-#role { width: 100%; height: 38px; border-radius: 10px; border: 1.5px solid var(--ink); background: var(--tab); color: var(--ink); font: inherit; padding: 0 8px; }
+#role, #lab-pick { width: 100%; height: 38px; border-radius: 10px; border: 1.5px solid var(--ink); background: var(--tab); color: var(--ink); font: inherit; padding: 0 8px; }
 #special .note { margin: 6px 0; }
 #pieces.full { background: #fdf0c8; border-color: #c49a2c; color: #5a4409; }
 #win .row { justify-content: center; }
@@ -456,3 +456,56 @@ a:focus-visible { outline: 3px solid var(--select); outline-offset: 2px; }
 .bp.mine .bp-add { grid-column: 1 / -1; border: 0; background: none; padding: 0; cursor: pointer; border-radius: 8px; }
 .bp.mine input { min-width: 0; width: 100%; height: 28px; border: 1.5px solid var(--ink); border-radius: 8px; background: var(--tab); color: var(--ink); font: inherit; padding: 0 6px; }
 button.bp:hover, .bp-add:hover canvas { outline: 2px solid var(--accent); }
+
+/* Science Lab, measuring and looking back */
+#lab-question { margin: 8px 0 0; line-height: 1.35; font-weight: 600; }
+#lab-tries { margin: 0; padding-left: 18px; font-size: 0.85rem; line-height: 1.35; display: grid; gap: 4px; }
+#lab-why { margin: 10px 0; font-size: 0.85rem; line-height: 1.4; }
+#lab-why summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+#lab-why p { margin: 4px 0 0; }
+.graph {
+  position: absolute;
+  left: 84px;
+  bottom: 10px;
+  z-index: 3;
+  background: var(--tab);
+  border: 1.5px solid var(--ink);
+  border-radius: 12px;
+  padding: 6px 8px 4px;
+  width: 318px;
+  max-width: calc(100% - 100px);
+}
+.graph canvas { display: block; width: 100%; height: auto; }
+.graph p { margin: 2px 0 0; display: flex; gap: 12px; font-size: 0.78rem; color: var(--ink); }
+.graph .key.speed { color: #a5341f; }
+.graph .key.height { color: #245a94; }
+:root[data-theme='chalk'] .graph .key.speed { color: #ff9d8a; }
+:root[data-theme='chalk'] .graph .key.height { color: #9fd0ff; }
+.rewind {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 10px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--tab);
+  border: 1.5px solid var(--ink);
+  border-radius: 12px;
+  padding: 5px 10px;
+  width: min(430px, calc(100% - 190px));
+  font-size: 0.85rem;
+}
+.rewind label { white-space: nowrap; font-weight: 600; }
+.rewind input { flex: 1; min-width: 60px; height: 30px; accent-color: var(--accent); }
+.rewind .note { min-width: 44px; text-align: right; white-space: nowrap; }
+.rewind .btn { height: 32px; min-height: 0; padding: 0 10px; }
+/* With the graph open the strip moves up out of its way. */
+.graph:not([hidden]) ~ .rewind { bottom: 214px; }
+@media (min-width: 1000px) {
+  .graph:not([hidden]) ~ .rewind { bottom: 10px; left: 414px; transform: none; width: min(430px, calc(100% - 414px - 250px)); }
+}
+@media (max-width: 720px) {
+  .graph { left: 8px; width: 240px; }
+}

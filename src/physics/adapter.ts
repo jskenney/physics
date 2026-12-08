@@ -8,11 +8,15 @@ export interface BodyState extends Pose {
   awake: boolean;
   /** The hardest knock the body took in the latest step, as the sudden change of speed (m/s) it would cause. */
   knock: number;
+  /** Mass (kg; 0 for a fixed thing) and where its centre of mass is now. */
+  mass: number;
+  cx: number;
+  cy: number;
 }
 
 /** Something a special part did, or had done to it, during a step. */
 export interface PartEvent {
-  kind: 'switch' | 'sensor' | 'timer' | 'trapdoor' | 'launch' | 'bounce' | 'conveyor' | 'gate' | 'hazard';
+  kind: 'switch' | 'sensor' | 'timer' | 'trapdoor' | 'launch' | 'bounce' | 'conveyor' | 'gate' | 'hazard' | 'splash';
   /** The special part. */
   body: string;
   /** What touched it, if anything did. */

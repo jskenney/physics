@@ -5,6 +5,7 @@ import { Camera } from './input/camera';
 import { InputManager } from './input/input';
 import { BLUEPRINTS, insertBuild } from './levels/blueprints';
 import { EXAMPLES } from './levels/examples';
+import { EXPERIMENTS, experiment, GRAVITIES, labRecord, noMeasure, WINDS, type Measure } from './levels/lab';
 import { describeGoals, levelFromDoc, mendGoals, readSetup, setChain, writeSetup } from './levels/custom';
 import type { Build, LevelDef } from './levels/kit';
 import { sketchOf, WORLD1 } from './levels/world1';
@@ -13,16 +14,18 @@ import { breach, pieceCount } from './levels/rules';
 import { SETS, setOf, type ChallengeSet } from './levels/sets';
 import { WORLD2 } from './levels/world2';
 import { WORLD3 } from './levels/world3';
-import { allMaterials } from './materials/registry';
+import { allMaterials, getMaterial } from './materials/registry';
 import { ChainLog, HAPPENINGS } from './objectives/chain';
 import { Evaluator } from './objectives/evaluator';
 import { createPlanckWorld } from './physics/planck';
+import { drawGraph } from './render/graph';
 import { previewColorFor, Renderer, type Poof } from './render/renderer';
 import { award, emptyProgress, isUnlocked, parsePrefs, parseProgress, recordSolve, type Prefs } from './save/progress';
 import { freshName, loadMachines, machineFrom, MAX_MACHINES, saveMachines } from './save/machines';
 import { exportScene, importScene, Storage } from './save/storage';
 import { bodyBounds, duplicateBodies, removeBodies, removeJoints, unionBounds, updateBodies } from './scene/edit';
 import { emptyScene, validateScene, type BodyDef, type Role, type SceneDoc, type Vec } from './scene/schema';
+import { Recorder } from './sim/recorder';
 import { Simulation, STEP } from './sim/simulation';
 import { createTools, MOTOR_SPEEDS, type ToolContext } from './tools/tools';
 import { buildScreens, parseRoute } from './ui/screens';
@@ -71,7 +74,15 @@ export function startApp(root: HTMLElement) {
   /** The puzzle or challenge on the page, or null when the page is a free one. */
   let session: Session | null = null;
   /** Which free page is (or was last) open. */
-  let page: 'sandbox' | 'marbles' | 'creator' = 'sandbox';
+  let page: 'sandbox' | 'marbles' | 'creator' | 'lab' = 'sandbox';
+  /** Science Lab: the experiment on the page. */
+  let labId = EXPERIMENTS[0]!.id;
+  let measure: Measure = noMeasure();
+  /** The object the trail and the graph are about, if the player has chosen one. */
+  let followId: string | null = null;
+  const rec = new Recorder();
+  /** The remembered step being looked at, or null when the page shows where the run has got to. */
+  let viewAt: number | null = null;
   const inCreator = () => !session && page === 'creator';
   const run = new MarbleRun();
   let runCheered = false;
@@ -154,8 +165,15 @@ export function startApp(root: HTMLElement) {
     undo: () => store.undo(),
     redo: () => store.redo(),
     playPause() {
+      viewAt = null;
       sim.playing = !sim.playing;
       if (sim.playing) store.select([]);
+      if (sim.playing && !session && page === 'lab' && !progress.inventions.includes(labRecord(labId))) {
+        progress = { ...progress, inventions: [...progress.inventions, labRecord(labId)] };
+        const fresh = grant();
+        saveProgress();
+        if (fresh.length) ui.toast(`New in your notebook: ${fresh.join(', ')}`);
+      }
       refresh();
     },
     reset() {
@@ -163,6 +181,7 @@ export function startApp(root: HTMLElement) {
       refresh();
     },
     step() {
+      viewAt = null;
       sim.playing = false;
       store.select([]);
       sim.stepOnce();
@@ -348,7 +367,49 @@ export function startApp(root: HTMLElement) {
       sim.playing = true;
       refresh();
     },
+    setExperiment(id) {
+      const ex = experiment(id);
+      if (!ex || session || page !== 'lab') return;
+      labId = id;
+      sim.reset();
+      store.load(ex.build());
+      measure = { ...noMeasure(), ...ex.measure };
+      followId = ex.follow ?? null;
+      saveNow();
+      fit();
+      refresh();
+    },
+    toggleMeasure(which) {
+      measure = { ...measure, [which]: !measure[which] };
+      refresh();
+    },
+    follow() {
+      const id = [...store.selection][0];
+      if (!id || store.selection.size !== 1) return ui.toast('Select one object first.');
+      if (store.doc.bodies.find((b) => b.id === id)?.kind !== 'dynamic') return ui.toast('Choose something that moves.');
+      followId = id;
+      refresh();
+    },
+    setWorld(change) {
+      if (session || (change.gravity !== undefined && !GRAVITIES.some((g) => g.g === change.gravity)) || (change.wind !== undefined && !WINDS.some((w) => w.wind === change.wind))) return;
+      if (sim.live) return ui.toast('Press Reset to change gravity or wind.');
+      const { wind: _old, ...world } = store.doc.world;
+      const wind = change.wind ?? store.doc.world.wind ?? 0;
+      store.commit({ ...store.doc, world: { ...world, gravity: change.gravity === undefined ? world.gravity : [0, change.gravity === 0 ? 0 : -change.gravity], ...(wind ? { wind } : {}) } });
+    },
+    scrub(index) {
+      if (!sim.live || rec.length < 2) return;
+      sim.playing = false;
+      viewAt = index === null || index >= rec.length - 1 ? null : Math.max(0, Math.round(index));
+      refresh();
+    },
   };
+
+  /** What the trail and the graph are about: the player's choice, or failing that the first moving thing they could have made. */
+  function following(): BodyDef | null {
+    const moving = store.doc.bodies.filter((b) => b.kind === 'dynamic');
+    return moving.find((b) => b.id === followId) ?? moving.find((b) => !b.locked) ?? moving[0] ?? null;
+  }
 
   function showHint() {
     if (!session) return;
@@ -414,11 +475,13 @@ export function startApp(root: HTMLElement) {
     if (chain.note('break')) refresh();
   };
   sim.onStep = () => {
+    rec.record(sim);
     const wasFailed = judge.failed;
     const fresh = chain.step(sim.events, (id) => sim.state(id));
     for (const e of sim.events) {
       if (e.kind === 'launch' || e.kind === 'bounce') sound.boing();
       else if (e.kind === 'switch' || e.kind === 'sensor' || e.kind === 'timer') sound.click();
+      else if (e.kind === 'splash') sound.splash();
     }
     if (fresh.length) refresh();
     judge.step((id) => sim.state(id), STEP, sim.time, mine, { happened: chain.kinds.length, hazards: sim.events.filter((e) => e.kind === 'hazard' && e.other).map((e) => e.other!) });
@@ -432,6 +495,8 @@ export function startApp(root: HTMLElement) {
     if (inMarbles()) marbleStep();
   };
   sim.onReset = () => {
+    rec.clear();
+    viewAt = null;
     run.reset();
     runCheered = false;
     judge.reset();
@@ -568,6 +633,8 @@ export function startApp(root: HTMLElement) {
             marbles: null,
             hints: session.level.solutions.length > 0,
             creator: null,
+            lab: null,
+            world: false,
           }
         : page === 'marbles'
           ? {
@@ -583,10 +650,18 @@ export function startApp(root: HTMLElement) {
               marbles: { count: run.count, gap: run.gap, missing: !store.doc.bodies.some((b) => b.id === DISPENSER) || !store.doc.bodies.some((b) => b.id === CUP) },
               hints: false,
               creator: null,
+              lab: null,
+              world: true,
             }
           : page === 'creator'
-            ? { title: 'Level Creator', back: { href: '#/', label: 'Menu' }, goal: describeGoals(store.doc), pieces: null, chain: chainView(), kinds: true, puzzle: false, scenes: true, machines: true, marbles: null, hints: false, creator: creatorView() }
-          : { title: 'Sandbox', back: { href: '#/', label: 'Menu' }, goal: null, pieces: null, chain: chainView(), kinds: true, puzzle: false, scenes: true, machines: true, marbles: null, hints: false, creator: null },
+            ? { title: 'Level Creator', back: { href: '#/', label: 'Menu' }, goal: describeGoals(store.doc), pieces: null, chain: chainView(), kinds: true, puzzle: false, scenes: true, machines: true, marbles: null, hints: false, creator: creatorView(), lab: null, world: true }
+            : page === 'lab'
+              ? { title: 'Science Lab', back: { href: '#/', label: 'Menu' }, goal: experiment(labId)!.question, pieces: null, chain: chainView(), kinds: true, puzzle: false, scenes: true, machines: true, marbles: null, hints: false, creator: null, lab: experiment(labId)!, world: true }
+          : { title: 'Sandbox', back: { href: '#/', label: 'Menu' }, goal: null, pieces: null, chain: chainView(), kinds: true, puzzle: false, scenes: true, machines: true, marbles: null, hints: false, creator: null, lab: null, world: true },
+      measure,
+      following: describe(following()),
+      world: { gravity: Math.abs(store.doc.world.gravity[1]), wind: store.doc.world.wind ?? 0 },
+      rewind: sim.live && !sim.playing && rec.length > 1 ? { frames: rec.length, at: viewAt ?? rec.length - 1, time: rec.time(viewAt ?? rec.length - 1), back: viewAt !== null } : null,
       tools: allowedTools(),
       materials: allowedMaterials(),
       complexity: prefs.complexity,
@@ -602,6 +677,8 @@ export function startApp(root: HTMLElement) {
         : null,
     });
   }
+
+  const describe = (b: BodyDef | null) => (b ? `the ${b.look ?? `${getMaterial(b.material).label.toLowerCase()} ${b.shapes.every((sh) => sh.type === 'circle') ? 'ball' : 'object'}`}` : null);
 
   /** The chain-reaction count: always when a goal asks for one, otherwise once something has happened. */
   function chainView() {
@@ -628,6 +705,7 @@ export function startApp(root: HTMLElement) {
     if (session?.custom) return;
     if (session) storage.set(`level:${session.level.id}`, JSON.stringify({ bodies: userBodies(store.doc), joints: userJoints(store.doc) }));
     else if (page === 'creator') storage.set('creator', JSON.stringify(store.doc));
+    else if (page === 'lab') storage.set('lab', JSON.stringify({ doc: store.doc, id: labId }));
     else if (page === 'marbles') storage.set('marbles', JSON.stringify({ doc: store.doc, count: run.count, gap: run.gap }));
     else storage.saveAuto(store.doc);
   }
@@ -646,6 +724,21 @@ export function startApp(root: HTMLElement) {
       /* unreadable: start again */
     }
     return marbleStart();
+  }
+
+  /** The Science Lab as it was left, or the first experiment. */
+  function savedLab(): SceneDoc {
+    try {
+      const raw = JSON.parse(storage.get('lab') ?? 'null') as { doc?: unknown; id?: string } | null;
+      if (raw?.doc && raw.id && experiment(raw.id)) {
+        const doc = validateScene(raw.doc as SceneDoc);
+        labId = raw.id;
+        return doc;
+      }
+    } catch {
+      /* unreadable: start again */
+    }
+    return experiment(labId)!.build();
   }
 
   /** What the player had built in a puzzle last time, if it still fits the puzzle. */
@@ -667,6 +760,11 @@ export function startApp(root: HTMLElement) {
   }
 
   function leavePage() {
+    // An experiment's measurements belong to the experiment.
+    if (!session && page === 'lab') {
+      measure = noMeasure();
+      followId = null;
+    }
     tools[settings.tool].cancel();
     sim.playing = false;
     saveNow();
@@ -718,7 +816,7 @@ export function startApp(root: HTMLElement) {
     refresh();
   }
 
-  function enterPage(which: 'sandbox' | 'marbles' | 'creator') {
+  function enterPage(which: 'sandbox' | 'marbles' | 'creator' | 'lab') {
     if (session || page !== which) {
       leavePage();
       stashPick();
@@ -729,6 +827,13 @@ export function startApp(root: HTMLElement) {
         store.load(savedMarbles());
         // Tracks stay where they are drawn.
         settings.kind = 'fixed';
+        settings.material = 'wood';
+      } else if (which === 'lab') {
+        store.load(savedLab());
+        const ex = experiment(labId)!;
+        measure = { ...noMeasure(), ...ex.measure };
+        followId = ex.follow ?? null;
+        settings.kind = 'dynamic';
         settings.material = 'wood';
       } else if (which === 'creator') {
         store.load(savedCreator());
@@ -806,7 +911,7 @@ export function startApp(root: HTMLElement) {
       setBehind(false);
       enterLevel(levelFromDoc(doc), null, true);
       ui.canvas.focus({ preventScroll: true });
-    } else if (r.name === 'sandbox' || r.name === 'marbles' || r.name === 'creator') {
+    } else if (r.name === 'sandbox' || r.name === 'marbles' || r.name === 'creator' || r.name === 'lab') {
       screens.hide();
       setBehind(false);
       enterPage(r.name);
@@ -919,18 +1024,42 @@ export function startApp(root: HTMLElement) {
     return out;
   }
 
+  /** The page as it was at a remembered step: only what was there then. */
+  function rewoundDoc(at: number): SceneDoc {
+    const doc = store.doc;
+    const then = (id: string) => rec.has(at, id) || !rec.seen.has(id);
+    return {
+      ...doc,
+      bodies: [...doc.bodies, ...[...sim.broken.values()].flat(), ...run.released].filter((b) => then(b.id)),
+      joints: doc.joints.filter((j) => then(j.a) && (j.b === null || then(j.b))),
+    };
+  }
+
   let last = performance.now();
   let wasLive = false;
+  let frames = 0;
   function frame(now: number) {
     sim.advance((now - last) / 1000);
     last = now;
     poofs = poofs.filter((p) => now - p.born < 450);
+    const back = viewAt !== null && viewAt < rec.length ? viewAt : null;
+    const followed = measure.trace || measure.graph ? following() : null;
+    const measuring = prefs.complexity !== 'little' && (measure.velocity || measure.centre || followed);
     renderer.draw({
       // Marbles in flight are part of the run, not of the construction.
-      doc: shownDoc(),
+      doc: back !== null ? rewoundDoc(back) : shownDoc(),
       // While building, draw straight from the document so drags are instant.
-      poseOf: (id) => (sim.live ? sim.renderPose(id) : undefined),
-      ropeOf: (id) => (sim.live ? sim.ropePath(id) : undefined),
+      poseOf: (id) => (back !== null ? rec.at(back, id)?.pose : sim.live ? sim.renderPose(id) : undefined),
+      ropeOf: (id) => (sim.live && back === null ? sim.ropePath(id) : undefined),
+      measure: measuring
+        ? {
+            velocity: measure.velocity,
+            centre: measure.centre,
+            stateOf: (id) => (back !== null ? rec.at(back, id) : sim.state(id)),
+            trail: measure.trace && followed && sim.live ? rec.path(followed.id, back ?? undefined) : null,
+            followed: followed?.id ?? null,
+          }
+        : null,
       overlays: tools[settings.tool].overlay(),
       selection: store.selection,
       previewColor: previewColorFor(settings.material, settings.color),
@@ -946,6 +1075,16 @@ export function startApp(root: HTMLElement) {
       joint: store.joint,
       still: reducedMotion,
     });
+    if (measure.graph && prefs.complexity !== 'little' && (sim.playing || frames % 6 === 0)) {
+      const data = followed && sim.live ? rec.series(followed.id) : { t: [], speed: [], height: [] };
+      drawGraph(ui.graph, { ...data, cursor: back !== null ? rec.time(back) : null, dark: prefs.theme === 'chalk' });
+      if (frames % 6 === 0) {
+        const m = followed ? (back !== null ? rec.at(back, followed.id) : sim.state(followed.id)) : undefined;
+        ui.graphSpeed.textContent = (m ? Math.hypot(m.vx, m.vy) : 0).toFixed(1);
+        ui.graphHeight.textContent = (m ? m.cy : 0).toFixed(1);
+      }
+    }
+    frames++;
     if (sim.playing) sound.knock(sim.takeImpact(), now);
     if (sim.live !== wasLive) {
       wasLive = sim.live;
@@ -959,5 +1098,5 @@ export function startApp(root: HTMLElement) {
   if (!storage.available) ui.toast('This browser is blocking storage, so your page will not be kept. Use Scenes → Save to a file.');
 
   // Handle for automated browser tests.
-  return { camera, sim, store, settings, actions, sound, judge: () => judge, progress: () => progress, prefs: () => prefs, marbles: () => ({ count: run.count, gap: run.gap, released: run.released.length, home: run.home.size }) };
+  return { camera, sim, store, settings, actions, sound, judge: () => judge, progress: () => progress, prefs: () => prefs, marbles: () => ({ count: run.count, gap: run.gap, released: run.released.length, home: run.home.size }), lab: () => ({ id: labId, measure, following: following()?.id ?? null, viewAt, remembered: rec.length }), recorder: rec };
 }

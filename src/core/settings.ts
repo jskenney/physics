@@ -43,6 +43,10 @@ export const ROLE_INFO: RoleInfo[] = [
   { id: 'sensor', label: 'Sensor', about: 'Not solid. Turns its signal on when a moving thing passes through.', signal: true },
   { id: 'timer', label: 'Timer', about: 'Turns its signal on a set time after Play.', signal: true, seconds: true },
   { id: 'trapdoor', label: 'Trapdoor', about: 'Held still until its signal comes on, then let go.', signal: true },
+  { id: 'fan', label: 'Fan', about: 'Blows whatever is in front of it along the arrow. Light things go furthest. It blows through walls.', arrow: 4 },
+  { id: 'thruster', label: 'Thruster', about: 'Pushes itself along the arrow, and whatever it is joined to. Make it a moving object.', arrow: 4 },
+  { id: 'magnet', label: 'Magnet', about: 'Pulls steel towards it. Nothing else feels it.' },
+  { id: 'water', label: 'Water', about: 'Not solid. Light materials float in it, heavy ones sink. It fills the box around the drawing.' },
   { id: 'hazard', label: 'Hazard', about: 'The attempt fails if the thing that must reach the goal touches it.' },
 ];
 export const roleInfo = (id: Role): RoleInfo => ROLE_INFO.find((r) => r.id === id)!;

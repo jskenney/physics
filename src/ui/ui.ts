@@ -2,6 +2,7 @@ import { DIFFICULTIES, type LevelSetup } from '../levels/custom';
 import { CRAYON_COLORS, PART_TOOLS, ROLE_INFO, roleInfo, SIGNAL_COLORS, SIGNAL_NAMES, THICKNESSES, TIMER_SECONDS, type Settings, type ToolId } from '../core/settings';
 import { BLUEPRINTS } from '../levels/blueprints';
 import { EXAMPLES } from '../levels/examples';
+import { EXPERIMENTS, GRAVITIES, WINDS, type Experiment, type Measure } from '../levels/lab';
 import { MARBLE_COUNTS, MARBLE_GAPS } from '../levels/marbles';
 import { allMaterials, getMaterial } from '../materials/registry';
 import type { Complexity } from '../save/progress';
@@ -60,6 +61,14 @@ export interface UiActions {
   hint(): void;
   hintMore(): void;
   replay(): void;
+  /** Science Lab: put an experiment on the page as it was first set up. */
+  setExperiment(id: string): void;
+  toggleMeasure(which: keyof Measure): void;
+  /** Make the trail and the graph about the selected object. */
+  follow(): void;
+  setWorld(change: { gravity?: number; wind?: number }): void;
+  /** Look back at a remembered step of the run, or (null) return to where it has got to. */
+  scrub(index: number | null): void;
 }
 
 export interface UiState {
@@ -98,7 +107,17 @@ export interface UiState {
     hints: boolean;
     /** Level Creator: the level's setup, its goals in words, and what its goals are about. */
     creator: { setup: LevelSetup; goals: string[]; chain: number; target: string } | null;
+    /** Science Lab: the experiment on the page. */
+    lab: Experiment | null;
+    /** Gravity and wind can be changed here. */
+    world: boolean;
   };
+  measure: Measure;
+  /** What the trail and graph are about, in words; null when there is nothing to follow. */
+  following: string | null;
+  world: { gravity: number; wind: number };
+  /** Looking back over a paused run: how many steps are remembered, which is shown, and its time. Null when there is nothing to look back over. */
+  rewind: { frames: number; at: number; time: number; back: boolean } | null;
   /** Tools and materials on offer right now. */
   tools: ToolId[];
   materials: string[];
@@ -187,6 +206,18 @@ export function buildUi(root: HTMLElement, act: UiActions) {
       <aside class="rail right" aria-label="Object properties">
         <button type="button" class="rail-tab" data-collapse="right" title="Hide or show properties" aria-label="Hide or show properties">${icon('chevron', 16)}</button>
         <div class="rail-body">
+          <div id="lab-only" hidden>
+            <h2>Experiment</h2>
+            <select id="lab-pick" aria-label="Experiment" title="Choose an experiment">
+              ${EXPERIMENTS.map((e, i) => `<option value="${e.id}">${i + 1}. ${e.name}</option>`).join('')}
+            </select>
+            <p id="lab-question"></p>
+            <h3>Things to try</h3>
+            <ul id="lab-tries"></ul>
+            <details id="lab-why"><summary>What is going on?</summary><p></p></details>
+            <div class="group"><button type="button" class="opt wide" data-act="labAgain" title="Put this experiment back the way it started">${icon('reset', 20)}<span>Set it up again</span></button></div>
+            <hr />
+          </div>
           <div id="marble-only" hidden>
             <h2>Marble run</h2>
             <h3>Marbles each run</h3>
@@ -322,8 +353,40 @@ export function buildUi(root: HTMLElement, act: UiActions) {
               <button type="button" class="opt wide" data-act="delete" title="Delete (Del)">${icon('trash', 20)}<span>Delete</span></button>
             </div>
           </div>
+          <div id="science">
+            <hr />
+            <h2>Measure</h2>
+            <div class="group" role="group" aria-label="Measure">
+              <button type="button" class="opt wide" data-measure="velocity" title="An arrow on every moving thing: which way it is going and how fast" aria-pressed="false"><span>Speed arrows</span></button>
+              <button type="button" class="opt wide" data-measure="centre" title="A mark at every moving thing's centre of mass, the point it balances on" aria-pressed="false"><span>Balance points</span></button>
+              <button type="button" class="opt wide" data-measure="trace" title="Draw the path the followed object takes" aria-pressed="false"><span>Trail</span></button>
+              <button type="button" class="opt wide" data-measure="graph" title="Plot the followed object's speed and height against time" aria-pressed="false"><span>Graph</span></button>
+            </div>
+            <p class="note" id="follow-note"></p>
+            <div class="group"><button type="button" class="opt wide" data-act="follow" id="follow" title="Select one moving object first: the trail and the graph will be about it">Follow the selected object</button></div>
+            <div id="world-only">
+              <h3>Gravity</h3>
+              <div class="group grid2" role="group" aria-label="Gravity">
+                ${GRAVITIES.map((g) => `<button type="button" class="opt" data-gravity="${g.g}" title="${g.g} m/s² downwards" aria-pressed="false">${g.label}</button>`).join('')}
+              </div>
+              <h3>Wind</h3>
+              <div class="group" role="group" aria-label="Wind">
+                ${WINDS.map((w) => `<button type="button" class="opt" data-wind="${w.wind}" title="${w.name}" aria-label="${w.name}" aria-pressed="false">${w.label}</button>`).join('')}
+              </div>
+            </div>
+          </div>
         </div>
       </aside>
+      <section class="graph" id="graph" aria-label="Graph of the followed object" hidden>
+        <canvas width="300" height="130" role="img" aria-label="Speed and height against time"></canvas>
+        <p><span class="key speed">▬ Speed <b id="graph-speed">0.0</b> m/s</span><span class="key height">▬ Height <b id="graph-height">0.0</b> m</span></p>
+      </section>
+      <div class="rewind" id="rewind" hidden>
+        <label for="rewind-slider">Look back</label>
+        <input type="range" id="rewind-slider" min="0" max="1" step="1" value="1" title="Drag to look back over the last 30 seconds of the run" />
+        <span id="rewind-time" class="note">0.0 s</span>
+        <button type="button" class="btn" data-act="rewindNow" id="rewind-now" title="Return to where the run has got to">Now</button>
+      </div>
       <section class="card" id="hint" aria-label="Hint" hidden>
         <p id="hint-text"></p>
         <div class="row"><button type="button" class="btn" data-act="hintMore" id="hint-more">More help</button><button type="button" class="btn" data-act="hintClose">Close</button></div>
@@ -524,6 +587,9 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     winClose: () => hideWin(),
     failClose: () => hideFail(),
     failReset: act.reset,
+    labAgain: () => act.setExperiment($<HTMLSelectElement>('#lab-pick').value),
+    follow: act.follow,
+    rewindNow: () => act.scrub(null),
   };
 
   root.addEventListener('click', (e) => {
@@ -545,6 +611,9 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     else if (d.signal) act.setRole({ signal: Number(d.signal) });
     else if (d.seconds) act.setRole({ seconds: Number(d.seconds) });
     else if (d.goalRemove !== undefined) act.removeGoal(Number(d.goalRemove));
+    else if (d.measure) act.toggleMeasure(d.measure as keyof Measure);
+    else if (d.gravity) act.setWorld({ gravity: Number(d.gravity) });
+    else if (d.wind) act.setWorld({ wind: Number(d.wind) });
     else if (d.marbles) act.setMarbles({ count: Number(d.marbles) });
     else if (d.gap) act.setMarbles({ gap: Number(d.gap) });
     else if (d.machineRemove !== undefined) {
@@ -587,6 +656,12 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     else if (t.id === 'level-special') act.setLevel({ special: t.checked });
     else if (t.id === 'level-fixed') act.setLevel({ fixed: t.checked });
   });
+  $<HTMLSelectElement>('#lab-pick').addEventListener('change', (e) => {
+    act.setExperiment((e.target as HTMLSelectElement).value);
+    (e.target as HTMLElement).blur();
+  });
+  const slider = $<HTMLInputElement>('#rewind-slider');
+  slider.addEventListener('input', () => act.scrub(Number(slider.value)));
   $<HTMLSelectElement>('#role').addEventListener('change', (e) => {
     act.setRole({ role: ((e.target as HTMLSelectElement).value || null) as Role | null });
     (e.target as HTMLElement).blur();
@@ -719,6 +794,39 @@ export function buildUi(root: HTMLElement, act: UiActions) {
       press('[data-gap]', (el) => Number(el.dataset.gap) === m.gap);
       $('#marble-restore').hidden = !m.missing;
     }
+    $('#lab-only').hidden = page.lab === null;
+    if (page.lab) {
+      const lab = page.lab;
+      $<HTMLSelectElement>('#lab-pick').value = lab.id;
+      const tries = $('#lab-tries');
+      if (tries.dataset.shown !== lab.id) {
+        tries.dataset.shown = lab.id;
+        $('#lab-question').textContent = lab.question;
+        tries.innerHTML = lab.tries.map(() => '<li></li>').join('');
+        tries.querySelectorAll('li').forEach((li, i) => (li.textContent = lab.tries[i]!));
+        $<HTMLDetailsElement>('#lab-why').open = false;
+        $('#lab-why p').textContent = lab.why;
+      }
+    }
+    $('#science').hidden = s.complexity === 'little';
+    $('#world-only').hidden = !page.world;
+    press('[data-measure]', (el) => s.measure[el.dataset.measure as keyof Measure]);
+    press('[data-gravity]', (el) => Number(el.dataset.gravity) === s.world.gravity);
+    press('[data-wind]', (el) => Number(el.dataset.wind) === s.world.wind);
+    const tracking = s.measure.trace || s.measure.graph;
+    $('#follow-note').hidden = !tracking;
+    $('#follow-note').textContent = s.following ? `Following ${s.following} (it has a dashed ring).` : 'Nothing to follow yet: draw something that moves.';
+    $('#follow').hidden = !tracking;
+    $<HTMLButtonElement>('#follow').disabled = s.selectionCount !== 1;
+    $('#graph').hidden = !s.measure.graph || s.complexity === 'little';
+    const rewind = $('#rewind');
+    rewind.hidden = s.rewind === null;
+    if (s.rewind) {
+      slider.max = String(s.rewind.frames - 1);
+      if (document.activeElement !== slider || Number(slider.value) !== s.rewind.at) slider.value = String(s.rewind.at);
+      $('#rewind-time').textContent = `${s.rewind.time.toFixed(1)} s`;
+      $<HTMLButtonElement>('#rewind-now').disabled = !s.rewind.back;
+    }
     $('#part-only').hidden = part === null;
     $('#look').hidden = part !== null;
     if (part) {
@@ -739,5 +847,5 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     $<HTMLButtonElement>('#save-form button').disabled = !s.storageAvailable;
   }
 
-  return { canvas, refresh, toast, clock: $('#clock'), dialog, screen: $('#screen'), showHint, hideHint, showWin, hideWin, showFail, hideFail };
+  return { canvas, refresh, toast, graph: $<HTMLCanvasElement>('#graph canvas'), graphSpeed: $('#graph-speed'), graphHeight: $('#graph-height'), clock: $('#clock'), dialog, screen: $('#screen'), showHint, hideHint, showWin, hideWin, showFail, hideFail };
 }

@@ -13,6 +13,7 @@ export const HAPPENINGS = {
   conveyor: 'something rode a conveyor',
   gate: 'something went through a one-way gate',
   break: 'something broke',
+  splash: 'something splashed into water',
 } as const;
 export type Happening = keyof typeof HAPPENINGS;
 

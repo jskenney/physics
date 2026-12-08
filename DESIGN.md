@@ -777,6 +777,60 @@ playing it teaches us.
 - **Not verified by me:** whether a child finds signals understandable
   without help, and real touch hardware.
 
+**Milestone 5, first half (forces, measuring, rewind, Science Lab)**
+
+Milestone 5 is built in two halves. This half has the forces, the measuring
+tools, rewind and the Science Lab. Gears, pulleys, pistons and sliders,
+visual automation and further worlds are the second half.
+
+- **Forces are behaviours too.** Fan, thruster, magnet and water are four
+  more entries in the Special list, so any drawing can be one. A fan blows
+  along its arrow for 7 m in a stream as wide as the fan; a thruster pushes
+  itself along its arrow; a magnet pulls steel within 5 m and is pulled back
+  as hard; water buoys up and slows whatever is in it.
+- **Moving air pushes on size, not weight,** and by how much faster the air
+  is going than the thing. That is why a foam ball hovers steadily in a fan's
+  stream and a steel ball of the same size stays put. Fans and wind go
+  through walls: there is no shelter. Still air does not slow anything, so
+  heavy and light things fall together.
+- **Water is the box around its drawing,** not the drawing's exact outline,
+  and how much of a shape is under water is worked out from the box around
+  that shape. A block floats at the right depth (a wooden one 60% under);
+  a round or tilted shape is approximate. Water does not flow or pour.
+- **Thrusters are always on** from Play. They cannot be started by a signal.
+- **Gravity and wind belong to the page** and are saved with it, so a level
+  made in the Level Creator keeps them. They can be changed in the Sandbox,
+  Marble Run Studio, Level Creator and Science Lab, not in puzzles or
+  challenges. Gravity comes in four settings and wind in five; there is no
+  free number entry.
+- **Measuring** is a section at the bottom of the properties panel on every
+  page except at the Little Inventor level: speed arrows, balance points, a
+  trail and a graph. The trail and graph are about one followed object: the
+  one chosen with "Follow the selected object", or else the first moving
+  thing the player could have made. The plan's force vectors are not drawn,
+  only speed; there is no energy readout.
+- **Rewind is view-only and bounded,** as §2 proposed: the last 30 seconds of
+  a run are remembered, a slider appears when the run is paused, and Play or
+  Step always carry on from where the run had got to. While looking back,
+  ropes are drawn as plain curves between their ends, and goals and signal
+  lights show their latest state, not their state at that moment.
+- **Science Lab** is a free page like the Sandbox with ten prepared
+  experiments. Each has a question, three things to try and an explanation
+  that is shown when asked for. Each experiment's claim is checked by a test
+  against the real simulation (for example that the pendulum's swing time is
+  within 15% of 2π√(L/g), and that four times the rope takes twice as long).
+  Running an experiment is written down; running all ten earns an
+  achievement. There is no quiz and nothing is marked right or wrong.
+- **A correction to older physics.** Rolling resistance, which makes balls
+  coast to a stop, was being applied to everything that touched anything. A
+  loaded beam on a pivot therefore turned far too slowly. It now applies to
+  round things only. Every recorded puzzle and challenge solution still
+  passes.
+- **Chain Reaction Workshop** offers the four new behaviours as well, and
+  something splashing into water counts as a kind of happening.
+- **Not verified by me:** whether the explanations read well to a child, and
+  real touch hardware.
+
 ## 13. Risks
 
 | Risk | Mitigation |

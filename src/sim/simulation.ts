@@ -118,6 +118,12 @@ export class Simulation {
     this.onStep?.();
   }
 
+  /** Everything in the physics right now, loose pieces and passing bodies included. */
+  ids(): string[] {
+    this.rebuildIfNeeded();
+    return this.world.ids();
+  }
+
   /** Which signals are on. */
   signals(): boolean[] {
     return this.world.signals();

@@ -45,7 +45,7 @@ export const SETS: ChallengeSet[] = [
     id: 'chain',
     name: 'Chain Reaction Workshop',
     noun: 'Challenge',
-    about: 'Set one thing off and let it set off the next. Switches, sensors, timers, trapdoors, launchers, conveyors, trampolines and one-way gates are in the Special list, and here you may draw fixed pieces too.',
+    about: 'Set one thing off and let it set off the next. Switches, sensors, timers, trapdoors, launchers, conveyors, trampolines, one-way gates, fans, thrusters, magnets and water are in the Special list, and here you may draw fixed pieces too.',
     machines: true,
     levels: CHAINS,
   },

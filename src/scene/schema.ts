@@ -43,9 +43,13 @@ export interface StrokeDef {
  * - sensor: not solid; turns its signal on when a moving thing is inside it.
  * - timer: turns its signal on a set time after Play.
  * - hazard: an attempt fails if the thing that must reach the goal touches it.
+ * - fan: blows whatever is in front of it along its arrow; light things most.
+ * - thruster: pushes itself along its arrow, and whatever it is joined to with it.
+ * - magnet: pulls steel towards it.
+ * - water: not solid; things in it are buoyed up and slowed. Light materials float, heavy ones sink.
  */
-export type Role = 'trampoline' | 'conveyor' | 'oneway' | 'launcher' | 'trapdoor' | 'switch' | 'sensor' | 'timer' | 'hazard';
-export const ROLES: Role[] = ['trampoline', 'conveyor', 'oneway', 'launcher', 'trapdoor', 'switch', 'sensor', 'timer', 'hazard'];
+export type Role = 'trampoline' | 'conveyor' | 'oneway' | 'launcher' | 'trapdoor' | 'switch' | 'sensor' | 'timer' | 'hazard' | 'fan' | 'thruster' | 'magnet' | 'water';
+export const ROLES: Role[] = ['trampoline', 'conveyor', 'oneway', 'launcher', 'trapdoor', 'switch', 'sensor', 'timer', 'hazard', 'fan', 'thruster', 'magnet', 'water'];
 /** How many separate signals there are. A signal, once on, stays on until Reset. */
 export const SIGNALS = 4;
 
@@ -142,6 +146,8 @@ export const MINE = '@mine';
 
 export interface WorldDef {
   gravity: Vec;
+  /** A steady wind across the whole page: how hard it blows to the right (negative: to the left). Unset: still air. */
+  wind?: number;
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
   theme: string;
 }
@@ -206,6 +212,7 @@ function checkShape(s: ShapeDef, where: string): void {
 export function validateScene(doc: SceneDoc): SceneDoc {
   if (doc.schema !== SCHEMA_VERSION) throw new SceneError(`unsupported schema ${String(doc.schema)}`);
   if (!doc.world || !isVec(doc.world.gravity)) throw new SceneError('world.gravity missing');
+  if (doc.world.wind !== undefined && !(isNum(doc.world.wind) && Math.abs(doc.world.wind) <= 5)) throw new SceneError('bad wind');
   if (!Array.isArray(doc.bodies) || !Array.isArray(doc.joints)) throw new SceneError('bodies/joints missing');
   const ids = new Set<string>();
   for (const b of doc.bodies) {

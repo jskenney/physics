@@ -93,6 +93,14 @@ export class Sound {
     if (ac) this.tone(ac, 180, 520, 0.16, 0.09, 'sine');
   }
 
+  /** Something dropped into water. */
+  splash(): void {
+    const ac = this.audio('splash');
+    if (!ac) return;
+    this.tone(ac, 520, 140, 0.16, 0.07, 'sine');
+    this.tone(ac, 900, 300, 0.1, 0.04, 'triangle', 0.02);
+  }
+
   /** An attempt went wrong. */
   oops(): void {
     const ac = this.audio('oops');

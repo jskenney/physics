@@ -8,9 +8,11 @@ A web game where you draw shapes and they become physical objects.
 
 ## Status
 
-Milestones 1 to 4 are in place. Milestones 1 to 3 were the planned version 1;
-Milestone 4 added breakable materials, special parts, four more modes and a
-machine library.
+Milestones 1 to 4 and the first half of Milestone 5 are in place. Milestones
+1 to 3 were the planned version 1; Milestone 4 added breakable materials,
+special parts, four more modes and a machine library; the first half of
+Milestone 5 adds forces that act at a distance, measuring, looking back over
+a run, and the Science Lab.
 
 **Sandbox.** Draw freehand lines and closed shapes that become physical
 objects, use line, box, circle and multi-corner shape tools, choose moving /
@@ -30,6 +32,23 @@ machine of your own, with a picture, and added to another page later.
 one-way gate, launcher, switch, sensor, timer or trapdoor from the Special
 list. Switches, sensors and timers turn on one of four signals (A to D);
 trapdoors, and motors told to wait, start when their signal comes on.
+
+**Forces.** Four more behaviours in the Special list: a fan (blows along its
+arrow, light things most), a thruster (pushes itself and whatever it is
+joined to), a magnet (pulls steel) and water (light materials float, heavy
+ones sink). On free pages gravity can be set to none, Moon, Earth or a giant
+planet, and a steady wind can blow either way.
+
+**Measuring and looking back.** Speed arrows, balance points (centres of
+mass), a trail, and a graph of speed and height against time can be turned on
+from the bottom of the properties panel. When a run is paused, a slider winds
+the picture back over its last 30 seconds. This is for looking only: Play
+always carries on from where the run had got to.
+
+**Science Lab.** Ten prepared experiments, each with a question, things to
+try and an explanation: falling, friction, bouncing, pendulums, balance,
+floating, magnets, wind, thrust and gravity. Everything in them can be
+changed and run again.
 
 **Adventure.** 24 puzzles in three worlds: Doodle Meadows (drawing, gravity
 and ramps), Tinker Town (wheels, pins, glue, motors and ropes) and Bridgewood
@@ -66,7 +85,9 @@ scenes, in the browser or as files.
 Chalkboard); high contrast, bigger buttons and less motion; and three
 complexity levels. Progress and settings are kept in this browser.
 
-Next, when wanted, is Milestone 5 (see [DESIGN.md](DESIGN.md) §12).
+Next is the second half of Milestone 5: gears, pulleys, pistons and sliders,
+"when this, then that" automation, and further Adventure worlds (see
+[DESIGN.md](DESIGN.md) §12).
 
 ## Publishing
 
