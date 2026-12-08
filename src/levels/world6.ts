@@ -49,11 +49,11 @@ export const WORLD6: LevelDef[] = [
     title: 'Set Sail',
     goal: 'A steady wind blows up the hill, but the wagon is too heavy for it. Get the wagon to the top.',
     scene: () => {
-      const w = wagon(-9, 0);
+      const w = wagon(-6, 0);
       return windy(
         scene(
-          [land('island', [[-14, -2], [14, -2], [14, 5], [12.6, 5], [12.6, 3], [6, 3], [-4, 0], [-14, 0]]), ...w.bodies],
-          [zone('top', 'wagon', 7, 3, 12.6, 5.5, { seconds: 1, maxSpeed: 0.5 })],
+          [land('island', [[-11, -2], [11, -2], [11, 4], [9.6, 4], [9.6, 2], [4, 2], [-3, 0], [-11, 0]]), ...w.bodies],
+          [zone('top', 'wagon', 5, 2, 9.6, 4.5, { seconds: 1, maxSpeed: 0.5 })],
           w.joints,
         ),
         2,
@@ -65,16 +65,16 @@ export const WORLD6: LevelDef[] = [
       {
         name: 'a big foam sail',
         build: pieces(() => {
-          const sail = box([-9.4, 0.62], [-8.6, 4.6], 'foam');
-          glue(sail, 'wagon', [-9, 0.62]);
+          const sail = box([-6.5, 0.62], [-5.5, 5], 'foam');
+          glue(sail, 'wagon', [-6, 0.62]);
           return [sail];
         }),
       },
       {
         name: 'a thruster glued on the back',
         build: pieces(() => {
-          const engine = special(box([-10.6, 0.5], [-9.9, 1], 'foam'), 'thruster', { dir: 0 });
-          glue(engine, 'wagon', [-9.9, 0.55]);
+          const engine = special(box([-7.6, 0.5], [-6.9, 1], 'foam'), 'thruster', { dir: 0 });
+          glue(engine, 'wagon', [-6.9, 0.55]);
           return [engine];
         }),
       },

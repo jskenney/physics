@@ -134,35 +134,39 @@ export const WORLD8: LevelDef[] = [
     id: 'w8-04',
     world: 8,
     number: 48,
-    title: 'Both Aboard',
-    goal: 'Two crates are coming, from either side. The lift goes up on C: take both of them up together.',
-    scene: () =>
-      scene(
+    title: 'Safe Passage',
+    goal: 'The lift rises on C. The red beam sweeps while D is on. Raise the crate without touching the beam.',
+    scene: () => ({
+      ...scene(
         [
           slab('floor', -14, 14, 0),
-          belt('belt-left', -11, -1.8, 0.6, 0),
-          belt('belt-right', 1.8, 11, 0.6, 2),
+          belt('belt', -11, -1.8, 0.6, 0),
           part('lift', { type: 'box', hw: 1.7, hh: 0.12 }, 0, 0.48),
-          eye('eye-a', -1.6, 0.66, -0.2, 1.5, 0),
-          eye('eye-b', 0.2, 0.66, 1.6, 1.5, 1),
-          cargo('crate', -6, 1.05, 0.4, 0.4),
-          { ...cargo('crate2', 9.5, 1.05, 0.4, 0.4), color: GOLD },
+          eye('eye', -1.6, 0.66, 0.6, 1.5, 0),
+          part('beam', { type: 'box', hw: 1.3, hh: 0.14 }, -3.3, 2.1, { material: 'steel', color: '#d2553f', props: { role: 'hazard' } }),
+          cargo('crate', -8.7, 1.05, 0.4, 0.4),
         ],
-        [zone('up-a', 'crate', -2, 3.4, 2, 5.6, { seconds: 1, maxSpeed: 0.3 }), zone('up-b', 'crate2', -2, 3.4, 2, 5.6, { seconds: 1, maxSpeed: 0.3 })],
-        [driven('track', 'lift', [0, 0.48], [0, 3.6], 1, 2)],
+        [zone('up', 'crate', -2, 3.4, 2, 5.6, { seconds: 1, maxSpeed: 0.3 })],
+        [driven('track', 'lift', [0, 0.48], [0, 3.6], 1, 2), { id: 'sweep', type: 'slider', a: 'beam', b: null, anchor: [-3.3, 2.1], anchorB: [-1.3, 2.1], locked: true, params: { motor: true, motorSpeed: 2, piston: true, waitFor: 3 } }],
       ),
+      // The level's own rules: D is off for two seconds, then on for two, over and over. The beam sweeps in and out while it is on.
+      automation: [
+        { id: 'k1', when: { off: 3 }, wait: 2, then: 'on', signal: 3, locked: true },
+        { id: 'k2', when: { on: 3 }, wait: 2, then: 'off', signal: 3, locked: true },
+      ],
+    }),
     rules: rules([], ['wood'], { auto: true }),
-    hint: 'Each side of the lift has its own sensor: A on the left, B on the right. A rule can ask for two things at once: When A is on and B is on.',
+    hint: 'The sensor on the lift is A. Going up the moment the crate arrives runs into the beam, and D is off at the very start, before the crate is there. A rule can ask for both: When A is on and D is off.',
     solutions: [
       {
-        name: 'a rule that asks for A and B',
+        name: 'a rule that asks for A on and D off',
         build: pieces(() => {
-          rule({ on: 0 }, 'on', 2, 0, { join: 'and', also: { on: 1 } });
+          rule({ on: 0 }, 'on', 2, 0, { join: 'and', also: { off: 3 } });
           return [];
         }),
       },
       {
-        name: 'a rule that waits two seconds after the first crate',
+        name: 'a rule that waits two seconds after the crate arrives',
         build: pieces(() => {
           rule({ on: 0 }, 'on', 2, 2);
           return [];

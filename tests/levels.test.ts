@@ -63,7 +63,8 @@ describe('worlds with their own gravity, wind and rules', () => {
       expect(l.rules.auto, l.id).toBe(true);
       const doc = l.scene();
       expect(doc.joints.every((j) => j.locked), l.id).toBe(true);
-      expect(doc.automation ?? [], l.id).toEqual([]);
+      // Any rules a level comes with are its own, and cannot be changed.
+      expect((doc.automation ?? []).every((r) => r.locked), l.id).toBe(true);
     }
     for (const l of LEVELS.filter((x) => x.world !== 8)) expect(l.rules.auto, l.id).toBeUndefined();
   });
@@ -74,8 +75,14 @@ describe('worlds with their own gravity, wind and rules', () => {
     // Third Time Lucky: lifting the bridge at once puts the wrong crate in the bin; lifting it after one crate does too.
     expect(tryRules(WORLD8[2]!, () => rule({ on: 2 }, 'on', 1))).toBe(false);
     expect(tryRules(WORLD8[2]!, () => rule({ on: 0 }, 'on', 1))).toBe(false);
-    // Both Aboard: going up as soon as the first crate arrives leaves the second behind.
-    expect(tryRules(WORLD8[3]!, () => rule({ on: 0 }, 'on', 2))).toBe(false);
+    // Safe Passage: neither half of the answer works alone. Going up when the crate arrives runs into the beam;
+    // going up when D is off happens at the very start, before the crate is there.
+    const hit = attempt(WORLD8[3]!, pieces(() => (rule({ on: 0 }, 'on', 2), []))(), createPlanckWorld, 25);
+    expect(hit.solved).toBe(false);
+    expect(hit.failed).toBe('hurt');
+    expect(tryRules(WORLD8[3]!, () => rule({ off: 3 }, 'on', 2))).toBe(false);
+    expect(tryRules(WORLD8[3]!, () => rule({ on: 3 }, 'on', 2))).toBe(false);
+    expect(tryRules(WORLD8[3]!, () => rule({ on: 0 }, 'on', 2, 3))).toBe(false);
     // The Grand Machine: raising the lift before the ball is on it, or never lifting the gate.
     expect(tryRules(WORLD8[4]!, () => (rule({ on: 0 }, 'on', 1), rule({ on: 0 }, 'on', 2), rule({ on: 0 }, 'on', 3)))).toBe(false);
     expect(tryRules(WORLD8[4]!, () => (rule({ on: 0 }, 'on', 1), rule({ on: 1 }, 'on', 2, 3)))).toBe(false);
@@ -86,6 +93,30 @@ describe('worlds with their own gravity, wind and rules', () => {
     const wood = { ...foam, bodies: foam.bodies.map((b) => ({ ...b, material: 'wood' })) };
     expect(attempt(level, foam, createPlanckWorld, 10).solved).toBe(true);
     expect(attempt(level, wood, createPlanckWorld, 10).solved).toBe(false);
+  });
+});
+
+describe('puzzles that were reworked to do what their names say', () => {
+  it('Moon Hop: the ball really jumps the crater, high over the star, and lands beyond it', () => {
+    const level = WORLD7[0]!;
+    const sim = new Simulation(withPieces(level, NO_BUILD), createPlanckWorld);
+    let top = -9;
+    let overStar = 0;
+    let landed: number | null = null;
+    for (let i = 0; i < 700 && landed === null; i++) {
+      sim.stepOnce();
+      const b = sim.state('ball')!;
+      if (b.x > -3.9) top = Math.max(top, b.y);
+      if (!overStar && b.x >= 2) overStar = b.y;
+      if (b.x > 1 && b.y < 0.35) landed = b.x;
+    }
+    // The crater is 4.9 m across; the star is 1 m past its far edge.
+    expect(top).toBeGreaterThan(2);
+    expect(overStar).toBeGreaterThan(1.3);
+    expect(landed).toBeGreaterThan(3.2);
+  });
+  it('the slower answers now take a reasonable time to watch', () => {
+    for (const level of [WORLD6[0]!, WORLD7[4]!]) for (const s of level.solutions) expect(attempt(level, s.build(), createPlanckWorld, 25).time, `${level.id}: ${s.name}`).toBeLessThan(13);
   });
 });
 

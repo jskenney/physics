@@ -918,13 +918,28 @@ visual automation and further worlds are the second half.
   on, so the machines in World 8 can be read.
 - **What the worlds are not.** The brief's world names suggest flight and
   orbits; these are small puzzles about one idea each. There is no orbital
-  gravity (gravity is one direction for the whole page), and "Moon Hop" is
-  solved by bridging or filling the crater, not by a ramp jump, because a
-  ball loses too much speed on a drawn ramp for that to be a fair answer.
-  In "Both Aboard" a rule on the second sensor alone also works; the puzzle
-  teaches "and" but does not force it.
+  gravity (gravity is one direction for the whole page). Two other
+  shortcomings noted here at first were put right: see the next section.
 - **Not verified by me:** how hard these fifteen are for a child. I tuned
   them so that my recorded answers work, not by watching anyone play.
+
+**Three puzzles reworked after review**
+
+- **Moon Hop is now a jump.** The hill ends in a curved take-off built into
+  the landscape, and the ball sails about eight metres, high over the star,
+  and lands beyond it. The puzzle is to bring it down: a post that catches
+  it in the air, or a slope past the landing that rolls it back. (A ramp the
+  player draws still loses too much speed at its foot; the built-in curve
+  does not.)
+- **Both Aboard is replaced by Safe Passage,** which needs "and". With two
+  crates and two sensors, a rule on whichever arrives later always did the
+  job, so "and" could not be forced. Now one crate arrives while a red beam
+  sweeps the shaft whenever signal D is on, and D blinks under the level's
+  own two rules. "When the crate is aboard" alone runs into the beam; "when
+  D is off" alone fires at the start, before the crate is there; only both
+  together, or a well-chosen wait, gets through. Tests check each of those.
+- **Set Sail and Docking are shorter.** The gentle answers took about 18
+  seconds to watch and now take about 12.
 
 ## 13. Risks
 

@@ -1,6 +1,6 @@
 import { DRAW_TOOLS, type ToolId } from '../core/settings';
 import type { BodyDef, Role, SceneDoc } from '../scene/schema';
-import { ball, BALL, box, cargo, glue, land, onSlope, pieces, pin, plank, pulley, rope, scene, special, star, zone, type LevelDef } from './kit';
+import { ball, BALL, box, cargo, glue, land, onSlope, pieces, pin, plank, pulley, rope, scene, solid, special, star, zone, type LevelDef } from './kit';
 
 const rules = (parts: ToolId[], materials: string[], more: { roles?: Role[]; fixed?: boolean } = {}) => ({ tools: [...DRAW_TOOLS, ...parts], materials, ...more });
 const gravity = (doc: SceneDoc, g: number): SceneDoc => ({ ...doc, world: { ...doc.world, gravity: [0, g === 0 ? 0 : -g] } });
@@ -22,6 +22,12 @@ const basket = (id: string, x: number, y: number): BodyDef => ({
   pose: { x, y, angle: 0 },
 });
 
+/** The ski-jump at the foot of the Moon's hill: a quarter-pipe that turns the ball from running downhill to flying up and out. */
+const LIP: [number, number][] = Array.from({ length: 13 }, (_p, k) => {
+  const a = ((-150 + (90 * k) / 12) * Math.PI) / 180;
+  return [-5.5 + 3.2 * Math.cos(a), 4 + 3.2 * Math.sin(a)] as [number, number];
+});
+
 /**
  * World 7: Cosmic Sketchbook. The Moon, a giant planet, and empty space where nothing falls at all.
  */
@@ -31,20 +37,20 @@ export const WORLD7: LevelDef[] = [
     world: 7,
     number: 40,
     title: 'Moon Hop',
-    goal: 'This is the Moon, where everything falls slowly. Get the ball over the crater to the star.',
+    goal: 'This is the Moon, where a jump goes a very long way: right over the star. Bring the ball down onto it.',
     scene: () =>
       gravity(
         scene(
-          [land('west', [[-14, -6], [-2, -6], [-2, 0], [-5, 0], [-14, 11]]), land('floor', [[-2, -6], [1.5, -6], [1.5, -5], [-2, -5]]), land('east', [[1.5, -6], [14, -6], [14, 0], [1.5, 0]]), onSlope(-13, -14, -5, 11, 0)],
-          [star('star', 6, 0.4)],
+          [land('west', [[-14, -6], [LIP[LIP.length - 1]![0], -6], ...[...LIP].reverse(), [-14, 12.3]]), land('floor', [[-3.9, -6], [1, -6], [1, -5], [-3.9, -5]]), land('east', [[1, -6], [14, -6], [14, 0], [1, 0]]), onSlope(-13.4, -14, LIP[0]![0], 12.3, LIP[0]![1])],
+          [star('star', 2, 0.4)],
         ),
         1.6,
       ),
-    rules: rules([], ['wood', 'stone']),
-    hint: 'The ball drifts a long way before it comes down, but not far enough. Give it something to roll on: across the top of the crater, or filling it.',
+    rules: rules([], ['wood', 'stone', 'foam']),
+    hint: 'The ball sails over the star, lands well past it and rolls away. Something standing in its way would stop it: in the air, or after it lands.',
     solutions: [
-      { name: 'a block of stone that fills the crater', build: pieces(() => [box([-1.92, -4.98], [1.42, -0.03], 'stone')]) },
-      { name: 'a long plank across', build: pieces(() => [plank([-2.7, 0.06], [2.2, 0.06], 'wood', 0.1)]) },
+      { name: 'a tall post to catch it in the air', build: pieces(() => [box([2.75, 0.02], [3.25, 2.6], 'stone')]) },
+      { name: 'a slope past where it lands, to roll it back', build: pieces(() => [solid([[5.2, 0.02], [9.2, 0.02], [9.2, 3.6]], 'stone')]) },
     ],
   },
   {
@@ -146,10 +152,10 @@ export const WORLD7: LevelDef[] = [
       gravity(
         scene(
           [
-            rock('rock-a', -3, 5, 1.2),
+            rock('rock-a', -5, 5, 1.2),
             rock('rock-b', 1, -5, 1.6),
             land('dock', [[5, -1.6], [8.6, -1.6], [8.6, 1.6], [5, 1.6], [5, 1.2], [8.2, 1.2], [8.2, -1.2], [5, -1.2]], 'stone'),
-            cargo('crate', -7, 0, 0.4, 0.4),
+            cargo('crate', -2, 0, 0.4, 0.4),
           ],
           [zone('berth', 'crate', 5.2, -1.2, 8.2, 1.2, { seconds: 1, maxSpeed: 0.3 })],
         ),
@@ -158,12 +164,12 @@ export const WORLD7: LevelDef[] = [
     rules: rules(['weld'], ['wood', 'foam'], { roles: ['thruster', 'fan'] }),
     hint: 'A hard push and the crate bounces straight back out. Push it gently from far away, or keep pushing so it cannot leave.',
     solutions: [
-      { name: 'a fan a long way behind, for a gentle push', build: pieces(() => [special(box([-12.3, -0.6], [-11.6, 0.6], 'wood'), 'fan', { dir: 0 })]) },
+      { name: 'a fan a long way behind, for a gentle push', build: pieces(() => [special(box([-7.3, -0.6], [-6.6, 0.6], 'wood'), 'fan', { dir: 0 })]) },
       {
         name: 'a small thruster that keeps pushing',
         build: pieces(() => {
-          const engine = special(box([-7.8, -0.2], [-7.4, 0.2], 'wood'), 'thruster', { dir: 0 });
-          glue(engine, 'crate', [-7.4, 0]);
+          const engine = special(box([-2.8, -0.2], [-2.4, 0.2], 'wood'), 'thruster', { dir: 0 });
+          glue(engine, 'crate', [-2.4, 0]);
           return [engine];
         }),
       },
