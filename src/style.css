@@ -403,8 +403,53 @@ dialog[data-only='machines'] .scenes-only { display: none; }
   --on-paper-accent: #ffd9a0;
 }
 :root[data-theme='chalk'] .screen { background-image: radial-gradient(rgba(255, 255, 255, 0.1) 1px, transparent 1.5px); }
-:root[data-theme='chalk'] #world:focus-visible, :root[data-theme='chalk'] .screen a:focus-visible, :root[data-theme='chalk'] .screen button:focus-visible { outline-color: #9fd0ff; }
-:root[data-theme='chalk'] .records td { border-color: rgba(255, 255, 255, 0.3); }
+:root[data-theme='blueprint'] {
+  --paper: #1d4f8f;
+  --tab: #f2f6fb;
+  --edge: #9db4d0;
+  --ink: #1b2a3d;
+  --ink-soft: #52637a;
+  --on-paper: #eef5ff;
+  --on-paper-soft: #c8dbf2;
+  --on-paper-accent: #ffe0a8;
+}
+:root[data-theme='blueprint'] .screen {
+  background-image: linear-gradient(rgba(200, 225, 255, 0.16) 1px, transparent 1px), linear-gradient(90deg, rgba(200, 225, 255, 0.16) 1px, transparent 1px);
+}
+:root[data-theme='whiteboard'] {
+  --paper: #fcfcfa;
+  --tab: #ffffff;
+  --edge: #c5cad2;
+  --ink: #1c2430;
+  --ink-soft: #586270;
+}
+:root[data-theme='watercolour'] {
+  --paper: #f5f0e8;
+  --tab: #fffbf4;
+  --edge: #d3c6c9;
+  --ink: #3a3340;
+  --ink-soft: #6d6473;
+}
+:root[data-theme='watercolour'] .screen {
+  background-image: radial-gradient(circle at 12% 18%, rgba(110, 165, 200, 0.16), transparent 42%), radial-gradient(circle at 85% 30%, rgba(235, 160, 140, 0.15), transparent 40%), radial-gradient(circle at 60% 90%, rgba(170, 200, 130, 0.14), transparent 45%);
+  background-size: 100% 100%;
+}
+:root[data-theme='lab'] {
+  --paper: #151a20;
+  --tab: #eef1f3;
+  --edge: #7f8c96;
+  --ink: #1a2026;
+  --ink-soft: #55616b;
+  --on-paper: #e2ecf0;
+  --on-paper-soft: #a9bbc4;
+  --on-paper-accent: #8fe3d6;
+}
+:root[data-theme='lab'] .screen {
+  background-image: linear-gradient(rgba(90, 200, 190, 0.12) 1px, transparent 1px), linear-gradient(90deg, rgba(90, 200, 190, 0.12) 1px, transparent 1px);
+}
+/* Any dark page. */
+:root[data-dark='on'] #world:focus-visible, :root[data-dark='on'] .screen a:focus-visible, :root[data-dark='on'] .screen button:focus-visible { outline-color: #9fd0ff; }
+:root[data-dark='on'] .records td { border-color: rgba(255, 255, 255, 0.3); }
 
 /* ---- Easier to see and use ------------------------------------------------ */
 :root[data-contrast='high'] {
@@ -415,7 +460,7 @@ dialog[data-only='machines'] .scenes-only { display: none; }
   --accent-dark: #5c0e0a;
   --select: #003e9c;
 }
-:root[data-contrast='high'][data-theme='chalk'] { --on-paper: #fff; --on-paper-soft: #fff; --on-paper-accent: #ffe9bd; }
+:root[data-contrast='high'][data-dark='on'] { --on-paper: #fff; --on-paper-soft: #fff; --on-paper-accent: #ffe9bd; }
 :root[data-contrast='high'] .btn, :root[data-contrast='high'] .opt, :root[data-contrast='high'] .choice, :root[data-contrast='high'] .node, :root[data-contrast='high'] .rail-body, :root[data-contrast='high'] .chip { border-width: 2.5px; }
 :root[data-contrast='high'] .tool[aria-pressed='true'], :root[data-contrast='high'] .opt[aria-pressed='true'] { outline: 2.5px solid var(--ink); outline-offset: -2.5px; }
 :root[data-contrast='high'] .btn:disabled { opacity: 0.6; }
@@ -483,8 +528,7 @@ button.bp:hover, .bp-add:hover canvas { outline: 2px solid var(--accent); }
 .graph p { margin: 2px 0 0; display: flex; gap: 12px; font-size: 0.78rem; color: var(--ink); }
 .graph .key.speed { color: #a5341f; }
 .graph .key.height { color: #245a94; }
-:root[data-theme='chalk'] .graph .key.speed { color: #ff9d8a; }
-:root[data-theme='chalk'] .graph .key.height { color: #9fd0ff; }
+
 .rewind {
   position: absolute;
   left: 50%;
@@ -525,3 +569,31 @@ button.bp:hover, .bp-add:hover canvas { outline: 2px solid var(--accent); }
 #rule-list .btn { vertical-align: middle; }
 /* A third column of tools for the newer parts */
 .rail.left .rail-body { max-width: calc(100vw - 60px); }
+
+/* Larger writing */
+:root[data-text='large'] { font-size: 118%; }
+:root[data-text='large'] .btn, :root[data-text='large'] .opt, :root[data-text='large'] .tool span, :root[data-text='large'] .goal, :root[data-text='large'] .chip { font-size: 1.02rem; }
+
+/* First steps: a small card that says what to try next, out of the way of the drawing */
+.coach {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 12px;
+  z-index: 3;
+  width: min(440px, calc(100% - 200px));
+  background: #fff6cf;
+  color: #2f2a25;
+  border: 1.5px solid #8a6410;
+  border-radius: 14px;
+  padding: 10px 14px;
+  box-shadow: 0 4px 0 rgba(47, 42, 37, 0.12);
+}
+.coach p { margin: 0 0 8px; line-height: 1.4; }
+.coach .row { display: flex; align-items: center; gap: 10px; }
+.coach .steps { font-size: 0.8rem; color: #6b6258; flex: 1; }
+.coach .btn { height: 34px; min-height: 0; }
+/* The control the guide is talking about. */
+.coached { outline: 3px solid #c49a2c; outline-offset: 3px; }
+@keyframes coach-pulse { 50% { outline-offset: 7px; } }
+:root[data-motion='full'] .coached { animation: coach-pulse 1.2s ease-in-out infinite; }

@@ -1,0 +1,241 @@
+import { expect, test, type Page } from '@playwright/test';
+
+type Vec = [number, number];
+interface Game {
+  camera: { worldToScreen(x: number, y: number): Vec };
+  music: { playing: boolean; notes: number; enabled: boolean };
+  narrator: { last: string; enabled: boolean; supported: boolean };
+  coach(): number;
+  prefs(): { guide: boolean; music: boolean; narration: boolean; bigText: boolean; theme: string };
+}
+const game = (page: Page) => page.evaluateHandle(() => (window as unknown as { __workshop: Game }).__workshop);
+const PREFS = 'physics-workshop:v1:prefs';
+
+async function open(page: Page, hash = '') {
+  await page.goto(`./${hash}`);
+  await page.waitForFunction(() => !!(window as unknown as { __workshop?: unknown }).__workshop);
+}
+async function dragWorld(page: Page, pts: Vec[]) {
+  const box = (await page.locator('#world').boundingBox())!;
+  const screen = await (await game(page)).evaluate((g, all) => all.map(([x, y]) => g.camera.worldToScreen(x, y)), pts);
+  await page.mouse.move(box.x + screen[0]![0], box.y + screen[0]![1]);
+  await page.mouse.down();
+  for (const [x, y] of screen.slice(1)) await page.mouse.move(box.x + x, box.y + y, { steps: 4 });
+  await page.mouse.up();
+}
+const desktopOnly = () => test.skip(test.info().project.name !== 'desktop', 'mouse test');
+/** Start with chosen settings, as if they had been saved on an earlier visit. */
+async function withPrefs(page: Page, prefs: Record<string, unknown>) {
+  await page.goto('./');
+  await page.evaluate(([key, value]) => localStorage.setItem(key!, value!), [PREFS, JSON.stringify(prefs)]);
+  await page.reload();
+  await page.waitForFunction(() => !!(window as unknown as { __workshop?: unknown }).__workshop);
+}
+
+test.beforeEach(async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  (page as unknown as { errors: string[] }).errors = errors;
+});
+test.afterEach(async ({ page }) => {
+  expect((page as unknown as { errors: string[] }).errors).toEqual([]);
+});
+
+test.describe('page styles', () => {
+  test('all seven can be chosen, each changes the page, and the choice is kept', async ({ page }) => {
+    await open(page, '#/settings');
+    const ids = ['sketchbook', 'graph', 'chalk', 'blueprint', 'whiteboard', 'watercolour', 'lab'];
+    await expect(page.locator('[data-theme-choice]')).toHaveCount(7);
+    const seen = new Set<string>();
+    for (const id of ids) {
+      await page.locator(`[data-theme-choice="${id}"]`).click();
+      await expect(page.locator(`[data-theme-choice="${id}"]`)).toHaveAttribute('aria-checked', 'true');
+      const look = await page.evaluate(() => ({ theme: document.documentElement.dataset.theme, dark: document.documentElement.dataset.dark, paper: getComputedStyle(document.body).backgroundColor, text: getComputedStyle(document.querySelector('.screen h2')!).color }));
+      expect(look.theme).toBe(id);
+      expect(look.dark).toBe(['chalk', 'blueprint', 'lab'].includes(id) ? 'on' : 'off');
+      seen.add(look.paper);
+      // Words written on the page stand out from it: light on a dark page, dark on a light one.
+      const lum = (rgb: string) => {
+        const [r, g, b] = rgb.match(/\d+/g)!.map(Number);
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+      };
+      expect(Math.abs(lum(look.paper) - lum(look.text)), id).toBeGreaterThan(110);
+    }
+    expect(seen.size).toBe(7);
+    await page.reload();
+    await page.waitForFunction(() => !!(window as unknown as { __workshop?: unknown }).__workshop);
+    expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('lab');
+  });
+
+  test('a puzzle opens and plays on every style without an error', async ({ page }) => {
+    for (const theme of ['blueprint', 'whiteboard', 'watercolour', 'lab']) {
+      await withPrefs(page, { theme, guide: false });
+      await open(page, '#/level/w1-01');
+      await page.locator('#hint-button').click();
+      await page.locator('#hint-more').click();
+      await page.locator('#hint-more').click();
+      await page.locator('#play').click();
+      await expect(page.locator('#win')).toBeVisible({ timeout: 20_000 });
+    }
+  });
+});
+
+test.describe('music', () => {
+  test('is off to begin with, has its own switch apart from sound, plays when on and stops when off', async ({ page }) => {
+    await open(page, '#/settings');
+    const state = async () => (await game(page)).evaluate((g) => ({ playing: g.music.playing, notes: g.music.notes }));
+    expect(await state()).toEqual({ playing: false, notes: 0 });
+    await page.locator('[data-pref="music"]').click();
+    await expect(page.locator('[data-pref="music"]')).toHaveAttribute('aria-checked', 'true');
+    await expect.poll(async () => (await state()).playing).toBe(true);
+    await expect.poll(async () => (await state()).notes).toBeGreaterThan(3);
+    // Turning the sound effects off leaves the music alone.
+    await page.locator('[data-sound]').click();
+    expect((await state()).playing).toBe(true);
+    await page.locator('[data-pref="music"]').click();
+    expect((await state()).playing).toBe(false);
+    const quiet = (await state()).notes;
+    await page.waitForTimeout(1200);
+    expect((await state()).notes).toBe(quiet);
+    expect((await (await game(page)).evaluate((g) => g.prefs())).music).toBe(false);
+  });
+
+  test('a saved choice of music starts at the first click, not before', async ({ page }) => {
+    await withPrefs(page, { music: true, guide: false });
+    const playing = async () => (await game(page)).evaluate((g) => g.music.playing);
+    expect(await playing()).toBe(false);
+    await page.locator('[data-menu="sandbox"]').click();
+    await expect.poll(playing).toBe(true);
+  });
+});
+
+test.describe('reading aloud', () => {
+  test('reads the goal, the hint and the result, and only when switched on', async ({ page }) => {
+    // A stand-in voice that writes down what it is asked to say.
+    await page.addInitScript(() => {
+      const said: string[] = [];
+      (window as unknown as { said: string[] }).said = said;
+      class Utterance { rate = 1; lang = ''; constructor(public text: string) {} }
+      Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: Utterance, configurable: true });
+      Object.defineProperty(window, 'speechSynthesis', { value: { speak: (u: Utterance) => said.push(u.text), cancel: () => {} }, configurable: true });
+    });
+    const said = () => page.evaluate(() => (window as unknown as { said: string[] }).said);
+    await open(page, '#/level/w1-01');
+    expect(await said()).toEqual([]);
+    await open(page, '#/settings');
+    await page.locator('[data-pref="narration"]').click();
+    await expect(page.locator('[data-pref="narration"]')).toHaveAttribute('aria-checked', 'true');
+    await open(page, '#/level/w1-01');
+    expect((await said()).at(-1)).toBe('First Mark. Get the ball to the star.');
+    await page.locator('#hint-button').click();
+    expect((await said()).at(-1)).toContain(await page.locator('#hint-text').innerText());
+    await page.locator('#hint-more').click();
+    await page.locator('#hint-more').click();
+    await page.locator('[data-act="hintClose"]').click();
+    await page.locator('#play').click();
+    await expect(page.locator('#win')).toBeVisible({ timeout: 20_000 });
+    expect((await said()).at(-1)).toBe('Solved! First Mark.');
+    await open(page, '#/lab');
+    expect((await said()).at(-1)).toContain('Which lands first');
+  });
+
+  test('where the browser has no voice, the switch is not offered and the reason is given', async ({ page }) => {
+    await page.addInitScript(() => {
+      delete (window as unknown as Record<string, unknown>).speechSynthesis;
+      Object.defineProperty(window, 'speechSynthesis', { get: () => undefined, configurable: true });
+      delete (Window.prototype as unknown as Record<string, unknown>).speechSynthesis;
+    });
+    await open(page, '#/settings');
+    if (await (await game(page)).evaluate((g) => g.narrator.supported)) test.skip(true, 'this browser insists on having a voice');
+    await expect(page.locator('[data-pref="narration"]')).toHaveCount(0);
+    await expect(page.locator('.sheet')).toContainText('Reading aloud is not offered');
+  });
+});
+
+test.describe('bigger writing', () => {
+  test('makes the words larger, is kept, and the top bar still fits', async ({ page }) => {
+    await open(page, '#/settings');
+    const size = () => page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.sheet .note')!).fontSize));
+    const before = await size();
+    await page.locator('[data-pref="bigText"]').click();
+    expect(await size()).toBeGreaterThan(before * 1.12);
+    expect(await page.evaluate(() => document.documentElement.dataset.text)).toBe('large');
+    for (const width of [1366, 1024]) {
+      await page.setViewportSize({ width, height: 720 });
+      for (const hash of ['#/level/w1-01', '#/lab', '#/sandbox']) {
+        await open(page, hash);
+        const outside = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>('.bar > *')]
+            .filter((el) => el.getBoundingClientRect().width > 0 && (el.getBoundingClientRect().right > innerWidth + 0.5 || el.getBoundingClientRect().left < 0))
+            .map((el) => el.id || el.dataset.act || el.tagName),
+        );
+        expect(outside, `${hash} at ${width}`).toEqual([]);
+      }
+    }
+  });
+});
+
+test.describe('first steps', () => {
+  // These tests are about a brand-new player, so they start with nothing saved at all.
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test('a new player is walked through draw, play and reset, each tip put away by doing it', async ({ page }) => {
+    desktopOnly();
+    await open(page, '#/level/w1-01');
+    await expect(page.locator('#coach')).toBeVisible();
+    await expect(page.locator('#coach-steps')).toHaveText('Step 1 of 3');
+    await expect(page.locator('#coach-text')).toContainText('Draw a line or a shape');
+    await expect(page.locator('[data-tool="crayon"]')).toHaveClass(/coached/);
+    // The tip is out of the way of the drawing: it does not cover the ball, the star or the ground.
+    const card = (await page.locator('#coach').boundingBox())!;
+    const canvas = (await page.locator('#world').boundingBox())!;
+    const ball = await (await game(page)).evaluate((g) => g.camera.worldToScreen(-4, 4));
+    expect(canvas.y + ball[1]).toBeGreaterThan(card.y + card.height);
+    await page.locator('[data-tool="line"]').click();
+    await dragWorld(page, [[-3.4, 4.2], [0.5, 1.2]]);
+    await expect(page.locator('#coach-steps')).toHaveText('Step 2 of 3');
+    await expect(page.locator('#play')).toHaveClass(/coached/);
+    await expect(page.locator('[data-tool="crayon"]')).not.toHaveClass(/coached/);
+    await page.locator('#play').click();
+    await expect(page.locator('#coach-steps')).toHaveText('Step 3 of 3');
+    await expect(page.locator('#coach-text')).toContainText('Hint');
+    await page.locator('#play').click();
+    await page.locator('[data-act="reset"]').click();
+    await expect(page.locator('#coach')).toBeHidden();
+    expect(await page.locator('.coached').count()).toBe(0);
+    expect((await (await game(page)).evaluate((g) => g.prefs())).guide).toBe(false);
+    // It does not come back.
+    await page.reload();
+    await page.waitForFunction(() => !!(window as unknown as { __workshop?: unknown }).__workshop);
+    await expect(page.locator('#coach')).toBeHidden();
+    await open(page, '#/sandbox');
+    await expect(page.locator('#coach')).toBeHidden();
+  });
+
+  test('it can be skipped, shows in the Sandbox too, and can be asked for again in Settings', async ({ page }) => {
+    await open(page, '#/sandbox');
+    await expect(page.locator('#coach')).toBeVisible();
+    // Other puzzles and pages are left alone.
+    await open(page, '#/marbles');
+    await expect(page.locator('#coach')).toBeHidden();
+    await open(page, '#/sandbox');
+    await page.locator('[data-act="coachSkip"]').click();
+    await expect(page.locator('#coach')).toBeHidden();
+    await open(page, '#/level/w1-01');
+    await expect(page.locator('#coach')).toBeHidden();
+    await open(page, '#/settings');
+    await expect(page.locator('[data-pref="guide"]')).toHaveAttribute('aria-checked', 'false');
+    await page.locator('[data-pref="guide"]').click();
+    await open(page, '#/level/w1-01');
+    await expect(page.locator('#coach')).toBeVisible();
+    // Solving the puzzle also puts it away for good.
+    await page.locator('#hint-button').click();
+    await page.locator('#hint-more').click();
+    await page.locator('#hint-more').click();
+    await page.locator('#play').click();
+    await expect(page.locator('#win')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('#coach')).toBeHidden();
+    expect((await (await game(page)).evaluate((g) => g.prefs())).guide).toBe(false);
+  });
+});

@@ -8,7 +8,7 @@ A web game where you draw shapes and they become physical objects.
 
 ## Status
 
-Milestones 1 to 5 are in place. Milestones 1 to 3 were the planned version 1; Milestone 4 added breakable
+Milestones 1 to 5 and the first half of Milestone 6 are in place. Milestones 1 to 3 were the planned version 1; Milestone 4 added breakable
 materials, special parts, four more modes and a machine library; Milestone 5
 added forces that act at a distance, measuring, looking back over a run, the
 Science Lab, gears, pulleys, sliders, automation rules and five more worlds.
@@ -106,11 +106,20 @@ the player gets (parts, materials, special parts, a piece limit, a building
 box), then play it as a player would. Levels are saved and opened like
 scenes, in the browser or as files.
 
-**Settings.** Sound; three page styles (Classic Sketchbook, Graph Paper,
-Chalkboard); high contrast, bigger buttons and less motion; and three
-complexity levels. Progress and settings are kept in this browser.
+**Settings.** Sound effects and, separately, quiet background music; reading
+aloud of goals, hints and explanations where the browser has a voice; seven
+page styles (Classic Sketchbook, Graph Paper, Chalkboard, Engineering
+Blueprint, Whiteboard, Watercolour Notebook, Dark Laboratory); high contrast,
+bigger buttons, bigger writing and less motion; and three complexity levels.
+Progress and settings are kept in this browser.
 
-Next, when wanted, is Milestone 6, polish (see [DESIGN.md](DESIGN.md) §12).
+**First steps.** A new player gets three short tips in the first puzzle and
+in the Sandbox (draw, press Play, Reset and try again). Each is put away by
+doing what it says, and the guide can be skipped or asked for again.
+
+Next is the second half of Milestone 6: separate local player profiles,
+taking turns, installing the game to use offline, and performance checks
+(see [DESIGN.md](DESIGN.md) §12).
 
 ## Publishing
 

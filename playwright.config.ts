@@ -5,7 +5,12 @@ export default defineConfig({
   fullyParallel: true,
   workers: 2,
   reporter: 'list',
-  use: { baseURL: 'http://localhost:4173/', trace: 'off' },
+  use: {
+    baseURL: 'http://localhost:4173/',
+    trace: 'off',
+    // The first-steps guide is switched off for every test but its own, so that it is not in the way of the others.
+    storageState: { cookies: [], origins: [{ origin: 'http://localhost:4173', localStorage: [{ name: 'physics-workshop:v1:prefs', value: '{"guide":false}' }] }] },
+  },
   webServer: {
     command: 'npm run preview',
     url: 'http://localhost:4173/',

@@ -4,6 +4,7 @@ import { WORLD2 } from '../src/levels/world2';
 import { WORLD3 } from '../src/levels/world3';
 import { SETS } from '../src/levels/sets';
 import { ACHIEVEMENTS, award, defaultPrefs, emptyProgress, isUnlocked, nextUp, parsePrefs, parseProgress, recordSolve } from '../src/save/progress';
+import { THEMES } from '../src/render/theme';
 import { parseRoute } from '../src/ui/screens';
 
 const order = ['a', 'b', 'c', 'd', 'e'];
@@ -64,6 +65,13 @@ describe('saved data', () => {
     // Anything unrecognised falls back to the default rather than breaking the page.
     expect(parsePrefs('{"theme":"neon","contrast":"yes","reduceMotion":"sometimes"}')).toEqual(defaultPrefs());
     expect(defaultPrefs().reduceMotion).toBeNull();
+    // Later settings: music, reading aloud, bigger writing, the first-steps guide, and the newer page styles.
+    expect(defaultPrefs()).toMatchObject({ music: false, narration: false, bigText: false, guide: true });
+    expect(parsePrefs('{"music":true,"narration":true,"bigText":true,"guide":false,"theme":"blueprint"}')).toEqual({ ...defaultPrefs(), music: true, narration: true, bigText: true, guide: false, theme: 'blueprint' });
+    expect(parsePrefs('{"music":"loud","guide":0}')).toEqual(defaultPrefs());
+    for (const t of THEMES) expect(parsePrefs(JSON.stringify({ theme: t.id })).theme).toBe(t.id);
+    expect(THEMES.map((t) => t.id)).toEqual(['sketchbook', 'graph', 'chalk', 'blueprint', 'whiteboard', 'watercolour', 'lab']);
+    expect(THEMES.filter((t) => t.dark).map((t) => t.id)).toEqual(['chalk', 'blueprint', 'lab']);
   });
 });
 

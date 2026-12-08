@@ -238,7 +238,7 @@ test.describe('settings: page styles and easier-to-use options', () => {
     await open(page, '#/sandbox');
     const cream = await paperColour(page);
     await open(page, '#/settings');
-    await expect(page.locator('[data-theme-choice]')).toHaveCount(3);
+    await expect(page.locator('[data-theme-choice]')).toHaveCount(7);
     await expect(page.locator('[data-theme-choice="sketchbook"]')).toHaveAttribute('aria-checked', 'true');
 
     await page.locator('[data-theme-choice="chalk"]').click();
@@ -349,7 +349,7 @@ test.describe('keyboard and screen readers', () => {
     expect(Number(await page.locator('[data-tool="crayon"]').evaluate((el) => getComputedStyle(el).fontWeight))).toBeGreaterThanOrEqual(600);
     expect(Number(await page.locator('[data-tool="line"]').evaluate((el) => getComputedStyle(el).fontWeight))).toBeLessThan(600);
     await open(page, '#/settings');
-    await expect(page.locator('[role="switch"]')).toHaveCount(3);
+    await expect(page.locator('[role="switch"]')).toHaveCount(7);
     await expect(page.locator('[role="radiogroup"]')).toHaveCount(2);
     expect(await page.locator('[data-theme-choice="sketchbook"] b').evaluate((el) => getComputedStyle(el, '::after').content)).toContain('✓');
   });

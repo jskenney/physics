@@ -73,6 +73,8 @@ export interface UiActions {
   setWorld(change: { gravity?: number; wind?: number }): void;
   /** Look back at a remembered step of the run, or (null) return to where it has got to. */
   scrub(index: number | null): void;
+  /** Put the first-steps guide away for good. */
+  coachSkip(): void;
 }
 
 export interface UiState {
@@ -424,6 +426,10 @@ export function buildUi(root: HTMLElement, act: UiActions) {
         <canvas width="300" height="130" role="img" aria-label="Speed and height against time"></canvas>
         <p><span class="key speed">▬ Speed <b id="graph-speed">0.0</b> m/s</span><span class="key height">▬ Height <b id="graph-height">0.0</b> m</span></p>
       </section>
+      <section class="coach" id="coach" aria-label="First steps" aria-live="polite" hidden>
+        <p id="coach-text"></p>
+        <div class="row"><span class="steps" id="coach-steps"></span><button type="button" class="btn" data-act="coachSkip">Skip the guide</button></div>
+      </section>
       <div class="rewind" id="rewind" hidden>
         <label for="rewind-slider">Look back</label>
         <input type="range" id="rewind-slider" min="0" max="1" step="1" value="1" title="Drag to look back over the last 30 seconds of the run" />
@@ -701,6 +707,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     labAgain: () => act.setExperiment($<HTMLSelectElement>('#lab-pick').value),
     follow: act.follow,
     rewindNow: () => act.scrub(null),
+    coachSkip: act.coachSkip,
   };
 
   root.addEventListener('click', (e) => {
@@ -999,10 +1006,23 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     $<HTMLButtonElement>('#save-form button').disabled = !s.storageAvailable;
   }
 
+  /** The first-steps guide: what to try next, and a ring round the control it is about. */
+  function showCoach(c: { text: string; step: number; of: number; target: string | null }) {
+    root.querySelectorAll('.coached').forEach((el) => el.classList.remove('coached'));
+    $('#coach-text').textContent = c.text;
+    $('#coach-steps').textContent = `Step ${c.step} of ${c.of}`;
+    $('#coach').hidden = false;
+    if (c.target) root.querySelector(c.target)?.classList.add('coached');
+  }
+  function hideCoach() {
+    root.querySelectorAll('.coached').forEach((el) => el.classList.remove('coached'));
+    $('#coach').hidden = true;
+  }
+
   const anyDialogOpen = () => dialog.open || rulesDialog.open;
   const closeDialogs = () => {
     if (dialog.open) dialog.close();
     if (rulesDialog.open) rulesDialog.close();
   };
-  return { anyDialogOpen, closeDialogs, canvas, refresh, toast, graph: $<HTMLCanvasElement>('#graph canvas'), graphSpeed: $('#graph-speed'), graphHeight: $('#graph-height'), clock: $('#clock'), dialog, screen: $('#screen'), showHint, hideHint, showWin, hideWin, showFail, hideFail };
+  return { showCoach, hideCoach, anyDialogOpen, closeDialogs, canvas, refresh, toast, graph: $<HTMLCanvasElement>('#graph canvas'), graphSpeed: $('#graph-speed'), graphHeight: $('#graph-height'), clock: $('#clock'), dialog, screen: $('#screen'), showHint, hideHint, showWin, hideWin, showFail, hideFail };
 }

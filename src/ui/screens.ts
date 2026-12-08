@@ -29,6 +29,8 @@ export interface ScreenData {
   storageAvailable: boolean;
   /** Whether the device itself asks for less motion. */
   systemReducedMotion: boolean;
+  /** Whether this browser can read aloud. */
+  canSpeak: boolean;
 }
 
 export interface ScreenActions {
@@ -156,6 +158,10 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
     return `${head('Settings')}
       <h3>Sound</h3>
       <div class="row"><button type="button" class="btn" data-sound aria-pressed="${d.prefs.sound}">${d.prefs.sound ? 'Sound is on' : 'Sound is off'}</button></div>
+      <div class="choices">
+        ${toggle('music', d.prefs.music, 'Music', 'A slow, quiet tune in the background. It has its own switch, separate from the sound effects.')}
+        ${d.canSpeak ? toggle('narration', d.prefs.narration, 'Read aloud', 'Goals, hints and explanations are spoken in this device’s own voice. Nothing is sent anywhere.') : '<p class="note">Reading aloud is not offered: this browser has no voice of its own.</p>'}
+      </div>
       <h3>Page style</h3>
       <div class="choices" role="radiogroup" aria-label="Page style">
         ${THEMES.map((t) => `<button type="button" class="choice" role="radio" data-theme-choice="${t.id}" aria-checked="${d.prefs.theme === t.id}"><b><i class="paper-chip" style="background:${t.paper}"></i>${t.label}</b><span>${t.about}</span></button>`).join('')}
@@ -164,6 +170,7 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
       <div class="choices">
         ${toggle('contrast', d.prefs.contrast, 'High contrast', 'Darker text and heavier outlines, on the page and around it.')}
         ${toggle('bigButtons', d.prefs.bigButtons, 'Bigger buttons', 'Larger buttons and tools, easier to press with a finger.')}
+        ${toggle('bigText', d.prefs.bigText, 'Bigger writing', 'Larger words on buttons, panels and pages.')}
         ${toggle('reduceMotion', still, 'Less motion', 'No bobbing stars, dust puffs or sliding panels. The physics itself is never changed.')}
       </div>
       <h3>How much is on screen</h3>
@@ -171,6 +178,10 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
         ${COMPLEXITY.map((c) => `<button type="button" class="choice" role="radio" data-complexity="${c.id}" aria-checked="${d.prefs.complexity === c.id}"><b>${c.label}</b><span>${c.about}</span></button>`).join('')}
       </div>
       <p class="note">You can change this whenever you like. It never locks any puzzle.</p>
+      <h3>First steps</h3>
+      <div class="choices">
+        ${toggle('guide', d.prefs.guide, 'First-steps guide', 'Three short tips shown in the first puzzle and in the Sandbox. It turns itself off once you have followed them; turn it on to see them again.')}
+      </div>
       <h3>Progress</h3>
       <div class="row"><button type="button" class="btn" data-erase>${confirmErase ? 'Really erase? Click again to confirm' : 'Erase puzzle progress'}</button></div>
       <p class="note">Progress is kept in this browser only. Erasing removes solved puzzles, challenges and achievements, not your saved sandbox scenes.</p>`;

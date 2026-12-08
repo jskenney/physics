@@ -244,8 +244,8 @@ export class Renderer {
       const a = f.area;
       const px = 1 / cam.zoom;
       ctx.save();
-      ctx.strokeStyle = this.theme.id === 'chalk' ? 'rgba(150, 205, 255, 0.9)' : 'rgba(47, 111, 179, 0.8)';
-      ctx.fillStyle = this.theme.id === 'chalk' ? 'rgba(150, 205, 255, 0.07)' : 'rgba(47, 111, 179, 0.06)';
+      ctx.strokeStyle = this.theme.dark ? 'rgba(150, 205, 255, 0.9)' : 'rgba(47, 111, 179, 0.8)';
+      ctx.fillStyle = this.theme.dark ? 'rgba(150, 205, 255, 0.07)' : 'rgba(47, 111, 179, 0.06)';
       ctx.lineWidth = 2.5 * px * this.bold;
       ctx.setLineDash([3 * px, 7 * px]);
       ctx.fillRect(a.minX, a.minY, a.maxX - a.minX, a.maxY - a.minY);
@@ -294,7 +294,7 @@ export class Renderer {
     if (!f.signals) return;
     const { ctx } = this;
     const px = 1 / this.camera.zoom;
-    const dark = this.theme.id === 'chalk';
+    const dark = this.theme.dark;
     for (const body of f.doc.bodies) {
       const role = body.props?.role;
       if (role !== 'fan' && !(role === 'thruster' && body.kind === 'dynamic')) continue;
@@ -350,7 +350,7 @@ export class Renderer {
   private drawMeasure(f: Frame, m: MeasureView): void {
     const { ctx } = this;
     const px = 1 / this.camera.zoom;
-    const colour = this.theme.id === 'chalk' ? MEASURE_DARK : MEASURE;
+    const colour = this.theme.dark ? MEASURE_DARK : MEASURE;
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -501,7 +501,7 @@ export class Renderer {
     this.drawLinks(f);
     this.drawWaits(f);
     const { ctx, camera: cam } = this;
-    const dark = this.theme.id === 'chalk';
+    const dark = this.theme.dark;
     for (const body of f.doc.bodies) {
       const role = body.props?.role;
       if (!role) continue;
@@ -758,7 +758,7 @@ export class Renderer {
           const R = r * 1.9;
           const a0 = Math.PI * 0.15;
           const a1 = Math.PI * 1.1;
-          ctx.strokeStyle = picked ? SELECT : this.theme.id === 'chalk' ? '#ff9d8a' : '#8f3020';
+          ctx.strokeStyle = picked ? SELECT : this.theme.dark ? '#ff9d8a' : '#8f3020';
           ctx.beginPath();
           ctx.arc(e.a[0], e.a[1], R, a0, a1);
           ctx.stroke();
@@ -772,7 +772,7 @@ export class Renderer {
           ctx.lineTo(tx + Math.cos(tip) * r * 0.6, ty + Math.sin(tip) * r * 0.6);
           ctx.lineTo(tx - Math.cos(tip) * r * 0.6, ty - Math.sin(tip) * r * 0.6);
           ctx.closePath();
-          ctx.fillStyle = picked ? SELECT : this.theme.id === 'chalk' ? '#ff9d8a' : '#8f3020';
+          ctx.fillStyle = picked ? SELECT : this.theme.dark ? '#ff9d8a' : '#8f3020';
           ctx.fill();
         }
       }
@@ -801,7 +801,7 @@ export class Renderer {
     const px = 1 / this.camera.zoom;
     for (const g of f.ghost ?? []) {
       ctx.save();
-      ctx.strokeStyle = this.theme.id === 'chalk' ? 'rgba(150, 205, 255, 0.9)' : 'rgba(47, 111, 179, 0.75)';
+      ctx.strokeStyle = this.theme.dark ? 'rgba(150, 205, 255, 0.9)' : 'rgba(47, 111, 179, 0.75)';
       ctx.lineWidth = 3 * px * this.bold;
       ctx.setLineDash([9 * px, 7 * px]);
       ctx.beginPath();
@@ -810,7 +810,7 @@ export class Renderer {
       ctx.stroke();
       ctx.restore();
     }
-    const dark = this.theme.id === 'chalk';
+    const dark = this.theme.dark;
     for (const { goal, done, fraction } of f.goals ?? []) {
       // A chain-reaction count has no place on the page; it is shown in the bar.
       if (goal.type === 'events') continue;

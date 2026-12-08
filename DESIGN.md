@@ -972,6 +972,40 @@ visual automation and further worlds are the second half.
   standing on one are not held upright. Buoyancy and rolling resistance
   still go by the page's gravity, not a planet's.
 
+**Milestone 6, first half (themes, music, reading aloud, first steps)**
+
+Milestone 6 is built in two halves. This half is what is seen and heard.
+Profiles, turn-taking, install / offline and performance are the second.
+
+- **Four more page styles,** making the brief's seven: Engineering
+  Blueprint, Whiteboard, Watercolour Notebook and Dark Laboratory. As before
+  a style is a set of colours and never changes behaviour. Three are dark
+  pages; anything drawn straight on a dark page uses light lines. Panels and
+  buttons stay light in every style, so their text is always dark on light.
+- **Music is generated, not recorded:** a slow tune of single notes over a
+  held chord that changes every four bars, from one five-note scale, so it
+  never quite repeats and never clashes. It is off until switched on, has
+  its own switch apart from the sound effects, starts only after a click
+  (browsers require that), and stops while the page is hidden. There is one
+  tune, not one per world.
+- **Reading aloud uses the browser's own voice** (speech synthesis), as §2
+  proposed. It reads a puzzle's title and goal on arrival, hints as they are
+  shown, failures, "Solved", the Science Lab's question and the first-steps
+  tips. The voice is whatever the device provides, so its quality varies;
+  where there is none, the switch is replaced by a sentence saying so. It
+  does not read menus or button names: screen readers do that already.
+- **Bigger writing** is one step (about 18% larger), not a slider.
+- **First steps is three tips, not a tutorial level.** In the first puzzle
+  and in the Sandbox a card near the top says what to try (draw; press
+  Play; Reset and try again) and rings the control it means. Each tip goes
+  when the player does the thing. It can be skipped, turns itself off when
+  finished or when the puzzle is solved, and can be turned on again in
+  Settings. It does not teach parts, special behaviours or rules; the hints
+  in each puzzle that introduces one do that.
+- **Not verified by me:** how the music sounds on real speakers (I can check
+  that notes are scheduled, not what they sound like), any real device's
+  voice, and whether the three tips are the right three for a child.
+
 ## 13. Risks
 
 | Risk | Mitigation |

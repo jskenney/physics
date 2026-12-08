@@ -1,3 +1,5 @@
+import { Music } from './audio/music';
+import { Narrator } from './audio/narrator';
 import { Sound } from './audio/sound';
 import { defaultSettings, HARD_KICK, DRAW_TOOLS, LEVEL_TOOLS, PART_TOOLS, ROLE_INFO, roleInfo, SLIDER_SPEEDS, withRole, type ToolId } from './core/settings';
 import { Store } from './core/store';
@@ -25,6 +27,7 @@ import { Evaluator } from './objectives/evaluator';
 import { createPlanckWorld } from './physics/planck';
 import { drawGraph } from './render/graph';
 import { previewColorFor, Renderer, type Poof } from './render/renderer';
+import { getTheme } from './render/theme';
 import { award, emptyProgress, isUnlocked, parsePrefs, parseProgress, recordSolve, type Prefs } from './save/progress';
 import { freshName, loadMachines, machineFrom, MAX_MACHINES, saveMachines } from './save/machines';
 import { exportScene, importScene, Storage } from './save/storage';
@@ -69,6 +72,8 @@ export function startApp(root: HTMLElement) {
   const sim = new Simulation(store.doc, createPlanckWorld);
   const camera = new Camera();
   const sound = new Sound();
+  const music = new Music();
+  const narrator = new Narrator();
   const systemReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let reducedMotion = systemReducedMotion;
   let poofs: Poof[] = [];
@@ -432,6 +437,7 @@ export function startApp(root: HTMLElement) {
       saveNow();
       fit();
       refresh();
+      narrator.say(ex.question);
     },
     toggleMeasure(which) {
       measure = { ...measure, [which]: !measure[which] };
@@ -451,6 +457,9 @@ export function startApp(root: HTMLElement) {
       const wind = change.wind ?? store.doc.world.wind ?? 0;
       store.commit({ ...store.doc, world: { ...world, gravity: change.gravity === undefined ? world.gravity : [0, change.gravity === 0 ? 0 : -change.gravity], ...(wind ? { wind } : {}) } });
     },
+    coachSkip() {
+      endCoach(true);
+    },
     scrub(index) {
       if (!sim.live || rec.length < 2) return;
       sim.playing = false;
@@ -458,6 +467,44 @@ export function startApp(root: HTMLElement) {
       refresh();
     },
   };
+
+  /**
+   * First steps: three tips, each put away by doing what it says. 0 means the guide is not showing.
+   * It is offered in the first puzzle and in the Sandbox until it has been followed to the end.
+   */
+  let coach = 0;
+  let coachStart = 0;
+  const COACH = [
+    { text: 'Draw a line or a shape on the page, with the mouse or a finger. Whatever you draw becomes a real object.', target: '[data-tool="crayon"]' },
+    { text: 'Now press Play and see what really happens.', target: '#play' },
+    { text: 'Press Reset to put everything back, then change your drawing and try again. Undo takes back your last change.', target: '[data-act="reset"]' },
+  ];
+  function showCoach(step: number) {
+    coach = step;
+    const c = COACH[step - 1]!;
+    const text = step === 3 && session ? `${c.text} Stuck? Hint, at the top, is free.` : c.text;
+    ui.showCoach({ text, step, of: COACH.length, target: c.target });
+    narrator.say(text);
+  }
+  function startCoach() {
+    if (!prefs.guide) return;
+    coachStart = userBodies(store.doc).length;
+    showCoach(1);
+  }
+  /** Put the guide away. `done` means for good: it was followed to the end, or skipped. */
+  function endCoach(done: boolean) {
+    if (!coach) return;
+    coach = 0;
+    ui.hideCoach();
+    if (done) {
+      prefs = { ...prefs, guide: false };
+      storage.set('prefs', JSON.stringify(prefs));
+    }
+  }
+  function coachCheck() {
+    if (coach === 1 && userBodies(store.doc).length > coachStart) showCoach(2);
+    else if (coach === 2 && sim.playing) showCoach(3);
+  }
 
   /** Automation rules can be written on the free pages, not in puzzles or challenges. */
   const rulesEditable = () => (session ? !!session.level.rules.auto : prefs.complexity !== 'little');
@@ -471,13 +518,14 @@ export function startApp(root: HTMLElement) {
   function showHint() {
     if (!session) return;
     const step = session.hintStep;
-    ui.showHint(
+    const said = <T extends { text: string }>(h: T): T => (narrator.say(h.text), h);
+    ui.showHint(said(
       step <= 1
         ? { text: session.level.hint, more: 'Show me a sketch' }
         : step === 2
           ? { text: session.ghost.length ? `${session.level.hint} The dashed blue lines show one way to do it. There are others!` : `${session.level.hint} One way needs nothing drawn at all, only rules. There are others!`, more: 'Build it for me' }
           : { text: (store.doc.automation ?? []).some((r) => !r.locked) ? 'One way to do it is set up: its rules are under Rules in the panel. Press Play to watch it work. Undo brings your own work back.' : 'One way to do it is on the page. Press Play to watch it work. Undo brings your own drawings back.', more: null },
-    );
+    ));
   }
 
   function celebrate() {
@@ -487,6 +535,8 @@ export function startApp(root: HTMLElement) {
     const pieces = userBodies(store.doc).length + userJoints(store.doc).length;
     const time = judge.finishedAt ?? sim.time;
     const set = session.set;
+    endCoach(true);
+    narrator.say(`Solved! ${level.title}.`);
     if (session.custom) {
       sound.win();
       ui.showWin({ title: level.title, pieces, time, fresh: [], next: null, home: { href: '#/creator', label: 'Back to the editor' } });
@@ -511,6 +561,11 @@ export function startApp(root: HTMLElement) {
   let mine: string[] = [];
   const findMine = () => (mine = store.doc.bodies.filter((b) => !b.locked && b.kind === 'dynamic').map((b) => b.id));
 
+  const tellFail = (text: string) => {
+    narrator.say(text);
+    ui.showFail(text);
+  };
+
   function tellFailure() {
     const f = judge.failed;
     if (!f) return;
@@ -518,11 +573,11 @@ export function startApp(root: HTMLElement) {
     const who = body?.look === 'eggs' ? 'The eggs' : body?.look ? `The ${body.look}` : 'It';
     if (f.why === 'hurt') {
       sound.oops();
-      ui.showFail(`${who} touched a hazard. Press Reset and try another way.`);
+      tellFail(`${who} touched a hazard. Press Reset and try another way.`);
       return refresh();
     }
     sound.oops();
-    ui.showFail(f.why === 'broke' ? `${who} broke. Press Reset and try another way.` : `${who} took too hard a bump. Press Reset and try something gentler.`);
+    tellFail(f.why === 'broke' ? `${who} broke. Press Reset and try another way.` : `${who} took too hard a bump. Press Reset and try something gentler.`);
     refresh();
   }
 
@@ -552,6 +607,7 @@ export function startApp(root: HTMLElement) {
     if (inMarbles()) marbleStep();
   };
   sim.onReset = () => {
+    if (coach === 3) endCoach(true);
     rec.clear();
     viewAt = null;
     run.reset();
@@ -593,6 +649,11 @@ export function startApp(root: HTMLElement) {
     html.dataset.contrast = prefs.contrast ? 'high' : 'normal';
     html.dataset.big = prefs.bigButtons ? 'on' : 'off';
     html.dataset.motion = reducedMotion ? 'reduced' : 'full';
+    html.dataset.dark = getTheme(prefs.theme).dark ? 'on' : 'off';
+    html.dataset.text = prefs.bigText ? 'large' : 'normal';
+    music.enabled = prefs.music;
+    if (narrator.enabled && !prefs.narration) narrator.stop();
+    narrator.enabled = prefs.narration;
     renderer.setLook(prefs.theme, prefs.contrast);
   }
 
@@ -658,6 +719,7 @@ export function startApp(root: HTMLElement) {
   }
 
   function refresh() {
+    coachCheck();
     const part = store.doc.joints.find((j) => j.id === store.joint);
     const sel = store.doc.bodies.filter((b) => store.selection.has(b.id));
     const same = <T,>(pick: (b: (typeof sel)[number]) => T): T | null => (sel.every((b) => pick(b) === pick(sel[0]!)) ? pick(sel[0]!) : null);
@@ -836,6 +898,8 @@ export function startApp(root: HTMLElement) {
       measure = noMeasure();
       followId = null;
     }
+    endCoach(false);
+    narrator.stop();
     tools[settings.tool].cancel();
     sim.playing = false;
     saveNow();
@@ -886,6 +950,8 @@ export function startApp(root: HTMLElement) {
     fitTools();
     fit();
     refresh();
+    narrator.say(`${level.title}. ${level.goal}`);
+    if (!set && !custom && level.id === LEVELS[0]!.id) startCoach();
   }
 
   function enterPage(which: 'sandbox' | 'marbles' | 'creator' | 'lab') {
@@ -921,11 +987,13 @@ export function startApp(root: HTMLElement) {
     fitTools();
     fit();
     refresh();
+    if (which === 'lab') narrator.say(experiment(labId)!.question);
+    if (which === 'sandbox' && !coach) startCoach();
   }
 
   const screens = buildScreens(
     ui.screen,
-    () => ({ progress, prefs, levels: LEVELS, storageAvailable: storage.available, systemReducedMotion }),
+    () => ({ progress, prefs, levels: LEVELS, storageAvailable: storage.available, systemReducedMotion, canSpeak: narrator.supported }),
     {
       setSound(on) {
         prefs = { ...prefs, sound: on };
@@ -998,7 +1066,11 @@ export function startApp(root: HTMLElement) {
     }
   }
   window.addEventListener('hashchange', route);
-  const unlock = () => sound.unlock();
+  const unlock = () => {
+    sound.unlock();
+    music.unlock();
+  };
+  document.addEventListener('visibilitychange', () => music.setHidden(document.visibilityState === 'hidden'));
   window.addEventListener('pointerdown', unlock, { capture: true });
   window.addEventListener('keydown', unlock, { capture: true });
 
@@ -1149,7 +1221,7 @@ export function startApp(root: HTMLElement) {
     });
     if (measure.graph && prefs.complexity !== 'little' && (sim.playing || frames % 6 === 0)) {
       const data = followed && sim.live ? rec.series(followed.id) : { t: [], speed: [], height: [] };
-      drawGraph(ui.graph, { ...data, cursor: back !== null ? rec.time(back) : null, dark: prefs.theme === 'chalk' });
+      drawGraph(ui.graph, { ...data, cursor: back !== null ? rec.time(back) : null, dark: false });
       if (frames % 6 === 0) {
         const m = followed ? (back !== null ? rec.at(back, followed.id) : sim.state(followed.id)) : undefined;
         ui.graphSpeed.textContent = (m ? Math.hypot(m.vx, m.vy) : 0).toFixed(1);
@@ -1170,5 +1242,5 @@ export function startApp(root: HTMLElement) {
   if (!storage.available) ui.toast('This browser is blocking storage, so your page will not be kept. Use Scenes → Save to a file.');
 
   // Handle for automated browser tests.
-  return { camera, sim, store, settings, actions, sound, judge: () => judge, progress: () => progress, prefs: () => prefs, marbles: () => ({ count: run.count, gap: run.gap, released: run.released.length, home: run.home.size }), lab: () => ({ id: labId, measure, following: following()?.id ?? null, viewAt, remembered: rec.length }), recorder: rec };
+  return { camera, sim, store, settings, actions, sound, music, narrator, coach: () => coach, judge: () => judge, progress: () => progress, prefs: () => prefs, marbles: () => ({ count: run.count, gap: run.gap, released: run.released.length, home: run.home.size }), lab: () => ({ id: labId, measure, following: following()?.id ?? null, viewAt, remembered: rec.length }), recorder: rec };
 }

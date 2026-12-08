@@ -1,4 +1,4 @@
-import type { ThemeId } from '../render/theme';
+import { THEMES, type ThemeId } from '../render/theme';
 
 export type Complexity = 'little' | 'explorer' | 'master';
 
@@ -37,10 +37,18 @@ export interface Prefs {
   bigButtons: boolean;
   /** Still pictures instead of small animations; null follows the device's own setting. */
   reduceMotion: boolean | null;
+  /** Quiet background music. */
+  music: boolean;
+  /** Read goals, hints and explanations aloud, where the browser can. */
+  narration: boolean;
+  /** Larger writing everywhere. */
+  bigText: boolean;
+  /** Show the first-steps guide. It turns itself off when it has been followed to the end. */
+  guide: boolean;
 }
 
 export const emptyProgress = (): Progress => ({ levels: {}, unaided: [], achievements: {}, drawn: 0, parts: 0, inventions: [], marbles: 0 });
-export const defaultPrefs = (): Prefs => ({ sound: true, complexity: 'explorer', theme: 'sketchbook', contrast: false, bigButtons: false, reduceMotion: null });
+export const defaultPrefs = (): Prefs => ({ sound: true, complexity: 'explorer', theme: 'sketchbook', contrast: false, bigButtons: false, reduceMotion: null, music: false, narration: false, bigText: false, guide: true });
 
 const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : fallback);
 
@@ -73,10 +81,11 @@ export function parsePrefs(json: string | null): Prefs {
     if (raw && typeof raw === 'object') {
       if (typeof raw.sound === 'boolean') p.sound = raw.sound;
       if (raw.complexity === 'little' || raw.complexity === 'explorer' || raw.complexity === 'master') p.complexity = raw.complexity;
-      if (raw.theme === 'sketchbook' || raw.theme === 'graph' || raw.theme === 'chalk') p.theme = raw.theme;
+      if (THEMES.some((t) => t.id === raw.theme)) p.theme = raw.theme!;
       if (typeof raw.contrast === 'boolean') p.contrast = raw.contrast;
       if (typeof raw.bigButtons === 'boolean') p.bigButtons = raw.bigButtons;
       if (typeof raw.reduceMotion === 'boolean') p.reduceMotion = raw.reduceMotion;
+      for (const key of ['music', 'narration', 'bigText', 'guide'] as const) if (typeof raw[key] === 'boolean') p[key] = raw[key];
     }
   } catch {
     /* defaults */
