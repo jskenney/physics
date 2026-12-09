@@ -470,6 +470,8 @@ export function buildUi(root: HTMLElement, act: UiActions) {
         <ul id="explain-lines"></ul>
         <h3 id="explain-moments-title" hidden>Just happened</h3>
         <ul id="explain-moments"></ul>
+        <h3 id="explain-scene-title" hidden>The whole page</h3>
+        <ul id="explain-scene"></ul>
         <p class="note" id="explain-note"></p>
         <div class="group"><button type="button" class="opt wide" data-act="follow" title="Select one moving object first, then press this">Explain the selected object instead</button></div>
       </section>
@@ -1160,13 +1162,15 @@ export function buildUi(root: HTMLElement, act: UiActions) {
 
   /** Fill the explanation card: an explanation and what has just happened, or a sentence saying why there is none yet. */
   let explained = '';
-  function showExplanation(e: Explanation | string, moments: Line[] = []) {
-    const key = JSON.stringify([e, moments]);
+  function showExplanation(e: Explanation | string, moments: Line[] = [], scene: Line[] = []) {
+    const key = JSON.stringify([e, moments, scene]);
     if (key === explained) return;
     explained = key;
     const lines = $('#explain-lines');
     $('#explain-moments-title').hidden = moments.length === 0;
     $('#explain-moments').replaceChildren(...moments.map(explainLine));
+    $('#explain-scene-title').hidden = scene.length === 0;
+    $('#explain-scene').replaceChildren(...scene.map(explainLine));
     if (typeof e === 'string') {
       $('#explain-name').textContent = 'Explain';
       $('#explain-headline').textContent = '';

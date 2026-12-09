@@ -94,7 +94,10 @@ measured numbers put in, set as proper mathematics with MathML). Beyond the
 forces it explains turning effects (what is twisting it and whether they
 balance), where its energy has gone since Play, heat (melting, getting hot,
 catching fire), and under "Just happened" the last few moments: a knock with
-its impulse, a launch, a splash and so on. It explains the first thing that
+its impulse, a launch, a splash and so on. It also explains pairs (two things
+pushing on each other), gears and pulleys as machines, and "The whole page":
+gravity, wind, temperature and everything that moves taken together. It works
+while looking back in time too. It explains the first thing that
 moves, or the object you select and choose with "Explain the selected object
 instead".
 

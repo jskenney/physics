@@ -566,7 +566,7 @@ button.bp:hover, .bp-add:hover canvas { outline: 2px solid var(--accent); }
 .explain .group { margin: 6px 0; }
 .explain .opt { flex: 1; justify-content: center; }
 #explain-headline { margin: 6px 0; font-weight: 700; }
-#explain-lines, #explain-moments { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+#explain-lines, #explain-moments, #explain-scene { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .explain li { display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 6px; align-items: start; }
 .explain li > .swatch { margin-top: 3px; width: 12px; height: 12px; border-radius: 50%; }
 .explain h3 { margin: 10px 0 4px; }

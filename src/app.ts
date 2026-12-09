@@ -34,7 +34,9 @@ import { freshName, loadMachines, machineFrom, MAX_MACHINES, saveMachines } from
 import { exportScene, importScene, Storage } from './save/storage';
 import { bodyBounds, duplicateBodies, removeBodies, removeJoints, unionBounds, updateBodies } from './scene/edit';
 import { isObject, OBJECTS } from './scene/objects';
-import { explain, nameOf, tell, type Level, type Moment } from './explain/explain';
+import { explain, nameOf, summarize, tell, type Level, type Moment } from './explain/explain';
+import type { BodyState, Force } from './physics/adapter';
+import { WIND_SPEED } from './physics/planck';
 import { emptyScene, MAX_RULES, validateScene, type AutoRule, type BodyDef, type BodyKind, type Role, type SceneDoc, type Vec } from './scene/schema';
 import { Recorder } from './sim/recorder';
 import { Simulation, STEP } from './sim/simulation';
@@ -101,10 +103,13 @@ export function startApp(root: HTMLElement) {
   let explainStart: { ke: number; pe: number } | null = null;
   let moments: Moment[] = [];
   let explainPrev: { vx: number; vy: number } | null = null;
+  /** What was acting on the explained object at each recent step, so that looking back can be explained too. */
+  let explainPast: { time: number; state: BodyState; forces: Force[]; warmth: number; burning: boolean }[] = [];
   const forgetMoments = () => {
     explainStart = null;
     moments = [];
     explainPrev = null;
+    explainPast = [];
   };
   const MOMENT_KINDS = new Set(['launch', 'bounce', 'splash', 'switch', 'sensor', 'conveyor', 'gate', 'burn', 'hazard', 'fire', 'melt', 'douse', 'trapdoor']);
   /** After every step: note the explained object's starting energy, any hard knock, and anything a special part did to it. */
@@ -124,13 +129,19 @@ export function startApp(root: HTMLElement) {
     }
     if (!st) return;
     const g = Math.hypot(doc.world.gravity[0], doc.world.gravity[1]);
+    explainPast.push({ time: sim.time, state: st, forces: sim.forces(), warmth: sim.warmth(st.cx, st.cy), burning: sim.burning().includes(watchedId) });
+    if (explainPast.length > 1800) explainPast.shift();
     if (!explainStart) explainStart = { ke: 0.5 * st.mass * (st.vx * st.vx + st.vy * st.vy) + 0.5 * st.inertia * st.omega * st.omega, pe: st.mass * g * st.cy };
     const change = explainPrev ? Math.hypot(st.vx - explainPrev.vx, st.vy - explainPrev.vy) : 0;
     // A knock: its velocity changed by a metre a second or more in one step, far more than any steady force does.
     if (explainPrev && change >= 1 && !sim.events.some((e) => e.other === watchedId && (e.kind === 'launch' || e.kind === 'bounce'))) {
       const press = sim.forces().filter((f) => f.kind === 'press').sort((a, b) => Math.hypot(b.fx, b.fy) - Math.hypot(a.fx, a.fy))[0];
       const before = Math.hypot(explainPrev.vx, explainPrev.vy);
-      note({ kind: 'hit', time: sim.time, who: press?.other ? nameOf(doc.bodies.find((b) => b.id === press.other)) : 'something', before, after: Math.hypot(st.vx, st.vy), mass: st.mass, change, back: st.vx * explainPrev.vx + st.vy * explainPrev.vy < 0 });
+      // Along the line of the knock, and relative to the thing it hit, which may be moving too.
+      const size = press ? Math.hypot(press.fx, press.fy) : 0;
+      const o = press?.other ? sim.state(press.other) : undefined;
+      const along = press && size > 0 ? { closing: -((explainPrev.vx - (o?.vx ?? 0)) * press.fx + (explainPrev.vy - (o?.vy ?? 0)) * press.fy) / size, parting: ((st.vx - (o?.vx ?? 0)) * press.fx + (st.vy - (o?.vy ?? 0)) * press.fy) / size } : {};
+      note({ kind: 'hit', time: sim.time, who: press?.other ? nameOf(doc.bodies.find((b) => b.id === press.other)) : 'something', before, after: Math.hypot(st.vx, st.vy), mass: st.mass, change, back: st.vx * explainPrev.vx + st.vy * explainPrev.vy < 0, ...along });
     }
     explainPrev = { vx: st.vx, vy: st.vy };
   }
@@ -1280,21 +1291,35 @@ export function startApp(root: HTMLElement) {
       forgetMoments();
     }
     if (explaining && !sim.live && (moments.length || explainStart)) forgetMoments();
-    const subjectState = subject && sim.live && back === null ? sim.state(subject.id) : undefined;
-    const subjectForces = subjectState ? sim.forces() : [];
+    // Now, or the moment being looked back at: the remembered step nearest to it.
+    let then: (typeof explainPast)[number] | undefined;
+    if (subject && sim.live) {
+      if (back === null) {
+        const state = sim.state(subject.id);
+        if (state) then = { time: sim.time, state, forces: sim.forces(), warmth: sim.warmth(state.cx, state.cy), burning: sim.burning().includes(subject.id) };
+      } else {
+        const t = rec.time(back);
+        for (let k = explainPast.length - 1; k >= 0 && !then; k--) if (explainPast[k]!.time <= t + 1e-6) then = explainPast[k];
+      }
+    }
+    const subjectState = then?.state;
+    const subjectForces = then?.forces ?? [];
     if (explaining && frames % 10 === 0) {
       const doc = store.doc;
+      const level = explainLevel ?? prefs.complexity;
+      const stateOf = (id: string) => (back !== null ? undefined : sim.state(id));
       ui.showExplanation(
         !subject
           ? 'There is nothing here that moves yet. Draw something, then press Play.'
           : !sim.live
             ? `Press Play, and this will say what is happening to ${nameOf(subject)}. Pause at any moment to read it.`
-            : back !== null
-              ? 'Press Now to come back to the present: only the present can be explained.'
-              : !subjectState
-                ? `${nameOf(subject).replace(/^./, (c) => c.toUpperCase())} is gone.`
-                : explain({ body: subject, state: subjectState, forces: subjectForces, gravity: [doc.world.gravity[0], doc.world.gravity[1]], other: (id) => doc.bodies.find((b) => b.id === id), ...(explainStart ? { start: explainStart } : {}), warmth: sim.warmth(subjectState.cx, subjectState.cy), burning: sim.burning().includes(subject.id) }, explainLevel ?? prefs.complexity),
-        sim.live && back === null ? moments.map((mo) => tell(mo, explainLevel ?? prefs.complexity)) : [],
+            : !then
+              ? back !== null
+                ? 'This moment is from before Explain was switched on. Press Now to come back to the present.'
+                : `${nameOf(subject).replace(/^./, (c) => c.toUpperCase())} is gone.`
+              : explain({ body: subject, state: then.state, forces: then.forces, gravity: [doc.world.gravity[0], doc.world.gravity[1]], other: (id) => doc.bodies.find((b) => b.id === id), scene: doc, stateOf, ...(explainStart ? { start: explainStart } : {}), warmth: then.warmth, burning: then.burning }, level),
+        sim.live ? moments.filter((mo) => !then || mo.time <= then.time + 1e-6).map((mo) => tell(mo, level)) : [],
+        summarize({ bodies: doc.bodies, stateOf: (id) => (back !== null ? undefined : sim.state(id)), gravity: [doc.world.gravity[0], doc.world.gravity[1]], wind: (doc.world.wind ?? 0) * WIND_SPEED, temperature: doc.world.temperature ?? ROOM, live: sim.live && back === null }, level),
       );
     }
     const measuring = prefs.complexity !== 'little' && (measure.velocity || measure.centre || followed);

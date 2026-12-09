@@ -1,7 +1,7 @@
 import { roleInfo } from '../core/settings';
 import { getMaterial } from '../materials/registry';
 import type { BodyState, Force } from '../physics/adapter';
-import type { BodyDef } from '../scene/schema';
+import type { BodyDef, JointDef } from '../scene/schema';
 import { mathml, plain } from './math';
 
 /**
@@ -54,6 +54,9 @@ export interface Subject {
   other(id: string): BodyDef | undefined;
   /** Its energy when the run began (J): of movement, including spin, and of height. */
   start?: { ke: number; pe: number };
+  /** Everything on the page and how each thing is moving, for gears, pulleys and pairs. */
+  scene?: { bodies: BodyDef[]; joints: JointDef[] };
+  stateOf?(id: string): BodyState | undefined;
   /** How warm it is where the object is (°F), and whether it is alight. */
   warmth?: number;
   burning?: boolean;
@@ -130,6 +133,20 @@ export function explain(s: Subject, level: Level): Explanation {
   const speedingUp = net.x * st.vx + net.y * st.vy > 0;
   const round = s.body.shapes.length === 1 && s.body.shapes[0]!.type === 'circle';
 
+  // Two things of the same name are told apart by where they are.
+  const names = new Map<string, string>();
+  for (const f of forces) if (f.other && !names.has(f.other)) names.set(f.other, nameOf(s.other(f.other)));
+  const shared = [...names.values()];
+  for (const [id, plain] of [...names]) {
+    if (shared.filter((v) => v === plain).length < 2) continue;
+    const live = s.stateOf?.(id);
+    const drawn = s.other(id)?.pose;
+    if (!live && !drawn) continue;
+    const dx = (live ? live.cx : drawn!.x) - st.cx;
+    const dy = (live ? live.cy : drawn!.y) - st.cy;
+    names.set(id, `${plain} ${Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? 'on its left' : 'on its right') : dy < 0 ? 'below it' : 'above it'}`);
+  }
+  const label = (id: string | undefined): string | null => (id ? (names.get(id) ?? nameOf(s.other(id))) : null);
   const big0 = forces.filter((f) => f.kind !== 'drag').length;
   let headline: string;
   if (g === 0 && big0 === 0) headline = speed > 0.05 ? 'Drifting: nothing is pushing it, so it keeps going' : 'Floating in space, quite still';
@@ -147,7 +164,7 @@ export function explain(s: Subject, level: Level): Explanation {
   const big = [...forces].filter((f) => Math.hypot(f.fx, f.fy) > 0.01 * Math.max(weight, 0.05) || f.kind === 'gravity').sort((a, b) => Math.hypot(b.fx, b.fy) - Math.hypot(a.fx, a.fy));
   for (const f of big) {
     const size = Math.hypot(f.fx, f.fy);
-    const who = f.other ? nameOf(s.other(f.other)) : null;
+    const who = label(f.other);
     const dir = way(f.fx, f.fy);
     const N = `${n1(size)} N`;
     let little = '';
@@ -266,6 +283,64 @@ export function explain(s: Subject, level: Level): Explanation {
     );
   }
 
+  // The pair: it and the thing it pushes hardest on, where that thing can move too.
+  const partner = [...forces].filter((f) => (f.kind === 'press' || f.kind === 'magnet') && f.other && s.other(f.other)?.kind === 'dynamic' && s.stateOf?.(f.other)).sort((x, y) => Math.hypot(y.fx, y.fy) - Math.hypot(x.fx, x.fy))[0];
+  if (partner && Math.hypot(partner.fx, partner.fy) > 0.02 * Math.max(weight, 0.05)) {
+    const o = s.stateOf!(partner.other!)!;
+    const who = label(partner.other)!;
+    const F = Math.hypot(partner.fx, partner.fy);
+    if (level === 'little') lines.push({ text: `It and ${who} push on each other just as hard, in opposite ways.` });
+    else if (level === 'explorer') lines.push({ text: `The pair: it and ${who} push on each other with ${n1(F)} N each, in opposite directions.${Math.abs(m - o.mass) > 0.05 * Math.max(m, o.mass) ? ` ${m < o.mass ? cap(name) : cap(who)} is the lighter (${n2(Math.min(m, o.mass))} kg against ${n2(Math.max(m, o.mass))} kg), so the same push changes its speed more.` : ' They weigh the same, so the push changes both their speeds equally.'}` });
+    else
+      lines.push(
+        withMath(
+          undefined,
+          `The pair, it (A) and ${who} (B). Newton’s third law: the forces between them are equal and opposite, so pushing on each other cannot change the momentum they have together.`,
+          `F_AB = − F_BA = ${n1(F)} ~N`,
+          `{F}/{m_A} = {${n1(F)} ~N}/{${n2(m)} ~kg} = ${n1(F / m)} ~m/s²`,
+          ...(o.mass > 0 ? [`{F}/{m_B} = {${n1(F)} ~N}/{${n2(o.mass)} ~kg} = ${n1(F / o.mass)} ~m/s²`] : []),
+          `p_A + p_B = ( ${sg(m * st.vx + o.mass * o.vx, n2)} , ${sg(m * st.vy + o.mass * o.vy, n2)} ) ~kg·m/s`,
+        ),
+      );
+  }
+
+  // Machines: a gear and the gears it meshes with; a rope over a pulley and what hangs on the other end.
+  const radius = (b: BodyDef) => (b.shapes[0]?.type === 'circle' ? b.shapes[0].r : 0);
+  if (s.body.props?.role === 'gear' && s.scene) {
+    const r1 = radius(s.body);
+    for (const g2 of s.scene.bodies) {
+      if (g2.id === s.body.id || g2.props?.role !== 'gear') continue;
+      const r2 = radius(g2);
+      const gap = Math.hypot(g2.pose.x - s.body.pose.x, g2.pose.y - s.body.pose.y) / Math.max(r1 + r2, 1e-6);
+      // The same rule the physics uses for when teeth meet.
+      if (!r1 || !r2 || gap < 0.8 || gap > 1.12) continue;
+      const w2 = s.stateOf?.(g2.id)?.omega ?? 0;
+      const k = r2 / r1;
+      const times = (x: number) => (Math.abs(x - Math.round(x)) < 0.05 ? String(Math.round(x)) : n1(x));
+      if (level === 'little') lines.push({ kind: 'turn', text: `Its teeth turn the other gear the opposite way.${k > 1.1 ? ' The bigger gear turns more slowly.' : k < 0.9 ? ' The smaller gear turns faster.' : ''}` });
+      else if (level === 'explorer') lines.push({ kind: 'turn', text: `Gears: it meshes with another gear, and they turn opposite ways. Their rims move at the same speed, so ${Math.abs(k - 1) < 0.1 ? 'being the same size they turn equally fast' : `the ${k > 1 ? 'other' : 'explained'} gear, with ${times(Math.max(k, 1 / k))} times the radius, turns ${times(Math.max(k, 1 / k))} times as slowly but ${times(Math.max(k, 1 / k))} times as hard`}. Gears trade speed for turning force.` });
+      else lines.push(withMath('turn', 'Gear pair (1 is this gear, 2 the other): the rims move together, so speed is traded for torque.', 'ω_1 × r_1 = ω_2 × r_2', `${n1(Math.abs(st.omega))} × ${n2(r1)} = ${n2(Math.abs(st.omega) * r1)} ~m/s`, `${n1(Math.abs(w2))} × ${n2(r2)} = ${n2(Math.abs(w2) * r2)} ~m/s`, `{τ_2}/{τ_1} = {r_2}/{r_1} = ${n2(k)}`));
+    }
+  }
+  const pulley = s.scene?.joints.find((j) => j.type === 'pulley' && (j.a === s.body.id || j.b === s.body.id));
+  if (pulley && pulley.b) {
+    const farId = pulley.a === s.body.id ? pulley.b : pulley.a;
+    const who = nameOf(s.other(farId));
+    const o = s.stateOf?.(farId);
+    const pull = forces.find((f) => f.kind === 'pulley');
+    const T = pull ? Math.hypot(pull.fx, pull.fy) : 0;
+    if (level === 'little') lines.push({ kind: 'pulley', text: `Its rope goes over a wheel to ${who}: when one goes up, the other comes down.` });
+    else if (level === 'explorer') lines.push({ kind: 'pulley', text: `Pulley: its rope goes over a wheel to ${who}. When one rises the other falls just as far, and the rope pulls on both with the same ${n1(T)} N.${o && Math.abs(o.mass - m) > 0.05 * Math.max(m, o.mass) ? ` ${o.mass > m ? cap(who) : cap(name)} is heavier, so that side goes down if nothing else holds it.` : ''}` });
+    else {
+      const fs = [`T = ${n1(T)} ~N`];
+      if (o && o.mass > 0 && g > 0) {
+        const [m1, m2] = [Math.min(m, o.mass), Math.max(m, o.mass)];
+        fs.push(`a = g × {m_2 − m_1}/{m_1 + m_2} = ${n1(g)} × {${n2(m2 - m1)}}/{${n2(m1 + m2)}} = ${n1((g * (m2 - m1)) / (m1 + m2))} ~m/s²`, `T = {2 × m_1 × m_2 × g}/{m_1 + m_2} = ${n1((2 * m1 * m2 * g) / (m1 + m2))} ~N`);
+      }
+      lines.push(withMath('pulley', `Pulley, with ${who} on the other end: one rope, so one tension on both, and they move the same distance in opposite senses. The second and third formulas are for two weights hanging freely (m₁ the lighter); the first is what the rope is pulling with now.`, ...fs));
+    }
+  }
+
   // Turning: each force's turning effect about the middle of the object.
   const turns = forces.filter((f) => Math.abs(f.torque ?? 0) > 1e-4);
   const tau = turns.reduce((t, f) => t + (f.torque ?? 0), 0);
@@ -279,7 +354,7 @@ export function explain(s: Subject, level: Level): Explanation {
     if (level === 'little') {
       lines.push({ kind: 'turn', text: tauBalanced ? (spinning ? (round && has('press') ? 'It is rolling along.' : 'It is spinning.') : twisty > 0 ? 'The pushes on each side balance, so it does not tip.' : 'Nothing is trying to turn it.') : spinning ? (fasterSpin ? `The pushes are spinning it faster, ${spinWay(tau)}.` : 'The pushes are slowing its spin.') : `The pushes are starting to turn it ${spinWay(tau)}.` });
     } else if (level === 'explorer') {
-      const parts = [...turns].sort((x, y) => Math.abs(y.torque!) - Math.abs(x.torque!)).slice(0, 3).map((f) => `${f.kind === 'gravity' ? 'gravity' : f.other ? nameOf(s.other(f.other)) : `the ${f.kind}`} turns it ${spinWay(f.torque!)} (${n2(Math.abs(f.torque!))} N·m)`);
+      const parts = [...turns].sort((x, y) => Math.abs(y.torque!) - Math.abs(x.torque!)).slice(0, 3).map((f) => `${f.kind === 'gravity' ? 'gravity' : f.other ? label(f.other) : `the ${f.kind}`} turns it ${spinWay(f.torque!)} (${n2(Math.abs(f.torque!))} N·m)`);
       lines.push({ kind: 'turn', text: `Turning: ${parts.length ? `${parts.join('; ')}. ` : ''}${tauBalanced ? (spinning ? `The turning effects cancel, so it keeps turning at ${n1(Math.abs(st.omega) / (2 * Math.PI))} turns a second.` : 'The turning effects cancel, so it does not tip.') : `Together they turn it ${spinWay(tau)}${spinning ? (fasterSpin ? ', faster and faster' : ', slowing its spin') : ''}.`} A push further from the middle turns a thing more.` });
     } else {
       const sum = turns.length ? [...turns].sort((x, y) => Math.abs(y.torque!) - Math.abs(x.torque!)).slice(0, 4).map((f, i) => `${f.torque! < 0 ? '−' : i ? '+' : ''} ${n2(Math.abs(f.torque!))}`).join(' ') : '0';
@@ -346,7 +421,7 @@ export function explain(s: Subject, level: Level): Explanation {
 
 /** Something that happened to the object at one moment: a knock, or a special part doing its job on it. */
 export type Moment =
-  | { kind: 'hit'; time: number; who: string; before: number; after: number; mass: number; change: number; back: boolean }
+  | { kind: 'hit'; time: number; who: string; before: number; after: number; mass: number; change: number; back: boolean; /** Speeds towards and away from the other thing, straight along the line of the knock. */ closing?: number; parting?: number }
   | { kind: 'launch' | 'bounce' | 'splash' | 'switch' | 'sensor' | 'conveyor' | 'gate' | 'burn' | 'hazard' | 'fire' | 'melt' | 'douse' | 'trapdoor'; time: number; who: string; after: number; mass: number };
 
 /** A moment in words, at a level. */
@@ -358,7 +433,7 @@ export function tell(mo: Moment, level: Level): Line {
     const dKE = 0.5 * mo.mass * (mo.after * mo.after - mo.before * mo.before);
     if (level === 'little') return { text: mo.back ? `Bump! It bounced off ${mo.who}.` : mo.after < 0.2 ? `Thump! It hit ${mo.who} and stopped.` : `Thump! It hit ${mo.who}.` };
     if (level === 'explorer') return { text: `${at}it hit ${mo.who} at ${n1(mo.before)} m/s and came away at ${n1(mo.after)} m/s${mo.back ? ', bouncing back' : ''}. ${dKE < 0 ? `${Math.round(lostShare * 100)}% of its movement energy went into the bump, as heat and sound.` : 'The knock gave it speed.'}` };
-    return withMath(undefined, `${at}collision with ${mo.who}. A knock is a big force for a short time: an impulse, which changes momentum.`, `J = m × Δv = ${n2(mo.mass)} ~kg × ${n1(mo.change)} ~m/s = ${n2(mo.mass * mo.change)} ~N·s`, `{v_after}/{v_before} = {${n1(mo.after)}}/{${n1(mo.before)}} = ${n2(kept)}`, `ΔKE = ½ m ( v_after^2 − v_before^2 ) = ${sg(dKE, n2)} ~J`);
+    return withMath(undefined, `${at}collision with ${mo.who}. A knock is a big force for a short time: an impulse, which changes momentum.${mo.closing !== undefined && mo.closing > 0.2 ? ' The bounce e compares the speeds straight towards and away from each other (u), along the line of the knock.' : ''}`, `J = m × Δv = ${n2(mo.mass)} ~kg × ${n1(mo.change)} ~m/s = ${n2(mo.mass * mo.change)} ~N·s`, ...(mo.closing !== undefined && mo.parting !== undefined && mo.closing > 0.2 ? [`e = {u_after}/{u_before} = {${n1(Math.max(0, mo.parting))}}/{${n1(mo.closing)}} = ${n2(Math.max(0, mo.parting) / mo.closing)}`] : [`{v_after}/{v_before} = {${n1(mo.after)}}/{${n1(mo.before)}} = ${n2(kept)}`]), `ΔKE = ½ m ( v_after^2 − v_before^2 ) = ${sg(dKE, n2)} ~J`);
   }
   const speed = ` It left at ${n1(mo.after)} m/s.`;
   const words: Record<Exclude<Moment['kind'], 'hit'>, [string, string, string]> = {
@@ -378,4 +453,66 @@ export function tell(mo: Moment, level: Level): Line {
   };
   const pick = words[mo.kind][level === 'little' ? 0 : level === 'explorer' ? 1 : 2];
   return { text: level === 'little' ? pick : `${at}${pick.charAt(0).toLowerCase()}${pick.slice(1)}` };
+}
+
+/** The whole page: what the world is like, and what everything in it is doing together. */
+export interface Scene {
+  bodies: BodyDef[];
+  stateOf(id: string): BodyState | undefined;
+  gravity: [number, number];
+  /** The page's wind as air speed (m/s, to the right positive) and its temperature (°F). */
+  wind: number;
+  temperature: number;
+  /** Whether the simulation is running: before Play only the world itself is described. */
+  live: boolean;
+}
+
+export function summarize(sc: Scene, level: Level): Line[] {
+  const g = Math.hypot(sc.gravity[0], sc.gravity[1]);
+  const gName = g === 0 ? 'none' : Math.abs(g - 9.8) < 0.3 ? 'like Earth’s' : g < 3 ? 'like the Moon’s' : g > 15 ? 'like a giant planet’s' : 'its own';
+  const lines: Line[] = [];
+  const windWay = sc.wind > 0 ? 'to the right' : 'to the left';
+  if (level === 'little') {
+    lines.push({ kind: 'gravity', text: g === 0 ? 'There is no gravity here: things float.' : g < 3 ? 'Gravity is weak here, like on the Moon. Things fall slowly.' : g > 15 ? 'Gravity is very strong here. Things fall fast.' : 'Gravity pulls everything down.' });
+    if (sc.wind) lines.push({ kind: 'wind', text: `The wind is blowing ${windWay}.` });
+    lines.push({ kind: 'heat', text: sc.temperature <= 32 ? 'It is freezing: ice stays frozen.' : sc.temperature >= 90 ? 'It is hot: ice melts fast.' : 'It is warm enough for ice to melt.' });
+  } else if (level === 'explorer') {
+    lines.push({ kind: 'gravity', text: g === 0 ? 'Gravity: none. Nothing falls; a thing keeps moving until something pushes it.' : `Gravity: ${n1(g)} m/s² (${gName}). Every second of falling adds ${n1(g)} m/s of speed, whatever the thing weighs.` });
+    lines.push({ kind: 'wind', text: sc.wind ? `Wind: the air moves at ${n1(Math.abs(sc.wind))} m/s ${windWay}. It pushes big light things most.` : 'Wind: the air is still.' });
+    lines.push({ kind: 'heat', text: `Temperature: ${n1(sc.temperature)} °F. Ice melts above 32 °F.` });
+  } else {
+    lines.push(withMath('gravity', g === 0 ? 'No gravity.' : `Gravity (${gName}): the same acceleration for every mass.`, `g = ${n1(g)} ~m/s²`, ...(g > 0 ? ['v = g × t', 'd = ½ g t^2'] : [])));
+    lines.push(withMath('wind', sc.wind ? `Wind, ${windWay}.` : 'Still air.', `v_air = ${sg(sc.wind, n1)} ~m/s`));
+    lines.push(withMath('heat', 'Temperature. Ice melts above 32 °F (0 °C).', `T = ${n1(sc.temperature)} ~°F = ${sg(((sc.temperature - 32) * 5) / 9, n1)} ~°C`));
+  }
+  if (!sc.live) return lines;
+  // Everything that can move, taken together.
+  let count = 0;
+  let moving = 0;
+  let px = 0;
+  let py = 0;
+  let ke = 0;
+  let pe = 0;
+  let mass = 0;
+  let fastest: { body: BodyDef; speed: number } | null = null;
+  for (const b of sc.bodies) {
+    if (b.kind !== 'dynamic') continue;
+    const st = sc.stateOf(b.id);
+    if (!st || st.mass <= 0) continue;
+    count++;
+    const speed = Math.hypot(st.vx, st.vy);
+    if (speed > 0.05) moving++;
+    if (!fastest || speed > fastest.speed) fastest = { body: b, speed };
+    px += st.mass * st.vx;
+    py += st.mass * st.vy;
+    ke += 0.5 * st.mass * speed * speed + 0.5 * st.inertia * st.omega * st.omega;
+    pe += st.mass * g * st.cy;
+    mass += st.mass;
+  }
+  if (count === 0) return lines;
+  const things = (n: number) => (n === 1 ? '1 thing' : `${n} things`);
+  if (level === 'little') lines.push({ kind: 'motion', text: moving === 0 ? 'Everything is still.' : fastest && moving > 1 ? `${cap(things(moving))} are moving. ${cap(nameOf(fastest.body))} is the fastest.` : `${cap(nameOf(fastest!.body))} is moving.` });
+  else if (level === 'explorer') lines.push({ kind: 'motion', text: `${cap(things(count))} can move, weighing ${n2(mass)} kg in all; ${moving === 0 ? 'none is moving now' : `${moving} ${moving === 1 ? 'is' : 'are'} moving now, the fastest ${nameOf(fastest!.body)} at ${n1(fastest!.speed)} m/s`}. Together they have ${n2(ke)} J of movement energy.` });
+  else lines.push(withMath('motion', `All ${things(count)} that can move, taken together. Pushes between them cannot change their total momentum; only outside forces (gravity, the ground, air) can.`, `Σm = ${n2(mass)} ~kg`, `Σp = ( ${sg(px, n2)} , ${sg(py, n2)} ) ~kg·m/s`, `ΣKE = ${n2(ke)} ~J`, ...(g > 0 ? [`ΣPE = ${sg(pe, n2)} ~J`, `ΣE = ${sg(ke + pe, n2)} ~J`] : [])));
+  return lines;
 }

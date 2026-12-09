@@ -318,6 +318,17 @@ test.describe('explanations', () => {
     await page.locator('[data-explain-level="little"]').click();
     await expect(page.locator('#explain-moments li').first()).toContainText(/Thump!|Bump!/);
     await page.locator('[data-explain-level="master"]').click();
+    // The whole page is summed up underneath.
+    await expect(page.locator('#explain-scene')).toContainText('Gravity');
+    await expect(page.locator('#explain-scene')).toContainText('taken together');
+    // Looking back to the fall: that moment is explained, and the landing has not happened yet.
+    await page.locator('#rewind-slider').evaluate((el) => {
+      (el as HTMLInputElement).value = '12';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await expect(page.locator('#explain-headline')).toHaveText('Falling, faster and faster');
+    await expect(page.locator('#explain-moments li')).toHaveCount(0);
+    await expect(page.locator('#explain-lines .formula').first()).toHaveAttribute('aria-label', 'W = m × g = 0.42 kg × 9.8 m/s² = 4.1 N');
     // Reset: there is nothing to explain until it runs again.
     await page.locator('[data-act="reset"]').click();
     await expect(page.locator('#explain-note')).toContainText('Press Play');

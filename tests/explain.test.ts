@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { explain, nameOf, tell, way, type Level, type Moment } from '../src/explain/explain';
+import { explain, nameOf, summarize, tell, way, type Level, type Moment } from '../src/explain/explain';
 import { createPlanckWorld } from '../src/physics/planck';
 import { emptyScene, validateScene, type BodyDef, type JointDef, type SceneDoc } from '../src/scene/schema';
 import { Simulation, STEP } from '../src/sim/simulation';
@@ -107,7 +107,7 @@ describe('turning, energy, heat and moments', () => {
     const doc = scene([beam, box('l', 'stone', -1, 1.25, 0.2, 0.2), box('r', 'stone', 2, 1.15, 0.2, 0.1)], [pin]);
     expect(told(doc, 3, 'little').all).toContain('The pushes on each side balance, so it does not tip.');
     const numbers = told(doc, 3, 'explorer').all;
-    expect(numbers).toMatch(/the stone block turns it (anti)?clockwise \(4\.\d+ N·m\); the stone block turns it (anti)?clockwise \(4\.\d+ N·m\)/);
+    expect(numbers).toMatch(/the stone block on its (left|right) turns it (anti)?clockwise \(4\.\d+ N·m\); the stone block on its (left|right) turns it (anti)?clockwise \(4\.\d+ N·m\)/);
     expect(numbers).toContain('The turning effects cancel, so it does not tip.');
     const formulas = told(doc, 3, 'master').all;
     expect(formulas).toContain('τ = r × F');
@@ -175,5 +175,88 @@ describe('turning, energy, heat and moments', () => {
     expect(tell({ ...hit, after: 0, back: false }, 'little').text).toBe('Thump! It hit the ground and stopped.');
     expect(tell({ kind: 'launch', time: 2, who: 'the launcher', after: 11, mass: 1 }, 'explorer').text).toBe('At 2.0 s: the launcher kicked it. It left at 11.0 m/s.');
     expect(tell({ kind: 'splash', time: 2, who: 'the water', after: 1, mass: 1 }, 'little').text).toBe('Splash! It went into the water.');
+  });
+});
+
+describe('pairs, machines, the whole page and telling things apart', () => {
+  function full(doc: SceneDoc, seconds: number, level: Level, id = 'b') {
+    const sim = new Simulation(doc, createPlanckWorld);
+    sim.watch(id);
+    for (let i = 0; i < Math.round(seconds / STEP); i++) sim.stepOnce();
+    const e = explain({ body: doc.bodies.find((b) => b.id === id)!, state: sim.state(id)!, forces: sim.forces(), gravity: doc.world.gravity as [number, number], other: (o) => doc.bodies.find((b) => b.id === o), scene: doc, stateOf: (o) => sim.state(o) }, level);
+    return { sim, all: e.lines.map((l) => `${l.text} ${l.formula ?? ''}`).join('\n') };
+  }
+
+  it('two things of the same name are told apart by where they are', () => {
+    const doc = scene([box('b', 'wood', 0, 1, 3, 0.05), box('l', 'stone', -1, 1.25, 0.2, 0.2), box('r', 'stone', 2, 1.15, 0.2, 0.1)], [{ id: 'j', type: 'revolute', a: 'b', b: null, anchor: [0, 1] }]);
+    const { all } = full(doc, 3, 'explorer');
+    expect(all).toContain('The stone block on its left pushes it down with 4.1 N');
+    expect(all).toContain('The stone block on its right pushes it down with 2.0 N');
+    expect(all).toMatch(/the stone block on its left turns it anticlockwise \(4\.\d+ N·m\)/);
+  });
+
+  it('a block resting on another: the pair push on each other equally, and the lighter is changed more', () => {
+    const doc = scene([ground, box('under', 'stone', 0, 0.3, 0.5, 0.3), box('b', 'wood', 0, 0.8, 0.2, 0.2)]);
+    expect(full(doc, 2, 'little').all).toContain('It and the stone block push on each other just as hard, in opposite ways.');
+    expect(full(doc, 2, 'explorer').all).toMatch(/The pair: it and the stone block push on each other with 0\.9 N each, in opposite directions\. The wooden block is the lighter \(0\.10 kg against 1\.56 kg\)/);
+    const formulas = full(doc, 2, 'master').all;
+    expect(formulas).toContain('F_AB = − F_BA = 0.9 N');
+    expect(formulas).toContain('p_A + p_B = (0, 0) kg·m/s');
+    // Nothing is said of a pair when all it touches is fixed.
+    expect(full(scene([ground, box('b', 'wood', 0, 0.2, 0.2, 0.2)]), 2, 'explorer').all).not.toContain('The pair');
+  });
+
+  it('a gear: it turns its neighbour the other way, and the rim speeds match', () => {
+    const gear = (id: string, x: number, r: number): BodyDef => ({ id, kind: 'dynamic', material: 'wood', shapes: [{ type: 'circle', r }], pose: { x, y: 3, angle: 0 }, props: { role: 'gear' } });
+    const doc = scene([gear('b', 0, 0.5), gear('big', 1.5, 1)], [
+      { id: 'j1', type: 'revolute', a: 'b', b: null, anchor: [0, 3], params: { motor: true, motorSpeed: 2, maxTorque: 60 } },
+      { id: 'j2', type: 'revolute', a: 'big', b: null, anchor: [1.5, 3] },
+    ]);
+    const { sim, all } = full(doc, 2, 'master');
+    expect(sim.state('b')!.omega * sim.state('big')!.omega).toBeLessThan(0);
+    expect(all).toContain('ω₁ × r₁ = ω₂ × r₂');
+    const speeds = [...all.matchAll(/= (\d+\.\d+) m\/s/g)].map((x) => Number(x[1]));
+    expect(speeds[0]).toBeGreaterThan(0.5);
+    expect(speeds[1]).toBeCloseTo(speeds[0]!, 1);
+    expect(all).toContain('τ₂ / τ₁ = r₂ / r₁ = 2.00');
+    expect(full(doc, 2, 'little').all).toContain('Its teeth turn the other gear the opposite way. The bigger gear turns more slowly.');
+    expect(full(doc, 2, 'explorer').all).toContain('the other gear, with 2 times the radius, turns 2 times as slowly but 2 times as hard');
+  });
+
+  it('a pulley: one rope, one tension, and the formula for two hanging weights agrees with the rope', () => {
+    const doc = scene([box('b', 'wood', -1, 2, 0.2, 0.2), box('heavy', 'wood', 1, 2, 0.2, 0.4)], [{ id: 'j', type: 'pulley', a: 'b', b: 'heavy', anchor: [-1, 2.2], anchorB: [1, 2.4], params: { wheel: [0, 40] } }]);
+    expect(full(doc, 0.5, 'little').all).toContain('Its rope goes over a wheel to the wooden block: when one goes up, the other comes down.');
+    expect(full(doc, 0.5, 'explorer').all).toMatch(/the rope pulls on both with the same 1\.[23] N\. The wooden block is heavier/);
+    const formulas = full(doc, 0.5, 'master').all;
+    const pulls = [...formulas.matchAll(/T = [^=]*?=? ?(\d+\.\d) N/g)].map((x) => Number(x[1]));
+    expect(formulas).toMatch(/a = g × m₂ − m₁ \/ m₁ \+ m₂ = 9\.8 × 0\.10 \/ 0\.29 = 3\.3 m\/s²/);
+    expect(pulls[0]).toBeCloseTo(1.3, 0);
+    expect(formulas).toMatch(/T = 2 × m₁ × m₂ × g \/ m₁ \+ m₂ = 1\.3 N/);
+  });
+
+  it('the whole page: the world in words, then everything that moves taken together', () => {
+    const doc = scene([ground, box('a', 'stone', 0, 20, 0.2, 0.2), ball('c', 'wood', 3, 0.2)], [], { wind: 1 });
+    const sim = new Simulation(doc, createPlanckWorld);
+    for (let i = 0; i < 30; i++) sim.stepOnce();
+    const say = (level: Level, live = true) => summarize({ bodies: doc.bodies, stateOf: (id) => sim.state(id), gravity: [0, -9.8], wind: 1.5, temperature: 66, live }, level).map((l) => `${l.text} ${l.formula ?? ''}`).join('\n');
+    expect(say('little')).toContain('Gravity pulls everything down.');
+    expect(say('little')).toContain('The wind is blowing to the right.');
+    expect(say('little')).toContain('It is warm enough for ice to melt.');
+    expect(say('little')).toMatch(/The stone block is the fastest\.|The stone block is moving\./);
+    expect(say('explorer')).toContain('Gravity: 9.8 m/s² (like Earth’s). Every second of falling adds 9.8 m/s of speed, whatever the thing weighs.');
+    expect(say('explorer')).toMatch(/2 things can move, weighing 0\.49 kg in all; \d (is|are) moving now, the fastest the stone block at 4\.\d m\/s/);
+    expect(say('master')).toContain('g = 9.8 m/s²   v = g × t   d = ½ g t²');
+    expect(say('master')).toContain('T = 66.0 °F = 18.9 °C');
+    expect(say('master')).toMatch(/Σm = 0\.49 kg {3}Σp = \(\d\.\d+, −2\.\d+\) kg·m\/s {3}ΣKE = /);
+    // Before Play there is only the world to describe.
+    expect(say('explorer', false)).not.toContain('can move');
+    expect(summarize({ bodies: [], stateOf: () => undefined, gravity: [0, 0], wind: 0, temperature: 20, live: true }, 'little').map((l) => l.text)).toEqual(['There is no gravity here: things float.', 'It is freezing: ice stays frozen.']);
+  });
+
+  it('a knock is measured along its own line: a glancing rubber ball still shows its bounce', () => {
+    const hit: Moment = { kind: 'hit', time: 1, who: 'the ground', before: 6, after: 5.5, mass: 0.5, change: 5, back: false, closing: 3, parting: 2.4 };
+    expect(tell(hit, 'master').formula).toContain('e = u_after / u_before = 2.4 / 3.0 = 0.80');
+    expect(tell(hit, 'master').text).toContain('along the line of the knock');
+    expect(tell({ ...hit, closing: undefined, parting: undefined }, 'master').formula).toContain('v_after / v_before');
   });
 });

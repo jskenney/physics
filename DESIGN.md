@@ -1272,12 +1272,24 @@ Known departures from nature, kept on purpose:
 - **Formulas are MathML.** `src/explain/math.ts` takes one small notation and gives MathML
   for the screen (real fractions, roots, powers, subscripts, upright units) and a plain line
   for screen readers (`aria-label`) and tests.
-- **Still not explained:** gears and pulleys as machines (ratios, mechanical advantage),
-  two objects as a pair beyond the third-law sentence, and whole-scene summaries. A sleeping
-  object keeps the forces it settled with. Looking back in time is not explained. The
-  "speed kept" in a knock is of whole speed, not the bounce along the line of the knock.
-- For moving air, magnets and drag the Formulas level shows the game's own rule, which
-  DESIGN.md's realism list says differs from nature.
+- **Pairs.** Where the thing it presses hardest on (or a magnet's steel) can move too, the
+  card says they push equally and oppositely, which is changed more, and at Formulas their
+  two accelerations and their momentum together.
+- **Gears.** A gear's meshing neighbours are found by the physics' own rule; the card gives
+  the measured rim speeds (ω·r for each, which match) and the torque ratio r₂/r₁.
+- **Pulleys.** The far end is named, the rope's measured tension given, and at Formulas the
+  textbook acceleration and tension for two free-hanging weights beside it.
+- **The whole page.** Gravity, wind and temperature in words; once running, how many things
+  move, the fastest, and at Formulas total mass, momentum and energy.
+- **Looking back.** The forces, warmth and state of the explained object are kept for each of
+  the last 1800 steps, so a past moment is explained from what was measured then, with only
+  the moments that had happened by then. Other objects are not kept, so pairs, gears and the
+  whole-page totals are left out while looking back.
+- **Same-named things** are told apart by where they are ("the stone block on its left").
+- **A knock's bounce** is measured along the line of the knock, relative to what was hit.
+- **Still not explained:** a motor's own torque (a driven gear shows no turning force), a
+  lever's mechanical advantage as such, and sliders and pistons as machines. A sleeping object
+  keeps the forces it settled with.
 
 ## 13. Risks
 
