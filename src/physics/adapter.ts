@@ -16,7 +16,7 @@ export interface BodyState extends Pose {
 
 /** Something a special part did, or had done to it, during a step. */
 export interface PartEvent {
-  kind: 'switch' | 'sensor' | 'timer' | 'trapdoor' | 'launch' | 'bounce' | 'conveyor' | 'gate' | 'hazard' | 'splash' | 'rule' | 'melt';
+  kind: 'switch' | 'sensor' | 'timer' | 'trapdoor' | 'launch' | 'bounce' | 'conveyor' | 'gate' | 'hazard' | 'splash' | 'rule' | 'melt' | 'burn' | 'fire';
   /** The special part. */
   body: string;
   /** What touched it, if anything did. */
@@ -41,6 +41,10 @@ export interface PhysicsWorld {
   takeBreaks(): { id: string; pieces: BodyDef[] }[];
   /** Ice that has melted smaller since this was last asked, as it is now, or null if it has melted away; asking clears it. */
   takeMelts(): { id: string; now: BodyDef | null }[];
+  /** What is on fire now. */
+  burning(): string[];
+  /** Where things have burnt away, leaving a scorch mark. */
+  scorches(): { x: number; y: number; angle: number }[];
   /** Puddles of meltwater: where the middle of each lies, how wide it is and how its floor is tilted. */
   puddles(): { x: number; y: number; width: number; angle: number }[];
   /** How warm it is at a point, in degrees Fahrenheit: the page's temperature and any heaters near. */

@@ -52,6 +52,10 @@ export interface Frame {
   puddles?: { x: number; y: number; width: number; angle: number }[];
   /** Ice that has begun to melt in this run (null once it has melted away), for the drips under it. */
   melting?: Map<string, BodyDef | null> | null;
+  /** What is on fire. */
+  burning?: string[];
+  /** Where things have burnt away. */
+  scorches?: { x: number; y: number; angle: number }[];
 }
 
 export interface MeasureView {
@@ -261,6 +265,7 @@ export class Renderer {
     this.drawWet(f);
     this.drawJoints(f);
     this.drawGoals(f);
+    this.drawFire(f);
     this.drawAir(f);
     if (f.measure) this.drawMeasure(f, f.measure);
     this.drawOverlays(f);
@@ -315,10 +320,28 @@ export class Renderer {
       ctx.stroke();
       ctx.restore();
     }
+    for (const k of f.scorches ?? []) {
+      // What a fire leaves: a dark smudge and a few flecks of ash.
+      ctx.save();
+      ctx.translate(k.x, k.y);
+      ctx.rotate(k.angle);
+      ctx.fillStyle = 'rgba(40, 34, 30, 0.55)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 0.45, 0.05, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(90, 84, 78, 0.8)';
+      for (const [dx, r] of [[-0.25, 0.05], [0.05, 0.07], [0.28, 0.045]] as const) {
+        ctx.beginPath();
+        ctx.arc(dx, 0.05, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    const burning = new Set(f.burning ?? []);
     if (f.melting && !f.still) {
       ctx.fillStyle = `rgba(${WATER}, 0.9)`;
       for (const [id, now] of f.melting) {
-        if (!now) continue;
+        if (!now || burning.has(id)) continue;
         const pose = f.poseOf(id) ?? now.pose;
         const bb = bodyBounds(now, pose);
         // Two drops at a time fall from under it, a little apart.
@@ -351,6 +374,53 @@ export class Renderer {
         ctx.stroke();
       }
       ctx.restore();
+    }
+  }
+
+  /** Cartoon flames on whatever is burning, with a little smoke. Drawn over the objects. */
+  private drawFire(f: Frame): void {
+    if (!f.burning?.length) return;
+    const { ctx } = this;
+    const px = 1 / this.camera.zoom;
+    const on = new Set(f.burning);
+    for (const body of f.doc.bodies) {
+      if (!on.has(body.id)) continue;
+      const pose = f.poseOf(body.id) ?? body.pose;
+      const bb = bodyBounds(body, pose);
+      const w = bb.maxX - bb.minX;
+      const h = bb.maxY - bb.minY;
+      // Charred: a dark wash over the whole thing.
+      ctx.fillStyle = 'rgba(40, 30, 24, 0.35)';
+      ctx.fillRect(bb.minX, bb.minY, w, h);
+      // Flames stand along its top, taller in the middle, each one flickering in its own time.
+      const n = Math.max(2, Math.min(9, Math.round(w / 0.3)));
+      for (let i = 0; i < n; i++) {
+        const x = bb.minX + (w * (i + 0.5)) / n;
+        const flick = f.still ? 0.8 : 0.7 + 0.3 * Math.sin(f.now / 90 + i * 2.1 + pose.x);
+        const tall = (0.35 + 0.25 * Math.sin((Math.PI * (i + 0.5)) / n)) * flick + Math.min(0.3, h * 0.3);
+        const wide = Math.max(0.1, (w / n) * 0.6);
+        for (const [scale, colour] of [[1, '#e2562f'], [0.62, '#f2a33a'], [0.3, '#fde27a']] as const) {
+          ctx.fillStyle = colour;
+          ctx.beginPath();
+          ctx.moveTo(x - wide * scale, bb.maxY - 0.05);
+          ctx.quadraticCurveTo(x - wide * scale, bb.maxY + tall * scale * 0.5, x + (f.still ? 0 : Math.sin(f.now / 140 + i) * 0.04), bb.maxY + tall * scale);
+          ctx.quadraticCurveTo(x + wide * scale, bb.maxY + tall * scale * 0.5, x + wide * scale, bb.maxY - 0.05);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.strokeStyle = '#8f3020';
+        ctx.lineWidth = 1.2 * px * this.bold;
+      }
+      if (!f.still) {
+        // Puffs of smoke drifting up and thinning out.
+        for (let k = 0; k < 3; k++) {
+          const t = (f.now / 1600 + k / 3 + (pose.x % 1)) % 1;
+          ctx.fillStyle = `rgba(90, 88, 86, ${0.35 * (1 - t)})`;
+          ctx.beginPath();
+          ctx.arc((bb.minX + bb.maxX) / 2 + Math.sin(t * 5 + k) * 0.15, bb.maxY + 0.7 + t * 1.4, 0.12 + t * 0.18, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
   }
 

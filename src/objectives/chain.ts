@@ -16,6 +16,7 @@ export const HAPPENINGS = {
   splash: 'something splashed into water',
   rule: 'an automation rule acted',
   melt: 'some ice melted away',
+  burn: 'something caught fire',
 } as const;
 export type Happening = keyof typeof HAPPENINGS;
 
@@ -51,7 +52,7 @@ export class ChainLog {
   /** Call after every simulation step. Returns the kinds that happened for the first time. */
   step(events: PartEvent[], get: (id: string) => BodyState | undefined): Happening[] {
     const fresh: Happening[] = [];
-    for (const e of events) if (e.kind !== 'hazard' && this.note(e.kind)) fresh.push(e.kind);
+    for (const e of events) if (e.kind !== 'hazard' && e.kind !== 'fire' && this.note(e.kind)) fresh.push(e.kind);
     if (!this.kinds.includes('topple')) {
       for (const b of this.standing) {
         const s = get(b.id);

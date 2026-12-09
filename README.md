@@ -63,6 +63,15 @@ melts faster in water. The meltwater gathers in a puddle under the ice, and a
 wet floor is slippery. Reset brings the ice back. Ice that is part of a
 puzzle's own scenery stays frozen.
 
+**Fire.** Wood, rubber, foam and cardboard that you draw can catch fire.
+Each catches when it has been hot enough for a moment (foam and cardboard
+easily, wood less so, rubber least), which only a heater or another fire can
+do. A burning thing shrinks to nothing, leaves a scorch mark, lets go of
+whatever was joined to it, and lights what is touching or very near it.
+Water puts fire out, and standing in a puddle keeps a thing from catching.
+In a puzzle, the attempt fails if the thing that must reach the goal touches
+fire. A puzzle's own scenery never burns.
+
 **Planets.** One more behaviour in the Special list: a planet pulls
 everything towards its middle, harder the closer it is, so things thrown
 past it curve, and thrown at the right speed they go round and round. A
@@ -75,9 +84,9 @@ from the bottom of the properties panel. When a run is paused, a slider winds
 the picture back over its last 30 seconds. This is for looking only: Play
 always carries on from where the run had got to.
 
-**Science Lab.** Twelve prepared experiments, each with a question, things
+**Science Lab.** Thirteen prepared experiments, each with a question, things
 to try and an explanation: falling, friction, bouncing, pendulums, balance,
-floating, magnets, wind, thrust, gravity, orbits and melting. Everything in them can be
+floating, magnets, wind, thrust, gravity, orbits, melting and burning. Everything in them can be
 changed and run again.
 
 **Adventure.** 51 puzzles in eight worlds: Doodle Meadows (drawing, gravity

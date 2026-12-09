@@ -1060,6 +1060,40 @@ Profiles, turn-taking, install / offline and performance are the second.
 - **A twelfth Science Lab experiment, Melting.**
 - **While looking back over a run,** puddles are not shown.
 
+**Fire (asked for next; the three decisions were given)**
+
+- **Decisions given:** touching fire fails a puzzle; a puzzle's own scenery
+  does not burn; the look is cartoonish.
+- **What burns:** wood, rubber, foam and cardboard that the player made.
+  Each has a temperature at which it catches (foam 130 °F, cardboard 140,
+  wood 170, rubber 190) once it has been that hot for a second and a half.
+  No page is ever that hot by itself (the hottest setting is 120), so fire
+  only ever starts from a heater: 1.4 m away for foam, 0.4 m for rubber.
+  Heat is felt at the nearest point of a thing, and measured from a heater's
+  edge, so a long plank catches from the end by the heater.
+- **Burning** uses the same shrinking as melting ice, at each material's own
+  rate (foam 40 mm a second, cardboard 30, wood 12, rubber 8). When nothing
+  is left the body is removed, with a scorch mark on what was under it.
+  Ropes, pins and glue on it let go.
+- **Spreading:** something burning adds up to 150 °F right against it,
+  fading to nothing 1.6 m from its edge. So fire jumps to what is touching
+  or a hand's breadth away, and not across a real gap. It also melts ice
+  near it.
+- **Water:** anything a third or more under water cannot catch and goes out
+  if it was burning; standing in a puddle keeps a thing from catching.
+  A fire that has gone out can catch again.
+- **In puzzles:** the attempt fails, with its own message, if the thing a
+  goal is about touches something that is on fire. Catching fire counts as a
+  kind of happening in a chain reaction.
+- **What does not burn:** scenery, special parts (a wooden fan), decoration,
+  and stone, steel, ice and glass. Ropes do not burn through.
+- **Look and sound:** three-coloured flames along the top of the thing,
+  flickering; a dark wash over it; puffs of smoke; a crackle when it
+  catches. With "less motion" on, the flames and smoke are still.
+- **A thirteenth Science Lab experiment, What burns?**
+- **Not modelled:** fire needing air, smoke doing anything, heat rising, or
+  anything exploding.
+
 ## 13. Risks
 
 | Risk | Mitigation |

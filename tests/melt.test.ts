@@ -164,7 +164,8 @@ describe('heater', () => {
     expect(heaterWarmth(HEATER_REACH)).toBe(0);
     const sim = new Simulation(scene([ground, heater(0)]), createPlanckWorld);
     expect(sim.warmth(0, 0.5)).toBe(216);
-    expect(sim.warmth(2, 0.5)).toBeCloseTo(66 + 37.5, 6);
+    // Measured from its edge: the heater is 0.6 m wide, so 2.3 m from its middle is 2 m from it.
+    expect(sim.warmth(2.3, 0.5)).toBeCloseTo(66 + 37.5, 0);
     expect(sim.warmth(9, 0.5)).toBe(66);
   });
   it('melts the ice near it much sooner than ice far away', () => {

@@ -11,7 +11,7 @@ interface Game {
   lab(): { id: string; measure: Record<string, boolean>; following: string | null; viewAt: number | null; remembered: number };
 }
 const game = (page: Page) => page.evaluateHandle(() => (window as unknown as { __workshop: Game }).__workshop);
-const IDS = ['drop', 'ramp', 'bounce', 'pendulum', 'balance', 'float', 'magnet', 'wind', 'rocket', 'moon', 'orbit', 'melt'];
+const IDS = ['drop', 'ramp', 'bounce', 'pendulum', 'balance', 'float', 'magnet', 'wind', 'rocket', 'moon', 'orbit', 'melt', 'fire'];
 
 async function open(page: Page, hash = '') {
   await page.goto(`./${hash}`);
@@ -50,11 +50,11 @@ test.afterEach(async ({ page }) => {
 test.describe('Science Lab', () => {
   test('opens from the menu on the first experiment, and running it is written down', async ({ page }) => {
     await open(page);
-    await expect(page.locator('[data-menu="lab"] small')).toHaveText('0 of 12 experiments run');
+    await expect(page.locator('[data-menu="lab"] small')).toHaveText('0 of 13 experiments run');
     await page.locator('[data-menu="lab"]').click();
     await expect(page).toHaveURL(/#\/lab$/);
     await expect(page.locator('#title')).toHaveText('Science Lab');
-    await expect(page.locator('#lab-pick option')).toHaveCount(12);
+    await expect(page.locator('#lab-pick option')).toHaveCount(13);
     await expect(page.locator('#lab-pick')).toHaveValue('drop');
     await expect(page.locator('#lab-question')).toContainText('Which lands first');
     await expect(page.locator('#goal')).toContainText('Which lands first');
@@ -67,7 +67,7 @@ test.describe('Science Lab', () => {
     await page.locator('#play').click();
     expect((await (await game(page)).evaluate((g) => g.progress().inventions))).toEqual(['lab-drop']);
     await page.locator('#back').click();
-    await expect(page.locator('[data-menu="lab"] small')).toHaveText('1 of 12 experiments run');
+    await expect(page.locator('[data-menu="lab"] small')).toHaveText('1 of 13 experiments run');
   });
 
   test('every experiment sets itself up, runs, and shows what its own notes say it measures', async ({ page }) => {

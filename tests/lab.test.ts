@@ -19,7 +19,7 @@ const setMaterial = (doc: SceneDoc, id: string, material: string) => updateBodie
 
 describe('every experiment', () => {
   it('is a valid scene that survives saving, with a question, things to try and an explanation', () => {
-    expect(EXPERIMENTS.length).toBe(12);
+    expect(EXPERIMENTS.length).toBe(13);
     expect(new Set(EXPERIMENTS.map((e) => e.id)).size).toBe(EXPERIMENTS.length);
     for (const e of EXPERIMENTS) {
       const doc = e.build();

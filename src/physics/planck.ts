@@ -5,7 +5,7 @@ import { bodyBounds } from '../scene/edit';
 import { SIGNALS, type AutoRule, type AutoTrigger, type BodyDef, type SceneDoc, type ShapeDef } from '../scene/schema';
 import type { BodyState, PartEvent, PhysicsWorld } from './adapter';
 import { polylineOutline } from './outline';
-import { heaterWarmth, MELT_IN_WATER, MELT_RATE, meltedShape, melts, meltSpeed, PUDDLE_DEPTH, PUDDLE_MAX, ROOM, WET_FRICTION } from './melt';
+import { burnable, flameWarmth, heaterWarmth, IGNITE_SECONDS, MELT_IN_WATER, MELT_RATE, meltedShape, melts, meltSpeed, PUDDLE_DEPTH, PUDDLE_MAX, ROOM, WET_FRICTION } from './melt';
 import { shatter } from './shatter';
 
 /** Most loose pieces from broken things at once; past this, things stop breaking. */
@@ -210,6 +210,11 @@ class PlanckWorld implements PhysicsWorld {
   /** Ice that is melting: what it was to begin with, and how far its surface has melted back. */
   private ice: { id: string; body: Body; whole: BodyDef; lost: number; shown: number; area: number; puddle: Puddle | null }[] = [];
   private pools: Puddle[] = [];
+  /** Things that can catch fire, and how long each has been hot enough to. */
+  private tinder: { id: string; body: Body; hot: number }[] = [];
+  /** Things on fire: what each was when it caught, and how far it has burnt back. */
+  private fires: { id: string; body: Body; whole: BodyDef; lost: number; shown: number; rate: number }[] = [];
+  private marks: { host: Body; at: Vec2 }[] = [];
   private heaters: { body: Body; def: BodyDef; at: Vec2 }[] = [];
   private temperature: number;
   private melted: { id: string; now: BodyDef | null }[] = [];
@@ -629,10 +634,140 @@ class PlanckWorld implements PhysicsWorld {
     for (const h of this.heaters) {
       const signal = h.def.props?.signal;
       if (signal !== undefined && !this.on[signal]) continue;
-      const from = h.body.getWorldPoint(h.at);
-      t += heaterWarmth(Math.hypot(x - from.x, y - from.y));
+      // Measured from the heater's edge, so a long heater warms all along itself.
+      t += heaterWarmth(this.gap(this.boxOf(h.body), { minX: x, minY: y, maxX: x, maxY: y }));
     }
+    for (const f of this.fires) t += flameWarmth(this.gap(this.boxOf(f.body), { minX: x, minY: y, maxX: x, maxY: y }));
     return t;
+  }
+
+  /** The box round a body where it is now. */
+  private boxOf(body: Body): Box2 {
+    const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+    const aabb = new AABB();
+    for (let f = body.getFixtureList(); f; f = f.getNext()) {
+      for (let i = 0; i < f.getShape().getChildCount(); i++) {
+        f.getShape().computeAABB(aabb, body.getTransform(), i);
+        box.minX = Math.min(box.minX, aabb.lowerBound.x);
+        box.minY = Math.min(box.minY, aabb.lowerBound.y);
+        box.maxX = Math.max(box.maxX, aabb.upperBound.x);
+        box.maxY = Math.max(box.maxY, aabb.upperBound.y);
+      }
+    }
+    return box;
+  }
+
+  /** How far apart two boxes are (0 if they touch or overlap). */
+  private gap(a: Box2, b: Box2): number {
+    return Math.hypot(Math.max(0, a.minX - b.maxX, b.minX - a.maxX), Math.max(0, a.minY - b.maxY, b.minY - a.maxY));
+  }
+
+  /** Whether a body is standing in a puddle. */
+  private inPuddle(box: Box2): boolean {
+    return this.pools.some((p) => {
+      const at = p.host.getWorldPoint(p.at);
+      const half = Math.min(PUDDLE_MAX, p.area / PUDDLE_DEPTH) / 2;
+      return half > 0.1 && box.maxX > at.x - half && box.minX < at.x + half && Math.abs(box.minY - at.y) < 0.15;
+    });
+  }
+
+  /**
+   * Fire. Anything that burns catches once it has been hot enough for a moment, from a heater or from
+   * something already burning beside it. What is burning shrinks until nothing is left, warms what is
+   * near, and is put out by water.
+   */
+  private burn(dt: number): void {
+    if (this.heaters.length === 0 && this.fires.length === 0) return;
+    // Looking for what is hot enough is done ten times a second: often enough, and cheap.
+    if (Math.round(this.time / dt) % 6 === 0) {
+      const sources = [
+        ...this.heaters.filter((h) => h.def.props?.signal === undefined || this.on[h.def.props.signal]).map((h) => this.boxOf(h.body)),
+      ];
+      const flames = this.fires.map((f) => this.boxOf(f.body));
+      const caught: typeof this.tinder = [];
+      for (const t of this.tinder) {
+        const box = this.boxOf(t.body);
+        const def = this.info.get(t.body)!;
+        const need = getMaterial(def.material).ignites!;
+        let warm = this.temperature;
+        // Heat is felt at the nearest point of the thing, so a long plank catches at the end by the heater.
+        for (const s of sources) warm += heaterWarmth(this.gap(box, s));
+        for (const f of flames) warm += flameWarmth(this.gap(box, f));
+        const damp = (this.under.get(t.body) ?? 0) > 0.3 || this.inPuddle(box);
+        t.hot = damp ? 0 : warm >= need ? t.hot + 6 * dt : Math.max(0, t.hot - 6 * dt);
+        if (t.hot >= IGNITE_SECONDS) caught.push(t);
+      }
+      for (const t of caught) {
+        const def = this.info.get(t.body)!;
+        this.tinder = this.tinder.filter((x) => x !== t);
+        this.fires.push({ id: t.id, body: t.body, whole: def, lost: 0, shown: 0, rate: getMaterial(def.material).burns ?? 0.01 });
+        this.events.push({ kind: 'burn', body: t.id });
+      }
+    }
+    const gone: typeof this.fires = [];
+    for (const f of this.fires) {
+      // Water puts it out; what is left can catch again later.
+      if ((this.under.get(f.body) ?? 0) > 0.3) {
+        this.fires = this.fires.filter((x) => x !== f);
+        this.tinder.push({ id: f.id, body: f.body, hot: 0 });
+        continue;
+      }
+      // Anything that moves and touches the flames is told about it.
+      for (let e = f.body.getContactList(); e; e = e.next ?? null) {
+        const other = e.other ? this.info.get(e.other) : undefined;
+        if (other && e.other!.isDynamic() && e.contact.isTouching()) this.events.push({ kind: 'fire', body: f.id, other: other.id });
+      }
+      f.lost += f.rate * dt;
+      if (f.lost - f.shown < 0.003) continue;
+      f.shown = f.lost;
+      const left = meltedShape(f.whole, f.lost);
+      if (!left) {
+        gone.push(f);
+        continue;
+      }
+      const { stroke: _was, ...rest } = f.whole;
+      const now: BodyDef = { ...rest, ...left };
+      for (let e = f.body.getContactList(); e; e = e.next ?? null) e.other?.setAwake(true);
+      this.shape(f.body, now);
+      f.body.setAwake(true);
+      this.defs.set(f.id, now);
+      this.melted.push({ id: f.id, now });
+    }
+    for (const f of gone) {
+      // A scorch mark on whatever was under it.
+      const below = this.under_(f.body);
+      if (below) this.marks.push(below);
+      this.remove(f.id);
+      this.melted.push({ id: f.id, now: null });
+    }
+  }
+
+  /** The nearly level thing straight below a body, and where on it. */
+  private under_(body: Body): { host: Body; at: Vec2 } | null {
+    if (this.gravity.length() === 0) return null;
+    const from = body.getWorldCenter();
+    const down = new Vec2(this.gravity.x / this.gravity.length(), this.gravity.y / this.gravity.length());
+    let best: { host: Body; point: Vec2; normal: Vec2 } | null = null;
+    this.world.rayCast(from, new Vec2(from.x + down.x * 40, from.y + down.y * 40), (fixture, point, normal, fraction) => {
+      const host = fixture.getBody();
+      if (host === body || fixture.isSensor() || fixture.getUserData()) return -1;
+      best = { host, point: point.clone(), normal: normal.clone() };
+      return fraction;
+    });
+    const hit = best as { host: Body; point: Vec2; normal: Vec2 } | null;
+    if (!hit || -(hit.normal.x * down.x + hit.normal.y * down.y) < 0.8) return null;
+    return { host: hit.host, at: hit.host.getLocalPoint(hit.point) };
+  }
+
+  burning(): string[] {
+    return this.fires.map((f) => f.id);
+  }
+
+  scorches(): { x: number; y: number; angle: number }[] {
+    return this.marks.map((k) => {
+      const at = k.host.getWorldPoint(k.at);
+      return { x: at.x, y: at.y, angle: k.host.getAngle() };
+    });
   }
 
   /**
@@ -760,6 +895,7 @@ class PlanckWorld implements PhysicsWorld {
       linearDamping: (this.gravity.length() > 0 ? AIR_RESISTANCE : 0) + (def.props?.drag ?? 0),
     });
     const area = this.shape(body, def);
+    if (burnable(def, getMaterial(def.material).ignites)) this.tinder.push({ id: def.id, body, hot: 0 });
     if (melts(def)) this.ice.push({ id: def.id, body, whole: def, lost: 0, shown: 0, area, puddle: null });
     if (def.shapes.every((sh) => sh.type === 'circle')) this.round.add(body);
     if (role === 'gear' && def.shapes[0]?.type === 'circle') this.gears.add(body);
@@ -825,6 +961,9 @@ class PlanckWorld implements PhysicsWorld {
     this.round.delete(b);
     this.ice = this.ice.filter((m) => m.body !== b);
     this.heaters = this.heaters.filter((h) => h.body !== b);
+    this.tinder = this.tinder.filter((t) => t.body !== b);
+    this.fires = this.fires.filter((f) => f.body !== b);
+    this.marks = this.marks.filter((k) => k.host !== b);
     // A puddle goes with the thing it was lying on.
     this.pools = this.pools.filter((p) => p.host !== b);
     for (const m of this.ice) if (m.puddle?.host === b) m.puddle = null;
@@ -866,6 +1005,7 @@ class PlanckWorld implements PhysicsWorld {
     this.world.step(dt, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
     this.afterStep(dt);
     this.melt(dt);
+    this.burn(dt);
     this.breakWhatWasHitTooHard();
     // Anything that has fallen far out of the world stops costing simulation time.
     for (const b of this.bodies.values()) {

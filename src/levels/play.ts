@@ -11,7 +11,7 @@ export interface Attempt {
   time: number;
   ball: { x: number; y: number };
   /** Why the attempt was lost, if something broke or was bumped too hard. */
-  failed: 'broke' | 'bumped' | 'hurt' | null;
+  failed: 'broke' | 'bumped' | 'hurt' | 'burned' | null;
   /** The kinds of thing that happened, in order. */
   chain: Happening[];
 }
@@ -35,7 +35,7 @@ export function attempt(level: LevelDef, build: Build, factory: PhysicsFactory, 
   for (let i = 0; i < steps && !judge.complete && !judge.failed; i++) {
     sim.stepOnce();
     chain.step(sim.events, (id) => sim.state(id));
-    judge.step((id) => sim.state(id), STEP, sim.time, mine, { happened: chain.kinds.length, hazards: sim.events.filter((e) => e.kind === 'hazard' && e.other).map((e) => e.other!) });
+    judge.step((id) => sim.state(id), STEP, sim.time, mine, { happened: chain.kinds.length, hazards: sim.events.filter((e) => e.kind === 'hazard' && e.other).map((e) => e.other!), fires: sim.events.filter((e) => e.kind === 'fire' && e.other).map((e) => e.other!) });
   }
   const b = sim.state(doc.goals[0]?.body ?? 'ball') ?? sim.state(mine[0] ?? '') ?? { x: 0, y: 0 };
   return { solved: judge.complete, time: judge.finishedAt ?? sim.time, ball: { x: b.x, y: b.y }, failed: judge.failed?.why ?? null, chain: [...chain.kinds] };

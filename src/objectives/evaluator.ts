@@ -6,7 +6,7 @@ import { MINE, type GoalDef, type SceneDoc } from '../scene/schema';
 export interface Failure {
   goal: string;
   body: string;
-  why: 'broke' | 'bumped' | 'hurt';
+  why: 'broke' | 'bumped' | 'hurt' | 'burned';
 }
 
 export interface GoalProgress {
@@ -65,7 +65,7 @@ export class Evaluator {
    * `mine` lists the moving things the player has made, for goals about
    * "anything you built".
    */
-  step(get: (id: string) => BodyState | undefined, dt: number, time: number, mine: string[] = [], run: { happened?: number; hazards?: string[] } = {}): void {
+  step(get: (id: string) => BodyState | undefined, dt: number, time: number, mine: string[] = [], run: { happened?: number; hazards?: string[]; fires?: string[] } = {}): void {
     this.justDone = [];
     if (this.finishedAt !== null || this.failed) return;
     // Touching a hazard is the end for anything that has to reach a goal.
@@ -73,6 +73,14 @@ export class Evaluator {
       const g = this.goals.find((x) => x.body === id && !this.progress.get(x.id)!.done);
       if (g) {
         this.failed = { goal: g.id, body: id, why: 'hurt' };
+        return;
+      }
+    }
+    // So is touching anything that is on fire.
+    for (const id of run.fires ?? []) {
+      const g = this.goals.find((x) => x.body === id && !this.progress.get(x.id)!.done);
+      if (g) {
+        this.failed = { goal: g.id, body: id, why: 'burned' };
         return;
       }
     }

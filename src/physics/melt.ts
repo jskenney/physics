@@ -62,3 +62,17 @@ export function meltedShape(def: BodyDef, d: number): Pick<BodyDef, 'shapes' | '
   if (!stroke) return { shapes };
   return { shapes, stroke: stroke.closed ? { ...stroke, points: stroke.points.map(towards) } : { ...stroke, width: Math.max(GONE, stroke.width - 2 * d) } };
 }
+
+/** A thing must be hot enough for this long before it catches (seconds). */
+export const IGNITE_SECONDS = 1.5;
+/** How far a flame's heat reaches from the edge of what is burning (m), and how many degrees it adds right against it. */
+export const FLAME_REACH = 1.6;
+export const FLAME_WARMTH = 150;
+/** The degrees a fire adds at a distance from the burning thing's edge. */
+export const flameWarmth = (distance: number): number => (distance >= FLAME_REACH ? 0 : FLAME_WARMTH * (1 - distance / FLAME_REACH) ** 2);
+
+/**
+ * Whether a body can catch fire: something the player made, of a material that burns. A puzzle's
+ * own scenery never burns, nor do special parts or decoration.
+ */
+export const burnable = (def: BodyDef, ignites: number | undefined): boolean => ignites !== undefined && !def.locked && !def.props?.role && def.kind !== 'decor';

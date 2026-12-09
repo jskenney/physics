@@ -1,0 +1,200 @@
+import { describe, expect, it } from 'vitest';
+import { getMaterial } from '../src/materials/registry';
+import { burnable, flameWarmth, FLAME_REACH, IGNITE_SECONDS } from '../src/physics/melt';
+import { createPlanckWorld } from '../src/physics/planck';
+import { emptyScene, validateScene, type BodyDef, type JointDef, type SceneDoc } from '../src/scene/schema';
+import { Simulation, STEP } from '../src/sim/simulation';
+import { Evaluator } from '../src/objectives/evaluator';
+import { ChainLog } from '../src/objectives/chain';
+import { experiment } from '../src/levels/lab';
+import type { PartEvent } from '../src/physics/adapter';
+
+const box = (id: string, material: string, x: number, y: number, hw: number, hh: number, rest: Partial<BodyDef> = {}): BodyDef => ({ id, kind: 'dynamic', material, shapes: [{ type: 'box', hw, hh }], pose: { x, y, angle: 0 }, ...rest });
+const ground = box('ground', 'earth', 0, -0.5, 30, 0.5, { kind: 'fixed' });
+const heater = (x: number, rest: Partial<BodyDef> = {}) => box('heater', 'steel', x, 0.5, 0.3, 0.5, { kind: 'fixed', props: { role: 'heater' }, ...rest });
+const scene = (bodies: BodyDef[], joints: JointDef[] = [], world: Partial<SceneDoc['world']> = {}): SceneDoc => {
+  const doc = emptyScene();
+  return validateScene({ ...doc, world: { ...doc.world, ...world }, bodies, joints });
+};
+function run(doc: SceneDoc, seconds: number, each?: (sim: Simulation) => void) {
+  const sim = new Simulation(doc, createPlanckWorld);
+  const events: PartEvent[] = [];
+  for (let i = 0; i < Math.round(seconds / STEP); i++) {
+    sim.stepOnce();
+    events.push(...sim.events);
+    each?.(sim);
+  }
+  return { sim, events };
+}
+/** A block of a material standing with this much gap between it and the heater at x = 0. */
+const beside = (material: string, gap: number, id = 'b') => box(id, material, 0.3 + gap + 0.3, 0.3, 0.3, 0.3);
+
+describe('what burns', () => {
+  it('wood, rubber, foam and cardboard do; stone, steel, ice and glass do not; foam catches most easily and rubber least', () => {
+    const at = (m: string) => getMaterial(m).ignites;
+    expect([at('foam'), at('cardboard'), at('wood'), at('rubber')]).toEqual([130, 140, 170, 190]);
+    for (const m of ['stone', 'steel', 'ice', 'glass', 'earth']) expect(at(m), m).toBeUndefined();
+    // No page is ever hot enough by itself: the hottest setting is 120 °F.
+    expect(Math.min(at('foam')!, at('cardboard')!, at('wood')!, at('rubber')!)).toBeGreaterThan(120);
+  });
+  it('only what the player made: not scenery, special parts or decoration', () => {
+    expect(burnable(beside('wood', 0), 170)).toBe(true);
+    expect(burnable({ ...beside('wood', 0), kind: 'fixed' }, 170)).toBe(true);
+    expect(burnable({ ...beside('wood', 0), locked: true }, 170)).toBe(false);
+    expect(burnable({ ...beside('wood', 0), props: { role: 'fan' } }, 170)).toBe(false);
+    expect(burnable({ ...beside('wood', 0), kind: 'decor' }, 170)).toBe(false);
+    expect(burnable(beside('stone', 0), undefined)).toBe(false);
+  });
+});
+
+describe('catching fire', () => {
+  it('each material catches within its own distance of a heater, and not beyond', () => {
+    const catches = (material: string, gap: number) => run(scene([ground, heater(0), beside(material, gap)]), 4).sim.burning().length > 0 || run(scene([ground, heater(0), beside(material, gap)]), 4).sim.melted.has('b');
+    // From 66 + 150 (1 - d/4)²: foam 1.39 m, cardboard 1.19, wood 0.67, rubber 0.37.
+    for (const [material, near, far] of [['foam', 1.2, 1.6], ['cardboard', 1.0, 1.4], ['wood', 0.5, 0.85], ['rubber', 0.25, 0.5]] as const) {
+      expect(catches(material, near), `${material} at ${near}`).toBe(true);
+      expect(catches(material, far), `${material} at ${far}`).toBe(false);
+    }
+    expect(catches('stone', 0)).toBe(false);
+    expect(catches('steel', 0)).toBe(false);
+  });
+  it('takes a moment: nothing is alight after a second, and it is by three', () => {
+    const doc = scene([ground, heater(0), beside('wood', 0.1)]);
+    expect(run(doc, 1).sim.burning()).toEqual([]);
+    const out = run(doc, 3);
+    expect(out.sim.burning()).toEqual(['b']);
+    expect(out.events.filter((e) => e.kind === 'burn')).toEqual([{ kind: 'burn', body: 'b' }]);
+    expect(IGNITE_SECONDS).toBe(1.5);
+  });
+  it('a long plank catches from the end nearest the heater', () => {
+    const plank = box('b', 'wood', 5.5, 0.1, 5, 0.1);
+    expect(run(scene([ground, heater(0), plank]), 4).sim.burning()).toEqual(['b']);
+  });
+  it('scenery, special parts and things on a hot page do not catch', () => {
+    const { sim } = run(scene([ground, heater(0), { ...beside('wood', 0.1, 'scenery'), locked: true }, { ...box('pad', 'foam', -0.8, 0.3, 0.2, 0.3), props: { role: 'trampoline' } }]), 6);
+    expect(sim.burning()).toEqual([]);
+    expect(run(scene([ground, beside('foam', 0)], [], { temperature: 120 }), 6).sim.burning()).toEqual([]);
+  });
+  it('a heater that is off (waiting for its signal) lights nothing', () => {
+    const off = heater(0, { props: { role: 'heater', signal: 2 } });
+    expect(run(scene([ground, off, beside('foam', 0.1)]), 6).sim.burning()).toEqual([]);
+  });
+});
+
+describe('burning', () => {
+  it('a burning thing shrinks, gets lighter, and is gone in the end, leaving a scorch mark; cardboard goes much faster than wood', () => {
+    const life = (material: string) => {
+      let gone = 0;
+      let lit = 0;
+      const { sim } = run(scene([ground, heater(0), beside(material, 0.05)]), 60, (s) => {
+        if (!lit && s.burning().length) lit = s.time;
+        if (!gone && s.melted.get('b') === null) gone = s.time;
+      });
+      return { burned: gone - lit, sim };
+    };
+    const wood = life('wood');
+    const card = life('cardboard');
+    // A block 0.6 m across burns back 0.3 m: 25 s for wood at 12 mm a second, 10 s for cardboard.
+    expect(wood.burned).toBeCloseTo(0.3 / 0.012, -1);
+    expect(card.burned).toBeLessThan(wood.burned / 2);
+    expect(wood.sim.state('b')).toBeUndefined();
+    expect(wood.sim.scorches()).toHaveLength(1);
+    expect(wood.sim.scorches()[0]!.y).toBeCloseTo(0, 1);
+    const half = run(scene([ground, heater(0), beside('wood', 0.05)]), 14).sim;
+    expect(half.state('b')!.mass).toBeLessThan(0.6 * 0.36 * 0.6);
+    expect((half.melted.get('b')!.shapes[0] as { hw: number }).hw).toBeLessThan(0.22);
+  });
+  it('spreads to what is touching or very near, and not across a gap', () => {
+    // A row of cardboard blocks leading away from the heater: touching ones all go; one set well apart is spared.
+    const row = [0, 1, 2, 3].map((i) => box(`c${i}`, 'cardboard', 0.65 + i * 0.62, 0.3, 0.3, 0.3));
+    const far = box('far', 'cardboard', 6, 0.3, 0.3, 0.3);
+    const lit = new Set<string>();
+    const { sim } = run(scene([ground, heater(0), ...row, far]), 30, (s) => s.burning().forEach((id) => lit.add(id)));
+    expect([...lit].sort()).toEqual(['c0', 'c1', 'c2', 'c3']);
+    expect(sim.state('far')!.mass).toBeCloseTo(0.2 * 0.36, 3);
+    expect(flameWarmth(0)).toBe(150);
+    expect(flameWarmth(FLAME_REACH)).toBe(0);
+  });
+  it('warms the page round it: ice beside a fire melts much faster', () => {
+    const left = (fire: boolean) => {
+      const { sim } = run(scene([ground, ...(fire ? [heater(0), beside('wood', 0.05)] : []), box('ice', 'ice', 1.6, 0.4, 0.4, 0.4)], [], { temperature: fire ? 66 : 66 }), 12);
+      return (sim.melted.get('ice')!.shapes[0] as { hw: number }).hw;
+    };
+    expect(0.4 - left(true)).toBeGreaterThan((0.4 - left(false)) * 2);
+  });
+  it('lets go of what was joined to it', () => {
+    const post = box('post', 'steel', 2, 3, 0.1, 0.1, { kind: 'fixed' });
+    const weight = box('w', 'stone', 2, 1.5, 0.2, 0.2);
+    const link = box('b', 'cardboard', 0.75, 0.3, 0.15, 0.3);
+    // The stone hangs from a rope tied to a cardboard block by the heater; when the block burns away, the rope goes with it.
+    const doc = scene([ground, heater(0), post, weight, link], [{ id: 'r', type: 'rope', a: 'w', b: 'post', anchor: [2, 1.7], anchorB: [2, 2.9] }, { id: 'g', type: 'weld', a: 'b', b: null, anchor: [0.75, 0.3] }]);
+    const { sim } = run(doc, 20);
+    expect(sim.state('b')).toBeUndefined();
+    expect(sim.state('w')!.y).toBeGreaterThan(1.2);
+  });
+});
+
+describe('water and fire', () => {
+  it('a thing in water does not catch, and a burning thing that falls into water goes out', () => {
+    const pool = box('pool', 'wood', 3, 0.75, 1.5, 0.75, { kind: 'fixed', props: { role: 'water' } });
+    // The heater stands in the pool; the block floats beside it.
+    const wet = run(scene([ground, pool, heater(3), box('b', 'wood', 3.9, 1.6, 0.3, 0.3)]), 8);
+    expect(wet.sim.burning()).toEqual([]);
+    // A cardboard block is lit on a shelf by a heater, then pushed off into the pool by a piston.
+    const shelf = box('shelf', 'steel', -1, 2, 2.5, 0.1, { kind: 'fixed' });
+    const hot = box('heater', 'steel', -3, 2.6, 0.3, 0.5, { kind: 'fixed', props: { role: 'heater' } });
+    const block = box('b', 'wood', -2.3, 2.4, 0.3, 0.3);
+    const ram = box('ram', 'steel', -2.1, 3.4, 0.1, 0.1, { kind: 'fixed', props: { role: 'timer', signal: 0, seconds: 4 } });
+    const fan = box('fan', 'steel', -3.2, 3.5, 0.2, 0.4, { kind: 'fixed', props: { role: 'fan', dir: 0, signal: 0 } });
+    const lit = new Set<string>();
+    const out = run(scene([ground, { ...pool, pose: { x: 3, y: 0.75, angle: 0 } }, shelf, hot, { ...block, material: 'foam', pose: { x: -2.3, y: 2.4, angle: 0 } }, ram, { ...fan, pose: { x: -3.2, y: 2.4, angle: 0 } }]), 14, (s) => s.burning().forEach((id) => lit.add(id)));
+    expect(lit.has('b')).toBe(true);
+    // Whatever is left of it is in the pool, and no longer burning.
+    if (out.sim.state('b')) expect(out.sim.burning()).toEqual([]);
+  });
+  it('standing in a puddle keeps a thing from catching', () => {
+    // Ice above melts into a puddle round the foot of a cardboard block next to a heater.
+    const ice = box('ice', 'ice', 2.4, 4, 0.5, 0.5, { kind: 'fixed' });
+    const timer = box('t', 'steel', -8, 5, 0.2, 0.2, { kind: 'fixed', props: { role: 'timer', signal: 0, seconds: 8 } });
+    const late = heater(0, { props: { role: 'heater', signal: 0 } });
+    const dry = run(scene([ground, timer, late, beside('cardboard', 0.6)]), 14);
+    const damp = run(scene([ground, timer, late, beside('cardboard', 0.6), ice], [], { temperature: 120 }), 14);
+    expect(dry.sim.melted.has('b')).toBe(true);
+    expect(damp.sim.puddles().length).toBe(1);
+    expect(damp.sim.melted.has('b')).toBe(false);
+  });
+});
+
+describe('fire in puzzles and chain reactions', () => {
+  it('touching something that is on fire fails the attempt for the thing that must reach the goal', () => {
+    const ball: BodyDef = { id: 'ball', kind: 'dynamic', material: 'wood', locked: true, shapes: [{ type: 'circle', r: 0.3 }], pose: { x: 1.25, y: 1.2, angle: 0 } };
+    const doc: SceneDoc = { ...scene([ground, heater(0), box('b', 'wood', 1.25, 0.3, 0.6, 0.3), ball]), goals: [{ id: 'far', type: 'reach', body: 'ball', zone: { shape: 'circle', x: 20, y: 0, r: 0.5 } }] };
+    const sim = new Simulation(doc, createPlanckWorld);
+    const judge = new Evaluator(doc.goals, doc);
+    const log = new ChainLog(doc);
+    for (let i = 0; i < 60 * 6 && !judge.failed; i++) {
+      sim.stepOnce();
+      log.step(sim.events, (id) => sim.state(id));
+      judge.step((id) => sim.state(id), STEP, sim.time, [], { fires: sim.events.filter((e) => e.kind === 'fire' && e.other).map((e) => e.other!) });
+    }
+    // The ball itself is scenery and does not burn, but it was resting on a block that caught.
+    expect(judge.failed).toMatchObject({ body: 'ball', why: 'burned' });
+    expect(sim.time).toBeGreaterThan(1.4);
+    // Catching fire is a kind of happening; merely touching fire is not counted as one.
+    expect(log.kinds).toEqual(['burn']);
+  });
+});
+
+describe('the What burns? experiment', () => {
+  it('foam, cardboard and wood catch on the shelf; rubber, stone and steel do not; rubber does once it is down on the heater', () => {
+    const doc = experiment('fire')!.build();
+    const lit = new Set<string>();
+    const order: string[] = [];
+    run(doc, 12, (s) => s.burning().forEach((id) => { if (!lit.has(id)) order.push(id); lit.add(id); }));
+    expect([...lit].sort()).toEqual(['x-cardboard', 'x-foam', 'x-wood']);
+    const down = { ...doc, bodies: doc.bodies.map((b) => (b.id === 'x-rubber' ? { ...b, pose: { x: 7, y: 0.3, angle: 0 } } : b.id === 'x-heater' ? { ...b, shapes: [{ type: 'box' as const, hw: 7, hh: 0.15 }] } : b)) };
+    const again = new Set<string>();
+    run(validateScene(down), 6, (s) => s.burning().forEach((id) => again.add(id)));
+    expect(again.has('x-rubber')).toBe(true);
+  });
+});

@@ -268,6 +268,20 @@ export const EXPERIMENTS: Experiment[] = [
         block('x-wet', 'ice', 7, 2.2, 0.4, 0.4),
       ]),
   },
+  {
+    id: 'fire',
+    name: 'What burns?',
+    question: 'Six blocks stand on a shelf over a long heater, all the same distance from it. Which catch fire, and which never will?',
+    tries: ['Put the rubber block right down on the heater.', 'Stand a row of cardboard blocks close together and light one end.', 'Draw a pool of water (Special list) and push a burning block into it.'],
+    why: 'A thing catches fire when it gets hot enough, and how hot is enough depends on what it is made of. Foam and cardboard catch easily, wood needs more heat, and rubber more still: up on the shelf it never gets there. Stone and steel do not burn at all. A burning thing is hot itself, which is how fire spreads from one thing to the next. Water takes the heat away and puts it out.',
+    measure: {},
+    build: () =>
+      page([
+        wall('x-heater', 'steel', 0, 0.15, 5, 0.15, { color: '#d2553f', props: { role: 'heater' } }),
+        wall('x-shelf', 'steel', 0, 0.8, 5, 0.05),
+        ...(['foam', 'cardboard', 'wood', 'stone', 'rubber', 'steel'] as const).map((m, i) => block(`x-${m}`, m, -4 + i * 1.6, 1.15, 0.3, 0.3)),
+      ]),
+  },
 ];
 
 export const experiment = (id: string): Experiment | undefined => EXPERIMENTS.find((e) => e.id === id);

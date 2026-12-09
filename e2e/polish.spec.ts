@@ -264,6 +264,42 @@ test.describe('temperature, heaters and puddles', () => {
   });
 });
 
+test.describe('fire', () => {
+  test('wood drawn beside a heater catches, burns away and leaves a scorch; the panel says what burns', async ({ page }) => {
+    desktopOnly();
+    await open(page, '#/sandbox');
+    if (await page.locator('[data-act="clear"]').isEnabled()) await page.locator('[data-act="clear"]').click();
+    await expect(page.locator('#fire-note')).toContainText('Wood burns');
+    await page.locator('[data-material="stone"]').click();
+    await expect(page.locator('#fire-note')).toBeHidden();
+    await page.locator('[data-material="cardboard"]').click();
+    await expect(page.locator('#fire-note')).toContainText('140 °F');
+    await page.locator('[data-tool="rect"]').click();
+    await dragWorld(page, [[0.5, 0.02], [1.1, 0.6]]);
+    await page.locator('[data-material="steel"]').click();
+    await page.locator('[data-kind="fixed"]').click();
+    await page.locator('#role').selectOption('heater');
+    await dragWorld(page, [[-0.4, 0.02], [0.2, 1]]);
+    type G = { store: { doc: { bodies: { id: string; locked?: boolean }[] } }; sim: { stepOnce(): void; burning(): string[]; scorches(): unknown[]; melted: Map<string, unknown> }; sound: { played: Record<string, number> } };
+    const g = await page.evaluateHandle(() => (window as unknown as { __workshop: G }).__workshop);
+    const card = await g.evaluate((w) => w.store.doc.bodies.filter((b) => !b.locked)[0]!.id);
+    await page.locator('#play').click();
+    await page.locator('#play').click();
+    const after = (seconds: number) => g.evaluate((w, [n, id]) => { for (let i = 0; i < (n as number); i++) w.sim.stepOnce(); return { burning: w.sim.burning(), gone: w.sim.melted.get(id as string) === null, scorches: w.sim.scorches().length }; }, [seconds * 60, card] as const);
+    expect((await after(1)).burning).toEqual([]);
+    expect((await after(2)).burning).toEqual([card]);
+    await page.locator('[data-act="step"]').click();
+    expect(await g.evaluate((w) => w.sound.played.crackle ?? 0)).toBeGreaterThan(0);
+    await expect(page.locator('#chain')).toHaveAttribute('title', /something caught fire/);
+    const end = await after(20);
+    expect(end).toEqual({ burning: [], gone: true, scorches: 1 });
+    await page.locator('[data-act="step"]').click();
+    await page.locator('[data-act="reset"]').click();
+    expect((await after(0)).scorches).toBe(0);
+    expect(await g.evaluate((w) => w.store.doc.bodies.filter((b) => !b.locked).length)).toBe(2);
+  });
+});
+
 test.describe('first steps', () => {
   // These tests are about a brand-new player, so they start with nothing saved at all.
   test.use({ storageState: { cookies: [], origins: [] } });

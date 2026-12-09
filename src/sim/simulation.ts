@@ -134,6 +134,16 @@ export class Simulation {
     return this.world.ids();
   }
 
+  /** What is on fire now. */
+  burning(): string[] {
+    return this.live ? this.world.burning() : [];
+  }
+
+  /** Scorch marks where things have burnt away. */
+  scorches() {
+    return this.live ? this.world.scorches() : [];
+  }
+
   /** Puddles of meltwater, where they lie now. */
   puddles() {
     return this.live ? this.world.puddles() : [];

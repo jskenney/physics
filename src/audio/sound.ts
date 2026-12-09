@@ -93,6 +93,14 @@ export class Sound {
     if (ac) this.tone(ac, 180, 520, 0.16, 0.09, 'sine');
   }
 
+  /** Something caught fire. */
+  crackle(): void {
+    const ac = this.audio('crackle');
+    if (!ac) return;
+    [0, 0.05, 0.11, 0.2].forEach((d, i) => this.tone(ac, 900 - i * 150, 200, 0.04, 0.05, 'square', d));
+    this.tone(ac, 140, 90, 0.35, 0.05, 'sawtooth', 0.02);
+  }
+
   /** Something dropped into water. */
   splash(): void {
     const ac = this.audio('splash');

@@ -574,6 +574,11 @@ export function startApp(root: HTMLElement) {
     if (!f) return;
     const body = store.doc.bodies.find((b) => b.id === f.body);
     const who = body?.look === 'eggs' ? 'The eggs' : body?.look ? `The ${body.look}` : 'It';
+    if (f.why === 'burned') {
+      sound.oops();
+      tellFail(`${who} touched fire. Press Reset and keep it away from the flames.`);
+      return refresh();
+    }
     if (f.why === 'hurt') {
       sound.oops();
       tellFail(`${who} touched a hazard. Press Reset and try another way.`);
@@ -597,9 +602,10 @@ export function startApp(root: HTMLElement) {
       if (e.kind === 'launch' || e.kind === 'bounce') sound.boing();
       else if (e.kind === 'switch' || e.kind === 'sensor' || e.kind === 'timer') sound.click();
       else if (e.kind === 'splash' || e.kind === 'melt') sound.splash();
+      else if (e.kind === 'burn') sound.crackle();
     }
     if (fresh.length) refresh();
-    judge.step((id) => sim.state(id), STEP, sim.time, mine, { happened: chain.kinds.length, hazards: sim.events.filter((e) => e.kind === 'hazard' && e.other).map((e) => e.other!) });
+    judge.step((id) => sim.state(id), STEP, sim.time, mine, { happened: chain.kinds.length, hazards: sim.events.filter((e) => e.kind === 'hazard' && e.other).map((e) => e.other!), fires: sim.events.filter((e) => e.kind === 'fire' && e.other).map((e) => e.other!) });
     if (judge.failed && !wasFailed) tellFailure();
     for (const id of judge.justDone) {
       sound.star();
@@ -1222,6 +1228,8 @@ export function startApp(root: HTMLElement) {
       signals: sim.live ? sim.signals() : null,
       puddles: back === null ? sim.puddles() : [],
       melting: sim.live && back === null ? sim.melted : null,
+      burning: back === null ? sim.burning() : [],
+      scorches: back === null ? sim.scorches() : [],
       area: sim.live ? null : (session?.level.rules.area ?? (inCreator() ? readSetup(store.doc).area : null)),
       marked: inCreator() ? readSetup(store.doc).target : null,
       joint: store.joint,
