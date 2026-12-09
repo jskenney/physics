@@ -89,7 +89,7 @@ test.describe('Chain Reaction Workshop', () => {
       // Here fixed pieces and the special parts are on offer, but not hazards.
       await expect(page.locator('[data-kind="fixed"]')).toBeVisible();
       await expect(page.locator('#special')).toBeVisible();
-      expect(await page.locator('#role option:not([hidden])').allTextContents()).toEqual(['Ordinary object', 'Still water', 'Loose water']);
+      expect(await page.locator('#role option:not([hidden])').allTextContents()).toEqual(['Ordinary object', 'Still water', 'Loose water', 'Fire', 'Smoke', 'Fog']);
       await page.locator('[data-tool-tab="objects"]').click();
       expect(await page.locator('#tools-objects [data-tool]:visible').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.tool))).toEqual(['fan', 'thruster', 'launcher', 'tap', 'oneway', 'trampoline', 'conveyor', 'trapdoor', 'sensor', 'switch', 'timer', 'magnet', 'heater', 'planet']);
       await page.locator('[data-tool-tab="draw"]').click();
@@ -207,7 +207,7 @@ test.describe('special parts in the sandbox', () => {
     // The floor is a drawing: the list offers it water and nothing else.
     await clickWorld(page, [x, top - 0.25]);
     await expect(page.locator('#special-title')).toHaveText('Special');
-    expect(await page.locator('#role option:not([hidden])').allTextContents()).toEqual(['Ordinary object', 'Still water', 'Loose water']);
+    expect(await page.locator('#role option:not([hidden])').allTextContents()).toEqual(['Ordinary object', 'Still water', 'Loose water', 'Fire', 'Smoke', 'Fog']);
     await page.locator('#role').selectOption('water');
     expect((await mine(page))[0]!.props).toEqual({ role: 'water' });
     await page.locator('#role').selectOption('');

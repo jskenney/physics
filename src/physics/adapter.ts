@@ -16,7 +16,7 @@ export interface BodyState extends Pose {
 
 /** Something a special part did, or had done to it, during a step. */
 export interface PartEvent {
-  kind: 'switch' | 'sensor' | 'timer' | 'trapdoor' | 'launch' | 'bounce' | 'conveyor' | 'gate' | 'hazard' | 'splash' | 'rule' | 'melt' | 'burn' | 'fire' | 'pour';
+  kind: 'switch' | 'sensor' | 'timer' | 'trapdoor' | 'launch' | 'bounce' | 'conveyor' | 'gate' | 'hazard' | 'splash' | 'rule' | 'melt' | 'burn' | 'fire' | 'pour' | 'douse';
   /** The special part. */
   body: string;
   /** What touched it, if anything did. */
@@ -43,6 +43,8 @@ export interface PhysicsWorld {
   takeMelts(): { id: string; now: BodyDef | null }[];
   /** What is on fire now. */
   burning(): string[];
+  /** Drawn fires that water has put out. */
+  doused(): string[];
   /** Where things have burnt away, leaving a scorch mark. */
   scorches(): { x: number; y: number; angle: number }[];
   /** Loose water: how many drops there are, and where each is (only the first `count` of each list are drops). */

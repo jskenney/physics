@@ -72,8 +72,14 @@ stretch it from end to end (trampoline, belt, trapdoor, sensor, spikes) or
 make it bigger (planet). Each is drawn as the thing itself and comes in a
 sensible size and weight. Its settings, such as its signal letter or a
 timer's seconds, are in the panel on the right, both before you place it and
-when you select it afterwards. The Special list now only turns a drawing into
-still or loose water.
+when you select it afterwards.
+
+**Special drawings.** The Special list turns a drawing into something that
+takes its shape: still water, loose water, fire, smoke or fog. Fire never
+burns down; it sets light to what burns, melts ice, fails a puzzle if the
+thing that must reach the goal touches it, and is put out for good by loose
+water. Smoke and fog are not solid and hide what is inside them. All of them
+fill the box around the drawing.
 
 **Flowing water.** Loose water is made of drops that pour, slosh, run
 downhill, fall off edges, gather in dips and find their own level. It comes

@@ -139,6 +139,11 @@ export class Simulation {
     return this.live ? this.world.burning() : [];
   }
 
+  /** Drawn fires that water has put out. */
+  doused(): string[] {
+    return this.live ? this.world.doused() : [];
+  }
+
   /** Scorch marks where things have burnt away. */
   scorches() {
     return this.live ? this.world.scorches() : [];

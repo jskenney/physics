@@ -615,7 +615,7 @@ export function startApp(root: HTMLElement) {
     for (const e of sim.events) {
       if (e.kind === 'launch' || e.kind === 'bounce') sound.boing();
       else if (e.kind === 'switch' || e.kind === 'sensor' || e.kind === 'timer') sound.click();
-      else if (e.kind === 'splash' || e.kind === 'melt') sound.splash();
+      else if (e.kind === 'splash' || e.kind === 'melt' || e.kind === 'douse') sound.splash();
       else if (e.kind === 'burn') sound.crackle();
     }
     if (fresh.length) refresh();
@@ -1245,6 +1245,7 @@ export function startApp(root: HTMLElement) {
       drops: back === null ? sim.drops() : null,
       melting: sim.live && back === null ? sim.melted : null,
       burning: back === null ? sim.burning() : [],
+      doused: back === null ? sim.doused() : [],
       scorches: back === null ? sim.scorches() : [],
       area: sim.live ? null : (session?.level.rules.area ?? (inCreator() ? readSetup(store.doc).area : null)),
       marked: inCreator() ? readSetup(store.doc).target : null,

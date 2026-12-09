@@ -48,6 +48,11 @@ const LAUNCH_REST = 0.4;
  * are blown about and heavy ones hardly notice. These are game numbers tuned for play.
  */
 /** How far a fan blows (m) and how fast the air leaves it (m/s); the stream slows evenly to nothing. */
+/** Drawings that are not solid and stay put: things pass through them. */
+const AIRY = new Set<string>(['water', 'fire', 'smoke', 'fog']);
+/** How many drops of loose water in a drawn fire put it out. */
+const DOUSE_DROPS = 4;
+
 export const FAN_RANGE = 7;
 export const FAN_SPEED = 10;
 /** How fast the air moves for each unit of steady wind (m/s). */
@@ -218,6 +223,8 @@ class PlanckWorld implements PhysicsWorld {
   private seed = 12345;
   /** Things that can catch fire, and how long each has been hot enough to. */
   private tinder: { id: string; body: Body; hot: number }[] = [];
+  /** Drawn fires: flames that never burn down, until water puts them out. */
+  private blazes: { id: string; body: Body; out: boolean }[] = [];
   /** Things on fire: what each was when it caught, and how far it has burnt back. */
   private fires: { id: string; body: Body; whole: BodyDef; lost: number; shown: number; rate: number }[] = [];
   private marks: { host: Body; at: Vec2 }[] = [];
@@ -624,7 +631,7 @@ class PlanckWorld implements PhysicsWorld {
           density: def.props?.density ?? mat.density,
           friction: def.props?.friction ?? mat.friction,
           restitution: role === 'trampoline' ? BOUNCY : (def.props?.restitution ?? mat.restitution),
-          isSensor: role === 'sensor' || role === 'water',
+          isSensor: role === 'sensor' || (!!role && AIRY.has(role)),
           ...(def.kind === 'fixed' ? { filterCategoryBits: FIXED_CATEGORY } : {}),
         });
       }
@@ -644,6 +651,7 @@ class PlanckWorld implements PhysicsWorld {
       t += heaterWarmth(this.gap(this.boxOf(h.body), { minX: x, minY: y, maxX: x, maxY: y }));
     }
     for (const f of this.fires) t += flameWarmth(this.gap(this.boxOf(f.body), { minX: x, minY: y, maxX: x, maxY: y }));
+    for (const f of this.blazes) if (!f.out) t += flameWarmth(this.gap(this.boxOf(f.body), { minX: x, minY: y, maxX: x, maxY: y }));
     return t;
   }
 
@@ -674,13 +682,24 @@ class PlanckWorld implements PhysicsWorld {
    * near, and is put out by water.
    */
   private burn(dt: number): void {
-    if (this.heaters.length === 0 && this.fires.length === 0) return;
+    if (this.heaters.length === 0 && this.fires.length === 0 && this.blazes.length === 0) return;
     // Looking for what is hot enough is done ten times a second: often enough, and cheap.
     if (Math.round(this.time / dt) % 6 === 0) {
       const sources = [
         ...this.heaters.filter((h) => h.def.props?.signal === undefined || this.on[h.def.props.signal]).map((h) => this.boxOf(h.body)),
       ];
       const flames = this.fires.map((f) => this.boxOf(f.body));
+      for (const b of this.blazes) {
+        if (b.out) continue;
+        const box = this.boxOf(b.body);
+        // A few drops of loose water in the flames and they are out, until Reset.
+        let wet = 0;
+        for (let i = 0; i < this.fluid.count && wet < DOUSE_DROPS; i++) if (this.fluid.x[i]! >= box.minX && this.fluid.x[i]! <= box.maxX && this.fluid.y[i]! >= box.minY && this.fluid.y[i]! <= box.maxY) wet++;
+        if (wet >= DOUSE_DROPS) {
+          b.out = true;
+          this.events.push({ kind: 'douse', body: b.id });
+        } else flames.push(box);
+      }
       const caught: typeof this.tinder = [];
       for (const t of this.tinder) {
         const box = this.boxOf(t.body);
@@ -699,6 +718,14 @@ class PlanckWorld implements PhysicsWorld {
         this.tinder = this.tinder.filter((x) => x !== t);
         this.fires.push({ id: t.id, body: t.body, whole: def, lost: 0, shown: 0, rate: getMaterial(def.material).burns ?? 0.01 });
         this.events.push({ kind: 'burn', body: t.id });
+      }
+    }
+    for (const b of this.blazes) {
+      if (b.out) continue;
+      // Anything that moves and is in the flames is told about it.
+      for (let e = b.body.getContactList(); e; e = e.next ?? null) {
+        const other = e.other ? this.info.get(e.other) : undefined;
+        if (other && e.other!.isDynamic() && e.contact.isTouching()) this.events.push({ kind: 'fire', body: b.id, other: other.id });
       }
     }
     const gone: typeof this.fires = [];
@@ -758,6 +785,10 @@ class PlanckWorld implements PhysicsWorld {
 
   burning(): string[] {
     return this.fires.map((f) => f.id);
+  }
+
+  doused(): string[] {
+    return this.blazes.filter((b) => b.out).map((b) => b.id);
   }
 
   scorches(): { x: number; y: number; angle: number }[] {
@@ -953,8 +984,8 @@ class PlanckWorld implements PhysicsWorld {
     // A trapdoor is held where it was built until its signal comes on.
     const heldStill = role === 'trapdoor' && def.kind === 'dynamic';
     const body = this.world.createBody({
-      // Water stays where it is drawn.
-      type: def.kind === 'dynamic' && !heldStill && role !== 'water' ? 'dynamic' : 'static',
+      // Water, fire, smoke and fog stay where they are drawn.
+      type: def.kind === 'dynamic' && !heldStill && !(role && AIRY.has(role)) ? 'dynamic' : 'static',
       position: new Vec2(def.pose.x, def.pose.y),
       angle: def.pose.angle,
       bullet: def.props?.bullet ?? false,
@@ -967,6 +998,7 @@ class PlanckWorld implements PhysicsWorld {
     if (melts(def)) this.ice.push({ id: def.id, body, whole: def, lost: 0, shown: 0, area, water: 0 });
     if (def.shapes.every((sh) => sh.type === 'circle')) this.round.add(body);
     if (role === 'gear' && def.shapes[0]?.type === 'circle') this.gears.add(body);
+    if (role === 'fire' && def.kind !== 'decor') this.blazes.push({ id: def.id, body, out: false });
     if (role === 'fan' || role === 'magnet' || role === 'water' || role === 'planet' || role === 'heater' || role === 'tap') {
       const bb = bodyBounds(def);
       const at = new Vec2((bb.minX + bb.maxX) / 2, (bb.minY + bb.maxY) / 2);

@@ -207,3 +207,49 @@ describe('the What burns? experiment', () => {
     expect(again.has('x-rubber')).toBe(true);
   });
 });
+
+describe('fire, smoke and fog as drawings', () => {
+  const drawn = (id: string, role: 'fire' | 'smoke' | 'fog', x: number, y: number, hw: number, hh: number): BodyDef => box(id, 'wood', x, y, hw, hh, { kind: 'fixed', props: { role } });
+
+  it('none of them is solid: a ball falls straight through each, and they stay where they are drawn even as moving things', () => {
+    for (const role of ['smoke', 'fog', 'fire'] as const) {
+      const { sim } = run(scene([ground, { ...drawn('a', role, 0, 2, 1, 0.5), kind: 'dynamic' }, box('b', 'stone', 0, 5, 0.2, 0.2)]), 3);
+      expect(sim.state('b')!.y).toBeLessThan(0.3);
+      expect(sim.state('a')!.y).toBeCloseTo(2, 6);
+    }
+  });
+
+  it('a drawn fire never burns down, warms what is near, sets light to wood beside it and melts ice', () => {
+    const { sim, events } = run(scene([ground, drawn('f', 'fire', 0, 0.4, 0.4, 0.4), box('w', 'wood', 0.9, 0.3, 0.3, 0.3), box('far', 'wood', 6, 0.3, 0.3, 0.3)]), 4);
+    expect(sim.warmth(0, 0.4)).toBeGreaterThan(200);
+    expect(sim.warmth(6, 0.3)).toBeCloseTo(66, 3);
+    expect(events.some((e) => e.kind === 'burn' && e.body === 'w')).toBe(true);
+    expect(sim.burning()).toEqual(['w']);
+    expect(sim.melted.has('f')).toBe(false);
+    expect(sim.doused()).toEqual([]);
+
+    const ice = (near: boolean) => run(scene([ground, ...(near ? [drawn('f', 'fire', 0, 0.4, 0.4, 0.4)] : []), box('i', 'ice', 1, 0.2, 0.2, 0.2)]), 16).sim.melted.get('i');
+    expect(ice(true)).toBeNull();
+    expect(ice(false)).not.toBeNull();
+    // Smoke and fog are not hot.
+    expect(run(scene([ground, drawn('s', 'smoke', 0, 0.4, 0.4, 0.4), drawn('g', 'fog', 2, 0.4, 0.4, 0.4)]), 1).sim.warmth(0, 0.4)).toBeCloseTo(66, 3);
+  });
+
+  it('whatever moves into the flames is reported, which is what fails a puzzle', () => {
+    const { events } = run(scene([ground, drawn('f', 'fire', 0, 0.4, 0.6, 0.4), box('b', 'stone', 0, 3, 0.2, 0.2)]), 2);
+    expect(events.some((e) => e.kind === 'fire' && e.body === 'f' && e.other === 'b')).toBe(true);
+    const none = run(scene([ground, drawn('s', 'smoke', 0, 0.4, 0.6, 0.4), box('b', 'stone', 0, 3, 0.2, 0.2)]), 2).events;
+    expect(none.some((e) => e.kind === 'fire')).toBe(false);
+  });
+
+  it('loose water puts a drawn fire out for good: it stops warming and stops catching things', () => {
+    const tap = box('t', 'steel', 0, 3, 0.3, 0.25, { kind: 'fixed', props: { role: 'tap', dir: 3 } });
+    const { sim, events } = run(scene([ground, drawn('f', 'fire', 0, 0.4, 0.5, 0.4), tap]), 4);
+    expect(sim.doused()).toEqual(['f']);
+    expect(events.filter((e) => e.kind === 'douse')).toHaveLength(1);
+    expect(sim.warmth(0, 0.4)).toBeCloseTo(66, 3);
+    const chain = new ChainLog(scene([]));
+    chain.step(events, () => undefined);
+    expect(chain.kinds).toContain('douse');
+  });
+});

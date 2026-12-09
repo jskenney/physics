@@ -206,8 +206,8 @@ const HOW: Record<string, string> = {
   grow: 'Click to put one down, or press and drag outwards for a bigger one.',
   put: 'Click to put one down.',
 };
-/** The two water behaviours are still given to a drawing: water takes whatever shape you draw. */
-const DRAWN_ROLES: Role[] = ['water', 'liquid'];
+/** Behaviours that are still given to a drawing: water, fire, smoke and fog take whatever shape you draw. */
+const DRAWN_ROLES: Role[] = ['water', 'liquid', 'fire', 'smoke', 'fog'];
 
 export function buildUi(root: HTMLElement, act: UiActions) {
   root.innerHTML = `

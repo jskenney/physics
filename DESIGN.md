@@ -1166,6 +1166,16 @@ Profiles, turn-taking, install / offline and performance are the second.
   player does not choose an object's material.
 - Gear stays a tool on the Tools page, as before.
 
+### Fire, smoke and fog as drawings
+
+- Three more behaviours for a drawing, beside still and loose water: `fire`, `smoke`, `fog`.
+  None is solid and none moves, whatever kind the drawing was given.
+- A drawn fire is a heat source like a burning thing (same warmth and reach) that never burns
+  down. Four drops of loose water inside its box put it out until Reset. Still water does not.
+- Smoke and fog are looks only: they do nothing in the physics, and are drawn over everything
+  so that they hide what is inside. Wind and fans do not move them.
+- Like still water, all three fill the box around the drawing, not its outline.
+
 ## 13. Risks
 
 | Risk | Mitigation |

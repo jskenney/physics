@@ -18,6 +18,7 @@ export const HAPPENINGS = {
   melt: 'some ice melted away',
   burn: 'something caught fire',
   pour: 'water poured',
+  douse: 'a fire was put out',
 } as const;
 export type Happening = keyof typeof HAPPENINGS;
 

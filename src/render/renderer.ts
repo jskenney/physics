@@ -59,6 +59,8 @@ export interface Frame {
   melting?: Map<string, BodyDef | null> | null;
   /** What is on fire. */
   burning?: string[];
+  /** Drawn fires that water has put out. */
+  doused?: string[];
   /** Where things have burnt away. */
   scorches?: { x: number; y: number; angle: number }[];
 }
@@ -202,6 +204,8 @@ export class Renderer {
         this.drawWater(body, pose, f);
         continue;
       }
+      // Fire, smoke and fog are drawn over everything else, further down.
+      if (body.props?.role === 'fire' || body.props?.role === 'smoke' || body.props?.role === 'fog') continue;
       // Loose water is drawn as the drops it will be; once running, it is the drops themselves.
       if (body.props?.role === 'liquid') continue;
       const sprite = this.spriteFor(body, budget);
@@ -240,7 +244,7 @@ export class Renderer {
     // What each special part is, drawn on it: blades on a fan, a face on a timer, rollers on a belt.
     for (const body of f.doc.bodies) {
       const role = body.props?.role;
-      if (!role || role === 'water' || role === 'liquid' || role === 'gear') continue;
+      if (!role || role === 'water' || role === 'liquid' || role === 'gear' || role === 'fire' || role === 'smoke' || role === 'fog') continue;
       const pose = f.poseOf(body.id) ?? body.pose;
       const signal = body.props?.signal;
       const powered = signal === undefined ? true : (f.signals?.[signal] ?? false);
@@ -304,6 +308,7 @@ export class Renderer {
     this.drawJoints(f);
     this.drawGoals(f);
     this.drawFire(f);
+    this.drawAiry(f);
     this.drawAir(f);
     if (f.measure) this.drawMeasure(f, f.measure);
     this.drawOverlays(f);
@@ -505,6 +510,88 @@ export class Renderer {
           ctx.fill();
         }
       }
+    }
+  }
+
+  /** Drawings that are fire, smoke or fog: each fills the box round its drawing, over whatever is inside. */
+  private drawAiry(f: Frame): void {
+    const { ctx } = this;
+    const px = 1 / this.camera.zoom;
+    const out = new Set(f.doused ?? []);
+    for (const body of f.doc.bodies) {
+      const role = body.props?.role;
+      if (role !== 'fire' && role !== 'smoke' && role !== 'fog') continue;
+      const pose = f.poseOf(body.id) ?? body.pose;
+      const bb = bodyBounds(body, pose);
+      const w = bb.maxX - bb.minX;
+      const h = bb.maxY - bb.minY;
+      const faint = body.kind === 'decor' ? 0.6 : 1;
+      const rnd = seeded(body.id.split('').reduce((n, c) => (n * 31 + c.charCodeAt(0)) | 0, 7));
+      const t = f.still ? 0 : f.now / 1000;
+      ctx.save();
+      if (role === 'fire' && out.has(body.id)) {
+        // Put out: a damp, charred patch and a last wisp of steam.
+        ctx.fillStyle = 'rgba(40, 30, 24, 0.3)';
+        ctx.fillRect(bb.minX, bb.minY, w, Math.min(h, 0.12));
+        for (let k = 0; k < 3 && !f.still; k++) {
+          const u = (t / 2.2 + k / 3) % 1;
+          ctx.fillStyle = `rgba(200, 205, 210, ${0.35 * (1 - u)})`;
+          ctx.beginPath();
+          ctx.arc(bb.minX + w * (0.3 + 0.2 * k) + Math.sin(u * 5 + k) * 0.1, bb.minY + 0.2 + u * Math.max(0.8, h), 0.1 + u * 0.15, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (role === 'fire') {
+        // A glow, then tongues of flame standing from the bottom to the top of the drawing.
+        ctx.globalAlpha = faint;
+        ctx.fillStyle = 'rgba(242, 163, 58, 0.22)';
+        ctx.fillRect(bb.minX, bb.minY, w, h);
+        const n = Math.max(2, Math.min(24, Math.round(w / 0.28)));
+        for (const [scale, colour] of [[1, '#e2562f'], [0.66, '#f2a33a'], [0.34, '#fde27a']] as const) {
+          ctx.fillStyle = colour;
+          for (let i = 0; i < n; i++) {
+            const x = bb.minX + (w * (i + 0.5)) / n;
+            const flick = f.still ? 0.9 : 0.78 + 0.22 * Math.sin(t * 11 + i * 2.1 + pose.x);
+            const tall = h * (0.8 + 0.25 * Math.sin((Math.PI * (i + 0.5)) / n)) * flick * scale;
+            const wide = (w / n) * 0.62 * scale;
+            const lean = f.still ? 0 : Math.sin(t * 7 + i) * 0.05;
+            ctx.beginPath();
+            ctx.moveTo(x - wide, bb.minY);
+            ctx.quadraticCurveTo(x - wide, bb.minY + tall * 0.5, x + lean, bb.minY + tall);
+            ctx.quadraticCurveTo(x + wide, bb.minY + tall * 0.5, x + wide, bb.minY);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+      } else {
+        // Soft round puffs. Smoke is grey and climbs; fog is pale and barely stirs.
+        const smoke = role === 'smoke';
+        const size = smoke ? 0.34 : 0.5;
+        const n = Math.max(6, Math.min(90, Math.round((w * h) / (size * size * 0.9))));
+        const shade = smoke ? '84, 82, 80' : this.theme.dark ? '205, 214, 222' : '226, 232, 238';
+        for (let i = 0; i < n; i++) {
+          const u = rnd();
+          const v = rnd();
+          const r = size * (0.7 + 0.6 * rnd());
+          const rise = smoke ? (v + t * (0.08 + 0.06 * u)) % 1 : v;
+          const x = bb.minX + u * w + Math.sin(t * (smoke ? 0.9 : 0.35) + i) * (smoke ? 0.08 : 0.14);
+          const y = bb.minY + rise * h;
+          // Smoke thins out as it nears the top, where it starts again from the bottom.
+          const thin = smoke ? Math.sin(Math.PI * rise) : 1;
+          ctx.fillStyle = `rgba(${shade}, ${(smoke ? 0.4 : 0.5) * faint * (0.4 + 0.6 * thin)})`;
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      // While building, a dashed edge shows how far it reaches.
+      if (!f.signals) {
+        ctx.globalAlpha = 0.6;
+        ctx.strokeStyle = role === 'fire' ? '#8f3020' : this.theme.dark ? '#d8dee4' : '#5d5a57';
+        ctx.lineWidth = 1.5 * px * this.bold;
+        ctx.setLineDash([6 * px, 5 * px]);
+        ctx.strokeRect(bb.minX, bb.minY, w, h);
+      }
+      ctx.restore();
     }
   }
 
@@ -725,7 +812,7 @@ export class Renderer {
       const role = body.props?.role;
       if (!role) continue;
       const info = roleInfo(role);
-      if (((role === 'water' || role === 'liquid') && f.signals) || role === 'gear') continue;
+      if (((role === 'water' || role === 'liquid' || role === 'fire' || role === 'smoke' || role === 'fog') && f.signals) || role === 'gear') continue;
       if (role === 'planet') {
         // Faint rings round a planet: where its pull is half, and a tenth, of Earth's.
         const mu = (9.8 / Math.PI) * Math.max(0.01, (bodyBounds(body).maxX - bodyBounds(body).minX) * (bodyBounds(body).maxY - bodyBounds(body).minY) * (body.shapes[0]?.type === 'circle' ? Math.PI / 4 : 1));

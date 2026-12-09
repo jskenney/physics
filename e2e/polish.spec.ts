@@ -302,6 +302,47 @@ test.describe('fire', () => {
   });
 });
 
+test.describe('fire, smoke and fog', () => {
+  test('a drawing can be made fire, smoke or fog; fire sets light to cardboard and a tap puts the fire out', async ({ page }) => {
+    desktopOnly();
+    await open(page, '#/sandbox');
+    if (await page.locator('[data-act="clear"]').isEnabled()) await page.locator('[data-act="clear"]').click();
+    await page.locator('[data-tool="rect"]').click();
+    for (const [role, words, at] of [['smoke', 'drifting cloud', -6], ['fog', 'white mist', -3], ['fire', 'never burn down', 0]] as const) {
+      await page.locator('#role').selectOption(role);
+      await expect(page.locator('#role-about')).toContainText(words);
+      await dragWorld(page, [[at, 0.02], [at + 1, 0.8]]);
+    }
+    await page.locator('#role').selectOption('');
+    await page.locator('[data-kind="dynamic"]').click();
+    await page.locator('[data-material="cardboard"]').click();
+    await dragWorld(page, [[1.3, 0.02], [1.9, 0.6]]);
+    await pick(page, 'tap');
+    await page.locator('[data-power="0"]').click();
+    await dragWorld(page, [[0.5, 3], [0.5, 3]]);
+    type G = { store: { doc: { bodies: { id: string; locked?: boolean; props?: { role?: string } }[]; automation?: unknown[] } }; sim: { stepOnce(): void; burning(): string[]; doused(): string[]; setSignal?(i: number, on: boolean): void; state(id: string): { y: number } | undefined } };
+    const g = await page.evaluateHandle(() => (window as unknown as { __workshop: G }).__workshop);
+    const made = await g.evaluate((w) => w.store.doc.bodies.filter((b) => !b.locked).map((b) => ({ id: b.id, role: b.props?.role })));
+    expect(made.map((m) => m.role)).toEqual(['smoke', 'fog', 'fire', undefined, 'tap']);
+    await page.locator('#play').click();
+    await page.locator('#play').click();
+    const after = (steps: number) => g.evaluate((w, n) => { for (let i = 0; i < n; i++) w.sim.stepOnce(); return { burning: w.sim.burning(), doused: w.sim.doused() }; }, steps);
+    // The tap waits for signal A, which nothing turns on: the fire burns on and the cardboard catches.
+    const lit = await after(240);
+    expect(lit.burning).toEqual([made[3]!.id]);
+    expect(lit.doused).toEqual([]);
+    await page.locator('[data-act="reset"]').click();
+    // With the tap always running, the water lands in the flames and puts them out.
+    await page.locator('[data-tool-tab="draw"]').click();
+    await page.locator('[data-tool="select"]').click();
+    await dragWorld(page, [[0.5, 3], [0.5, 3]]);
+    await page.locator('[data-power=""]').click();
+    await page.locator('#play').click();
+    await page.locator('#play').click();
+    expect((await after(240)).doused).toEqual([made[2]!.id]);
+  });
+});
+
 test.describe('loose water', () => {
   test('a drawing of loose water pours when Play is pressed, and a tap pours more; Reset puts the drawing back', async ({ page }) => {
     desktopOnly();
