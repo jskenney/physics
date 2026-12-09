@@ -1,7 +1,17 @@
 import { expect, test, type Page } from '@playwright/test';
 
+/** Choose a ready-made object from the Objects page of the toolbar, or a tool from the Tools page. */
+const pick = async (page: Page, what: string) => {
+  await page.locator('[data-tool-tab="objects"]').click();
+  await page.locator(`[data-tool="${what}"]`).click();
+};
+const tool = async (page: Page, what: string) => {
+  await page.locator('[data-tool-tab="draw"]').click();
+  await page.locator(`[data-tool="${what}"]`).click();
+};
+
 type Vec = [number, number];
-interface Body { id: string; kind: string; material: string; locked?: boolean; pose: { x: number; y: number }; props?: { role?: string; signal?: number; dir?: number; seconds?: number } }
+interface Body { id: string; kind: string; material: string; locked?: boolean; shapes: unknown[]; pose: { x: number; y: number; angle: number }; props?: { role?: string; signal?: number; dir?: number; seconds?: number } }
 interface Game {
   camera: { x: number; y: number; worldToScreen(x: number, y: number): Vec };
   sim: { time: number; stepOnce(): void; state(id: string): { x: number; y: number; vy: number } | undefined; signals(): boolean[] };
@@ -79,7 +89,10 @@ test.describe('Chain Reaction Workshop', () => {
       // Here fixed pieces and the special parts are on offer, but not hazards.
       await expect(page.locator('[data-kind="fixed"]')).toBeVisible();
       await expect(page.locator('#special')).toBeVisible();
-      expect(await page.locator('#role option:not([hidden])').allTextContents()).toEqual(['Ordinary object', 'Trampoline', 'Conveyor belt', 'One-way gate', 'Launcher', 'Switch', 'Sensor', 'Timer', 'Trapdoor', 'Fan', 'Thruster', 'Magnet', 'Gear', 'Still water', 'Loose water', 'Tap', 'Planet', 'Heater']);
+      expect(await page.locator('#role option:not([hidden])').allTextContents()).toEqual(['Ordinary object', 'Still water', 'Loose water']);
+      await page.locator('[data-tool-tab="objects"]').click();
+      expect(await page.locator('#tools-objects [data-tool]:visible').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.tool))).toEqual(['fan', 'thruster', 'launcher', 'tap', 'oneway', 'trampoline', 'conveyor', 'trapdoor', 'sensor', 'switch', 'timer', 'magnet', 'heater', 'planet']);
+      await page.locator('[data-tool-tab="draw"]').click();
       await play(page, 10);
       await expect(page.locator('#win')).toBeHidden();
       await page.locator('[data-act="reset"]').click();
@@ -113,18 +126,20 @@ test.describe('special parts in the sandbox', () => {
     desktopOnly();
     const { x, top } = await sandboxWithFloor(page);
     await expect(page.locator('#chain')).toBeHidden();
-    await page.locator('#role').selectOption('launcher');
+    await pick(page, 'launcher');
+    await expect(page.locator('#panel-title')).toHaveText('Launcher');
     await expect(page.locator('#role-about')).toContainText('Kicks whatever touches it');
     await expect(page.locator('#role-signal')).toBeHidden();
-    await page.locator('[data-dir="1"]').click();
-    await dragWorld(page, [[x - 1, top], [x + 1, top + 0.3]]);
-    await page.locator('#role').selectOption('');
+    // A click puts one down pointing up.
+    await clickWorld(page, [x, top + 0.3]);
+    await tool(page, 'circle');
     await page.locator('[data-kind="dynamic"]').click();
-    await page.locator('[data-tool="circle"]').click();
     await dragWorld(page, [[x, top + 1.2], [x + 0.35, top + 1.2]]);
     const made = await mine(page);
     expect(made.map((b) => b.props?.role ?? null)).toEqual([null, 'launcher', null]);
-    expect(made[1]!.props).toEqual({ role: 'launcher', dir: 1 });
+    expect(made[1]!.props).toEqual({ role: 'launcher', dir: 0 });
+    expect(made[1]!.pose.angle).toBeCloseTo(Math.PI / 2, 5);
+    expect(made[1]!.shapes).toEqual([{ type: 'box', hw: 0.3, hh: 0.45 }]);
     const ball = made[2]!.id;
     await play(page, 1.2);
     const g = await game(page);
@@ -137,14 +152,15 @@ test.describe('special parts in the sandbox', () => {
   test('a timer opens a trapdoor on the same signal: nothing moves before its time, then it falls, and Reset puts it back', async ({ page }) => {
     desktopOnly();
     const { x, top } = await sandboxWithFloor(page);
-    await page.locator('#role').selectOption('timer');
+    await pick(page, 'timer');
     await page.locator('[data-signal="1"]').click();
     await page.locator('[data-seconds="1"]').click();
-    await dragWorld(page, [[x - 5, top], [x - 4.2, top + 0.8]]);
-    await page.locator('#role').selectOption('trapdoor');
+    await clickWorld(page, [x - 4.6, top + 0.4]);
+    await pick(page, 'trapdoor');
     await expect(page.locator('#role-seconds')).toBeHidden();
-    await page.locator('[data-kind="dynamic"]').click();
-    await dragWorld(page, [[x - 1, top + 3], [x + 1, top + 3.3]]);
+    // A trapdoor comes as a moving thing, so that it can fall.
+    await expect(page.locator('[data-kind="dynamic"]')).toHaveAttribute('aria-pressed', 'true');
+    await dragWorld(page, [[x - 1, top + 3.15], [x + 1, top + 3.15]]);
     const made = await mine(page);
     expect(made[1]!.props).toEqual({ role: 'timer', signal: 1, seconds: 1 });
     expect(made[2]!.props).toEqual({ role: 'trapdoor', signal: 1 });
@@ -163,24 +179,37 @@ test.describe('special parts in the sandbox', () => {
     await expect(page.locator('#chain')).toBeHidden();
   });
 
-  test('a selected drawing can be given a special behaviour, changed and made ordinary again, each as one undoable step', async ({ page }) => {
+  test('a placed object can be selected and changed as one undoable step; a drawing can only be made into water', async ({ page }) => {
     desktopOnly();
     const { x, top } = await sandboxWithFloor(page);
-    await page.locator('[data-tool="select"]').click();
-    await clickWorld(page, [x, top - 0.25]);
+    // A belt dragged right to left runs to the left.
+    await pick(page, 'conveyor');
+    await dragWorld(page, [[x + 2, top + 2], [x - 1, top + 2]]);
+    expect((await mine(page))[1]!.props).toEqual({ role: 'conveyor', dir: 2 });
+    const belt = (await mine(page))[1]!.shapes[0] as { type: string; hw: number; hh: number };
+    expect(belt.type).toBe('box');
+    expect(belt.hw).toBeCloseTo(1.5, 2);
+    expect(belt.hh).toBe(0.18);
+    expect((await mine(page))[1]!.pose.x).toBeCloseTo(x + 0.5, 2);
+    await pick(page, 'switch');
+    await clickWorld(page, [x - 3, top + 0.15]);
+    await tool(page, 'select');
+    await clickWorld(page, [x - 3, top + 0.15]);
     await expect(page.locator('#panel-title')).toHaveText('Selected (1)');
-    await page.locator('#role').selectOption('conveyor');
-    // A belt runs one way or the other: only two arrows.
-    await expect(page.locator('[data-dir]:visible')).toHaveCount(2);
-    await page.locator('[data-dir="2"]').click();
-    expect((await mine(page))[0]!.props).toEqual({ role: 'conveyor', dir: 2 });
-    await page.locator('#role').selectOption('switch');
+    // What it is cannot be changed, only how it is set.
+    await expect(page.locator('#special-title')).toHaveText('Switch');
+    await expect(page.locator('#role')).toBeHidden();
     await page.locator('[data-signal="3"]').click();
-    expect((await mine(page))[0]!.props).toEqual({ role: 'switch', signal: 3 });
+    expect((await mine(page))[2]!.props).toEqual({ role: 'switch', signal: 3 });
     await expect(page.locator('[data-signal="3"]')).toHaveAttribute('aria-pressed', 'true');
     await page.locator('[data-act="undo"]').click();
-    expect((await mine(page))[0]!.props).toEqual({ role: 'switch', signal: 0 });
+    expect((await mine(page))[2]!.props).toEqual({ role: 'switch', signal: 0 });
+    // The floor is a drawing: the list offers it water and nothing else.
     await clickWorld(page, [x, top - 0.25]);
+    await expect(page.locator('#special-title')).toHaveText('Special');
+    expect(await page.locator('#role option:not([hidden])').allTextContents()).toEqual(['Ordinary object', 'Still water', 'Loose water']);
+    await page.locator('#role').selectOption('water');
+    expect((await mine(page))[0]!.props).toEqual({ role: 'water' });
     await page.locator('#role').selectOption('');
     expect((await mine(page))[0]!.props).toBeUndefined();
     // The next drawing is untouched by what the selection was given.
@@ -207,14 +236,19 @@ test.describe('special parts in the sandbox', () => {
   test('the special list is hidden for Little Inventors and where a puzzle does not allow it', async ({ page }) => {
     await open(page, '#/level/w1-01');
     await expect(page.locator('#special')).toBeHidden();
+    await expect(page.locator('#tool-tabs')).toBeHidden();
     await open(page, '#/sandbox');
     await expect(page.locator('#special')).toBeVisible();
-    // Hazards belong to the Level Creator.
-    expect(await page.locator('#role option:not([hidden])').allTextContents()).not.toContain('Hazard');
+    await page.locator('[data-tool-tab="objects"]').click();
+    await expect(page.locator('[data-tool="fan"]')).toBeVisible();
+    await expect(page.locator('[data-tool="crayon"]')).toBeHidden();
+    // Spikes belong to the Level Creator.
+    await expect(page.locator('[data-tool="hazard"]')).toBeHidden();
     await page.evaluate(() => localStorage.setItem('physics-workshop:v1:prefs', JSON.stringify({ sound: true, complexity: 'little' })));
     await page.reload();
     await open(page, '#/sandbox');
     await expect(page.locator('#special')).toBeHidden();
+    await expect(page.locator('#tool-tabs')).toBeHidden();
   });
 });
 
@@ -228,7 +262,9 @@ test.describe('Level Creator', () => {
     await expect(page.locator('[data-tool="star"]')).toBeVisible();
     await expect(page.locator('[data-tool="zone"]')).toBeVisible();
     await expect(page.locator('[data-tool="area"]')).toBeVisible();
-    expect(await page.locator('#role option:not([hidden])').allTextContents()).toContain('Hazard');
+    await page.locator('[data-tool-tab="objects"]').click();
+    await expect(page.locator('[data-tool="hazard"]')).toBeVisible();
+    await page.locator('[data-tool-tab="draw"]').click();
     expect((await mine(page)).length).toBe(1);
     await page.locator('#level-test').click();
     await expect(page).toHaveURL(/#\/creator$/);
@@ -333,11 +369,9 @@ test.describe('Level Creator', () => {
     const g = await game(page);
     expect(await g.evaluate((w) => w.store.doc.goals.map((x) => [x.type, x.body, x.count ?? 0]))).toEqual([['reach', ball, 0], ['events', '@mine', 1]]);
     await expect(page.locator('#goal')).toHaveText('Make the marked object touch the star, with at least 1 different kind of thing happening.');
-    await page.locator('[data-kind="fixed"]').click();
-    await page.locator('[data-tool="rect"]').click();
-    await page.locator('#role').selectOption('hazard');
-    await dragWorld(page, [[-1.5, 0], [-0.9, 0.2]]);
-    await page.locator('#role').selectOption('');
+    await pick(page, 'hazard');
+    await dragWorld(page, [[-1.5, 0.15], [-0.9, 0.15]]);
+    await page.locator('[data-tool-tab="draw"]').click();
 
     await page.locator('#level-test').click();
     await expect(page.locator('#chain')).toHaveText('Chain: 0 of 1');

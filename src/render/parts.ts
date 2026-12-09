@@ -329,3 +329,376 @@ export function drawPart(g: CanvasRenderingContext2D, body: BodyDef, v: PartView
   }
   g.restore();
 }
+
+/**
+ * Draw a ready-made object as the thing itself: all of it, not a picture on a block. The context
+ * is in the body's own frame (x right, y up, metres); the object points along its arrow.
+ */
+export function drawObject(g: CanvasRenderingContext2D, body: BodyDef, v: PartView): void {
+  const role = body.props?.role;
+  const s = body.shapes[0];
+  if (!role || !s || (s.type !== 'box' && s.type !== 'circle')) return;
+  const dir = body.props?.dir ?? 0;
+  const w = s.type === 'box' ? s.hw * 2 : s.r * 2;
+  const h = s.type === 'box' ? s.hh * 2 : s.r * 2;
+  const turned = dir % 2 === 1;
+  const L = turned ? h : w;
+  const A = turned ? w : h;
+  const l = L / 2;
+  const a = A / 2;
+  const m = Math.min(L, A);
+  const line = Math.max(0.025, 1.6 * v.px);
+  const spin = v.still ? 0 : v.now / 1000;
+  g.save();
+  g.rotate((dir * Math.PI) / 2);
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  g.lineWidth = line;
+  g.strokeStyle = INK;
+
+  const block = (x0: number, y0: number, x1: number, y1: number, fill: string, r = 0.04) => {
+    const rr = Math.max(0, Math.min(r, Math.abs(x1 - x0) / 2, Math.abs(y1 - y0) / 2));
+    g.fillStyle = fill;
+    g.beginPath();
+    g.roundRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0), rr);
+    g.fill();
+    g.stroke();
+  };
+  const shape = (pts: [number, number][], fill: string) => {
+    g.fillStyle = fill;
+    g.beginPath();
+    pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    g.closePath();
+    g.fill();
+    g.stroke();
+  };
+  const disc = (x: number, y: number, r: number, fill: string) => {
+    g.fillStyle = fill;
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+  };
+  const chevrons = (count: number, size: number, shift: number, from = -l, to = l) => {
+    g.beginPath();
+    for (let i = 0; i < count; i++) {
+      const x = from + ((i + 0.5 + shift) % count) * ((to - from) / count);
+      g.moveTo(x - size * 0.5, size);
+      g.lineTo(x + size * 0.5, 0);
+      g.lineTo(x - size * 0.5, -size);
+    }
+    g.stroke();
+  };
+
+  if (role === 'fan') {
+    // Seen from the side: a motor at the back, a wire cage, and blades that turn inside it.
+    block(-l, -a * 0.3, -l + L * 0.42, a * 0.3, '#5b6670', 0.06);
+    g.fillStyle = 'rgba(255, 255, 255, 0.4)';
+    g.beginPath();
+    g.ellipse(l * 0.3, 0, l * 0.7, a, 0, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+    const turn = v.on ? spin * 12 : 0.5;
+    for (let i = 0; i < 3; i++) {
+      const c = Math.cos(turn + (i * Math.PI * 2) / 3);
+      g.fillStyle = c > 0 ? LIGHT : '#cfd6dc';
+      g.beginPath();
+      g.ellipse(l * 0.3, a * 0.46 * c, l * 0.3, Math.max(line, a * 0.4 * Math.abs(c)), 0, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+    }
+    disc(l * 0.3, 0, Math.min(l * 0.28, a * 0.14), '#3b4650');
+    // The wires of the cage.
+    g.beginPath();
+    for (const k of [-0.55, 0.55]) {
+      g.moveTo(l * 0.3 - l * 0.7 * Math.sqrt(1 - k * k), a * k);
+      g.lineTo(l * 0.3 + l * 0.7 * Math.sqrt(1 - k * k), a * k);
+    }
+    g.stroke();
+  } else if (role === 'thruster') {
+    // A little rocket: nose at the front, a bell at the back, and a flame while it burns.
+    if (v.on) {
+      const flick = v.still ? 1 : 0.8 + 0.2 * Math.sin(v.now / 45);
+      g.save();
+      g.strokeStyle = 'transparent';
+      shape([[-l, a * 0.8], [-l - L * 0.7 * flick, 0], [-l, -a * 0.8]], '#f08a2c');
+      shape([[-l, a * 0.4], [-l - L * 0.38 * flick, 0], [-l, -a * 0.4]], '#ffe07a');
+      g.restore();
+    }
+    shape([[-L * 0.2, a * 0.45], [-l, a], [-l, -a], [-L * 0.2, -a * 0.45]], '#4b4540');
+    block(-L * 0.22, -a * 0.75, L * 0.2, a * 0.75, '#dfe4e8', 0.03);
+    g.fillStyle = '#d2553f';
+    g.beginPath();
+    g.moveTo(L * 0.2, a * 0.75);
+    g.quadraticCurveTo(l * 0.95, a * 0.5, l, 0);
+    g.quadraticCurveTo(l * 0.95, -a * 0.5, L * 0.2, -a * 0.75);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    disc(0, 0, a * 0.3, '#7fb7dc');
+  } else if (role === 'launcher') {
+    // A sprung plate: a foot at the back, a coil, and the plate that kicks.
+    block(-l, -a, -l + L * 0.16, a, '#4b4540', 0.03);
+    g.beginPath();
+    const coils = 5;
+    for (let k = 0; k <= coils * 2; k++) {
+      const x = -l + L * 0.16 + (k * L * 0.6) / (coils * 2);
+      const y = k === 0 || k === coils * 2 ? 0 : (k % 2 ? 1 : -1) * a * 0.62;
+      if (k === 0) g.moveTo(x, y);
+      else g.lineTo(x, y);
+    }
+    g.stroke();
+    block(l - L * 0.24, -a, l, a, '#e79a3c', 0.05);
+    g.save();
+    g.strokeStyle = LIGHT;
+    g.lineWidth = line * 1.6;
+    chevrons(1, Math.min(a * 0.45, L * 0.09), 0, l - L * 0.24, l);
+    g.restore();
+  } else if (role === 'tap') {
+    // A pipe with a nozzle on the end and a wheel to turn on top.
+    block(-l, -a * 0.5, L * 0.15, a * 0.5, '#a9b4bf', 0.03);
+    shape([[L * 0.15, a * 0.5], [l, a * 0.85], [l, -a * 0.85], [L * 0.15, -a * 0.5]], '#6f7b86');
+    g.beginPath();
+    g.moveTo(-L * 0.2, a * 0.5);
+    g.lineTo(-L * 0.2, a * 0.85);
+    g.stroke();
+    g.save();
+    g.strokeStyle = v.on ? '#3f7fc0' : '#d2553f';
+    g.lineWidth = Math.max(line * 2, a * 0.22);
+    g.beginPath();
+    g.moveTo(-L * 0.38, a * 0.88);
+    g.lineTo(-L * 0.02, a * 0.88);
+    g.stroke();
+    g.restore();
+  } else if (role === 'oneway') {
+    // A swing door: arrows show the way through, and a stop bar the side it shuts against.
+    block(-l, -a, l, a, '#e3c43d', 0.03);
+    const n = Math.max(1, Math.round(A / 0.36));
+    const size = Math.min(l * 0.62, A / n / 3.2);
+    g.beginPath();
+    for (let i = 0; i < n; i++) {
+      const y = -a + ((i + 0.5) * A) / n;
+      g.moveTo(-size * 0.5, y + size);
+      g.lineTo(size * 0.5, y);
+      g.lineTo(-size * 0.5, y - size);
+    }
+    g.stroke();
+    g.lineWidth = line * 2.2;
+    g.beginPath();
+    g.moveTo(-l, -a);
+    g.lineTo(-l, a);
+    g.stroke();
+  } else if (role === 'trampoline') {
+    // A frame on legs, with the mat held on springs.
+    g.fillStyle = 'rgba(74, 143, 199, 0.16)';
+    g.fillRect(-l, -a, L, A);
+    g.beginPath();
+    g.moveTo(-l + line, a - line);
+    g.lineTo(-l + line, -a);
+    g.moveTo(l - line, a - line);
+    g.lineTo(l - line, -a);
+    const zig = Math.min(0.06, L * 0.04);
+    const n = Math.max(2, Math.round(L / 0.5));
+    for (let i = 0; i < n; i++) {
+      const x = -l + ((i + 0.5) * L) / n;
+      for (let k = 0; k <= 4; k++) {
+        const y = a * 0.55 - (k * A * 0.7) / 4;
+        if (k === 0) g.moveTo(x, y);
+        else g.lineTo(x + (k % 2 ? zig : -zig), y);
+      }
+    }
+    g.stroke();
+    block(-l, a - Math.max(line * 2, A * 0.34), l, a, '#4a8fc7', 0.04);
+  } else if (role === 'conveyor') {
+    // A belt round a row of rollers; arrows on it run the way it carries.
+    block(-l, -a, l, a, '#5b5550', a);
+    const r = a * 0.62;
+    const n = Math.max(2, Math.round(L / 0.7) + 1);
+    for (let i = 0; i < n; i++) disc(-l + a + (i * (L - A)) / (n - 1), 0, r, '#b9c2ca');
+    g.save();
+    g.strokeStyle = LIGHT;
+    g.lineWidth = line * 1.4;
+    g.beginPath();
+    const count = Math.max(2, Math.round(L / 0.6));
+    const shift = v.time !== null && !v.still ? (v.now / 600) % 1 : 0;
+    for (let i = 0; i < count; i++) {
+      const x = -l + a + ((i + 0.5 + shift) % count) * ((L - A) / count);
+      g.moveTo(x - a * 0.2, a * 0.92);
+      g.lineTo(x + a * 0.2, a * 0.92);
+    }
+    g.stroke();
+    chevrons(count, a * 0.3, shift, -l + a, l - a);
+    g.restore();
+  } else if (role === 'trapdoor') {
+    // A plank with warning stripes, hinged at one end.
+    block(-l, -a, l, a, '#c49a5a', 0.03);
+    g.save();
+    g.beginPath();
+    g.rect(-l, -a, L, A);
+    g.clip();
+    g.lineWidth = Math.max(line, A * 0.3);
+    g.beginPath();
+    const n = Math.max(2, Math.round(L / 0.4));
+    for (let i = 0; i < n; i++) {
+      const x = -l + ((i + 0.5) * L) / n;
+      g.moveTo(x - A * 0.6, -a);
+      g.lineTo(x + A * 0.6, a);
+    }
+    g.stroke();
+    g.restore();
+    disc(-l + a, 0, Math.max(a * 0.6, line * 1.5), '#dfe4e8');
+  } else if (role === 'hazard') {
+    // A row of spikes on a dark strip.
+    block(-l, -a, l, -a + A * 0.34, '#4b4540', 0.02);
+    const n = Math.max(2, Math.round(L / 0.25));
+    g.fillStyle = '#d2553f';
+    g.beginPath();
+    for (let i = 0; i < n; i++) {
+      const x0 = -l + (i * L) / n;
+      g.moveTo(x0, -a + A * 0.34);
+      g.lineTo(x0 + L / n / 2, a);
+      g.lineTo(x0 + L / n, -a + A * 0.34);
+    }
+    g.closePath();
+    g.fill();
+    g.stroke();
+  } else if (role === 'sensor') {
+    // A light beam between two little posts: nothing is stopped by it, but it sees what goes through.
+    g.save();
+    g.strokeStyle = v.on ? '#4f9a4a' : '#d2553f';
+    g.globalAlpha *= 0.25;
+    g.lineWidth = A * 0.7;
+    g.lineCap = 'butt';
+    g.beginPath();
+    g.moveTo(-l + A, 0);
+    g.lineTo(l - A, 0);
+    g.stroke();
+    g.globalAlpha *= 4;
+    g.lineWidth = line * 1.5;
+    g.setLineDash([0.12, 0.1]);
+    g.beginPath();
+    g.moveTo(-l + A, 0);
+    g.lineTo(l - A, 0);
+    g.stroke();
+    g.restore();
+    block(-l, -a, -l + A, a, '#4b4540', 0.04);
+    block(l - A, -a, l, a, '#4b4540', 0.04);
+    disc(-l + a, 0, a * 0.4, v.on ? '#7fd67a' : '#ff8a7a');
+    disc(l - a, 0, a * 0.4, v.on ? '#7fd67a' : '#ff8a7a');
+  } else if (role === 'switch') {
+    // A big button on a base; down, and green, once it has been pressed.
+    const top = v.on ? a * 0.25 : a;
+    g.fillStyle = v.on ? '#4f9a4a' : '#d2553f';
+    g.beginPath();
+    g.moveTo(-l * 0.62, -a * 0.1);
+    g.lineTo(-l * 0.62, top - a * 0.3);
+    g.quadraticCurveTo(-l * 0.62, top, -l * 0.4, top);
+    g.lineTo(l * 0.4, top);
+    g.quadraticCurveTo(l * 0.62, top, l * 0.62, top - a * 0.3);
+    g.lineTo(l * 0.62, -a * 0.1);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    block(-l, -a, l, -a * 0.05, '#6f7b86', 0.04);
+  } else if (role === 'timer') {
+    // A clock: its one hand sweeps round to the time it is set for.
+    const r = m / 2;
+    const seconds = body.props?.seconds ?? 2;
+    const done = v.time === null ? 0 : Math.min(1, seconds > 0 ? v.time / seconds : 1);
+    disc(0, 0, r, done >= 1 ? '#4f9a4a' : '#4b4540');
+    disc(0, 0, r * 0.8, LIGHT);
+    if (done > 0) {
+      g.fillStyle = 'rgba(210, 85, 63, 0.35)';
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.arc(0, 0, r * 0.74, Math.PI / 2, Math.PI / 2 - done * Math.PI * 2, true);
+      g.closePath();
+      g.fill();
+    }
+    g.beginPath();
+    for (let i = 0; i < 12; i++) {
+      const t = (i * Math.PI) / 6;
+      const inner = i % 3 === 0 ? 0.58 : 0.68;
+      g.moveTo(Math.cos(t) * r * inner, Math.sin(t) * r * inner);
+      g.lineTo(Math.cos(t) * r * 0.76, Math.sin(t) * r * 0.76);
+    }
+    g.stroke();
+    const hand = Math.PI / 2 - done * Math.PI * 2;
+    g.lineWidth = line * 1.6;
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.lineTo(Math.cos(hand) * r * 0.6, Math.sin(hand) * r * 0.6);
+    g.stroke();
+    disc(0, 0, r * 0.08, INK);
+  } else if (role === 'magnet') {
+    // A horseshoe: red, with bare steel ends.
+    const r = m * 0.34;
+    const t = m * 0.3;
+    const horseshoe = (from: number, to: number) => {
+      g.beginPath();
+      if (to > 0) g.arc(0, m * 0.14, r, 0, Math.PI);
+      g.moveTo(-r, Math.min(m * 0.14, to));
+      g.lineTo(-r, from);
+      g.moveTo(r, Math.min(m * 0.14, to));
+      g.lineTo(r, from);
+      g.stroke();
+    };
+    g.lineCap = 'butt';
+    g.lineWidth = t + line * 2;
+    horseshoe(-m / 2, m);
+    g.strokeStyle = '#cf4b3c';
+    g.lineWidth = t;
+    horseshoe(-m / 2 + line, m);
+    g.strokeStyle = '#e8edf1';
+    horseshoe(-m / 2 + line, -m * 0.22);
+    g.strokeStyle = INK;
+    g.lineWidth = line;
+    g.beginPath();
+    for (const x of [-r, r]) {
+      g.moveTo(x - t / 2, -m * 0.22);
+      g.lineTo(x + t / 2, -m * 0.22);
+    }
+    g.stroke();
+  } else if (role === 'heater') {
+    // A radiator: a case on feet, with bars that glow.
+    block(-l, -a + A * 0.12, l, a, '#4b4540', 0.06);
+    g.beginPath();
+    for (const x of [-l * 0.7, l * 0.7]) {
+      g.moveTo(x, -a + A * 0.12);
+      g.lineTo(x, -a + line / 2);
+    }
+    g.stroke();
+    const bars = Math.max(2, Math.min(9, Math.round(L / 0.2)));
+    g.save();
+    g.strokeStyle = v.on || v.time === null ? '#ff8a3c' : '#8c5a44';
+    g.lineWidth = Math.max(line, Math.min(0.07, L / bars / 2.6));
+    g.beginPath();
+    for (let i = 0; i < bars; i++) {
+      const x = -l * 0.8 + ((i + 0.5) * L * 0.8) / bars;
+      g.moveTo(x, -a + A * 0.3);
+      g.lineTo(x, a - A * 0.18);
+    }
+    g.stroke();
+    g.restore();
+  } else if (role === 'planet') {
+    // A little world: sea, land and a shine.
+    const r = m / 2;
+    disc(0, 0, r, body.color ?? '#5d9bc4');
+    g.save();
+    g.beginPath();
+    g.arc(0, 0, r - line / 2, 0, Math.PI * 2);
+    g.clip();
+    g.fillStyle = '#6fae62';
+    g.beginPath();
+    g.ellipse(r * 0.35, -r * 0.25, r * 0.5, r * 0.32, 0.5, 0, Math.PI * 2);
+    g.ellipse(-r * 0.5, r * 0.45, r * 0.4, r * 0.25, -0.4, 0, Math.PI * 2);
+    g.ellipse(-r * 0.3, -r * 0.75, r * 0.3, r * 0.14, 0.1, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = 'rgba(255, 255, 255, 0.3)';
+    g.beginPath();
+    g.ellipse(-r * 0.3, r * 0.5, r * 0.4, r * 0.16, -0.6, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+  }
+  g.restore();
+}

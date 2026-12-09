@@ -1,5 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
 
+/** Choose a ready-made object from the Objects page of the toolbar, or a tool from the Tools page. */
+const pick = async (page: Page, what: string) => {
+  await page.locator('[data-tool-tab="objects"]').click();
+  await page.locator(`[data-tool="${what}"]`).click();
+};
+const tool = async (page: Page, what: string) => {
+  await page.locator('[data-tool-tab="draw"]').click();
+  await page.locator(`[data-tool="${what}"]`).click();
+};
+
 type Vec = [number, number];
 interface Body { id: string; kind: string; material: string; locked?: boolean; pose: { x: number; y: number }; props?: { role?: string } }
 interface Game {
@@ -269,14 +279,24 @@ test.describe('measuring', () => {
 });
 
 test.describe('forces as special parts', () => {
-  test('fan, thruster, magnet and water are in the Special list, each with its options', async ({ page }) => {
+  test('fan, thruster and magnet are objects on the toolbar, each with its options; water is still given to a drawing', async ({ page }) => {
     await open(page, '#/sandbox');
-    for (const [role, arrow] of [['fan', true], ['thruster', true], ['magnet', false], ['water', false]] as const) {
-      await page.locator('#role').selectOption(role);
+    for (const [what, name] of [['fan', 'Fan'], ['thruster', 'Thruster'], ['magnet', 'Magnet']] as const) {
+      await pick(page, what);
+      await expect(page.locator('#panel-title')).toHaveText(name);
       await expect(page.locator('#role-about')).toBeVisible();
-      await expect(page.locator('#role-dir')).toBeVisible({ visible: arrow });
+      await expect(page.locator('#object-how')).toBeVisible();
+      await expect(page.locator('#role-power')).toBeVisible();
       await expect(page.locator('#role-signal')).toBeHidden();
+      // An object has no material to choose and no arrow buttons: it is aimed by dragging.
+      await expect(page.locator('#skin')).toBeHidden();
+      await expect(page.locator('#role-dir')).toBeHidden();
     }
+    await tool(page, 'crayon');
+    await expect(page.locator('#skin')).toBeVisible();
+    await page.locator('#role').selectOption('water');
+    await expect(page.locator('#role-about')).toBeVisible();
+    await page.locator('#role').selectOption('');
   });
 
   test('a planet drawn on a page with no gravity pulls a ball in, and a launcher has three strengths', async ({ page }) => {
@@ -284,18 +304,17 @@ test.describe('forces as special parts', () => {
     await open(page, '#/sandbox');
     if (await page.locator('[data-act="clear"]').isEnabled()) await page.locator('[data-act="clear"]').click();
     await page.locator('[data-gravity="0"]').click();
-    await page.locator('#role').selectOption('launcher');
+    await pick(page, 'launcher');
     await expect(page.locator('#role-kick')).toBeVisible();
     await expect(page.locator('[data-kick="11"]')).toHaveAttribute('aria-pressed', 'true');
     await page.locator('[data-kick="3"]').click();
     await expect(page.locator('[data-kick="3"]')).toHaveAttribute('aria-pressed', 'true');
-    await page.locator('#role').selectOption('planet');
+    await pick(page, 'planet');
     await expect(page.locator('#role-kick')).toBeHidden();
     await expect(page.locator('#role-about')).toContainText('towards its middle');
-    await page.locator('[data-kind="fixed"]').click();
-    await page.locator('[data-tool="circle"]').click();
+    // Dragging out from the middle makes a bigger one.
     await dragWorld(page, [[0, 6], [1.5, 6]]);
-    await page.locator('#role').selectOption('');
+    await tool(page, 'circle');
     await page.locator('[data-kind="dynamic"]').click();
     await dragWorld(page, [[5, 6], [5.3, 6]]);
     const made = await (await game(page)).evaluate((g) => g.store.doc.bodies.filter((b) => !b.locked).map((b) => ({ id: b.id, role: b.props?.role, kind: b.kind })));
@@ -310,18 +329,15 @@ test.describe('forces as special parts', () => {
     desktopOnly();
     await open(page, '#/sandbox');
     if (await page.locator('[data-act="clear"]').isEnabled()) await page.locator('[data-act="clear"]').click();
-    await page.locator('[data-kind="fixed"]').click();
-    await page.locator('#role').selectOption('fan');
-    await page.locator('[data-dir="1"]').click();
-    await page.locator('[data-tool="rect"]').click();
-    await dragWorld(page, [[-0.8, 0.1], [0.8, 0.6]]);
+    // Pressing and dragging upwards points it up.
+    await pick(page, 'fan');
+    await dragWorld(page, [[0, 0.35], [0, 1.35]]);
+    await tool(page, 'circle');
     await page.locator('[data-kind="dynamic"]').click();
-    await page.locator('#role').selectOption('');
     await page.locator('[data-material="foam"]').click();
-    await page.locator('[data-tool="circle"]').click();
     await dragWorld(page, [[0, 2], [0.3, 2]]);
     const made = await (await game(page)).evaluate((g) => g.store.doc.bodies.filter((b) => !b.locked).map((b) => ({ id: b.id, role: b.props?.role, kind: b.kind, material: b.material })));
-    expect(made.map((m) => [m.role, m.kind, m.material])).toEqual([['fan', 'fixed', 'wood'], [undefined, 'dynamic', 'foam']]);
+    expect(made.map((m) => [m.role, m.kind, m.material])).toEqual([['fan', 'fixed', 'steel'], [undefined, 'dynamic', 'foam']]);
     await play(page, 8);
     const ball = await (await game(page)).evaluate((g, id) => g.sim.state(id)!, made[1]!.id);
     expect(ball.y).toBeGreaterThan(4);

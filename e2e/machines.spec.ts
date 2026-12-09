@@ -1,5 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
 
+/** Choose a ready-made object from the Objects page of the toolbar, or a tool from the Tools page. */
+const pick = async (page: Page, what: string) => {
+  await page.locator('[data-tool-tab="objects"]').click();
+  await page.locator(`[data-tool="${what}"]`).click();
+};
+const tool = async (page: Page, what: string) => {
+  await page.locator('[data-tool-tab="draw"]').click();
+  await page.locator(`[data-tool="${what}"]`).click();
+};
+
 type Vec = [number, number];
 interface Body { id: string; kind: string; material: string; locked?: boolean; shapes: { type: string; r?: number }[]; pose: { x: number; y: number }; props?: { role?: string; signal?: number } }
 interface Joint { id: string; type: string; a: string; b: string | null; anchor: Vec; anchorB?: Vec; params?: { motor?: boolean; motorSpeed?: number; piston?: boolean; waitFor?: number; wheel?: Vec } }
@@ -94,43 +104,6 @@ test.describe('the side panels', () => {
 });
 
 test.describe('gears', () => {
-  test('choosing Gear as the special kind turns a drawn box into a real, pinned, round gear', async ({ page }) => {
-    desktopOnly();
-    await emptySandbox(page);
-    await page.locator('[data-tool="rect"]').click();
-    await page.locator('#role').selectOption('gear');
-    await dragWorld(page, [[-2.5, 3.5], [-1.5, 4.5]]);
-    let made = await doc(page);
-    expect(made.bodies).toHaveLength(1);
-    expect(made.bodies[0]!.props?.role).toBe('gear');
-    expect(made.bodies[0]!.kind).toBe('dynamic');
-    expect(made.bodies[0]!.shapes).toHaveLength(1);
-    expect(made.bodies[0]!.shapes[0]!.type).toBe('circle');
-    expect(made.bodies[0]!.shapes[0]!.r).toBeCloseTo(0.5, 1);
-    expect(made.joints.map((j) => [j.type, j.a, j.b])).toEqual([['revolute', made.bodies[0]!.id, null]]);
-    // It hangs on its axle instead of falling like a block.
-    await page.locator('#play').click();
-    await runFor(page, 120);
-    const at = await (await game(page)).evaluate((g, id) => g.sim.state(id), made.bodies[0]!.id);
-    expect(at!.y).toBeCloseTo(4, 1);
-    await page.locator('[data-act="reset"]').click();
-
-    // An ordinary block that is selected and then made a gear changes the same way.
-    await page.locator('#role').selectOption('');
-    await page.locator('[data-tool="rect"]').click();
-    await dragWorld(page, [[1, 3.5], [2.4, 4.5]]);
-    made = await doc(page);
-    expect(made.bodies[1]!.shapes[0]!.type).not.toBe('circle');
-    await page.locator('[data-tool="select"]').click();
-    await clickWorld(page, [1.7, 4]);
-    await page.locator('#role').selectOption('gear');
-    made = await doc(page);
-    expect(made.bodies[1]!.props?.role).toBe('gear');
-    expect(made.bodies[1]!.shapes[0]!.type).toBe('circle');
-    expect(made.bodies[1]!.shapes[0]!.r).toBeCloseTo(0.7, 1);
-    expect(made.joints).toHaveLength(2);
-  });
-
   test('the Gear tool makes a pinned gear, pulls a second one to mesh, and the pair turn opposite ways', async ({ page }) => {
     desktopOnly();
     await emptySandbox(page);
@@ -289,19 +262,15 @@ test.describe('automation rules', () => {
     desktopOnly();
     await emptySandbox(page);
     // A switch on the ground, a ball above it, and a fan that works on signal B.
-    await page.locator('[data-kind="fixed"]').click();
-    await page.locator('#role').selectOption('switch');
-    await page.locator('[data-tool="rect"]').click();
-    await dragWorld(page, [[-4.6, 0.02], [-3.4, 0.25]]);
-    await page.locator('#role').selectOption('fan');
+    await pick(page, 'switch');
+    await clickWorld(page, [-4, 0.17]);
+    await pick(page, 'fan');
     await expect(page.locator('#role-power')).toBeVisible();
     await expect(page.locator('[data-power=""]')).toHaveAttribute('aria-pressed', 'true');
     await page.locator('[data-power="1"]').click();
-    await page.locator('[data-dir="1"]').click();
-    await dragWorld(page, [[3, 0.02], [4.4, 0.5]]);
-    await page.locator('#role').selectOption('');
+    await dragWorld(page, [[3.7, 0.35], [3.7, 1.35]]);
+    await tool(page, 'circle');
     await page.locator('[data-kind="dynamic"]').click();
-    await page.locator('[data-tool="circle"]').click();
     await dragWorld(page, [[-4, 2], [-3.7, 2]]);
     await page.locator('[data-material="foam"]').click();
     await dragWorld(page, [[3.7, 1.2], [4, 1.2]]);

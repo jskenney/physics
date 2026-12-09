@@ -1146,19 +1146,25 @@ Profiles, turn-taking, install / offline and performance are the second.
   and the melting experiment has a stop behind its heated block, because ice
   now skates away on its own meltwater.
 
-### Special parts look like what they are
+### Special parts are ready-made objects on the toolbar
 
-- Every special behaviour has its own picture and colour (`src/render/parts.ts`), drawn over the
-  body: the material still decides weight, grip and bounce, but no longer the look, unless the
-  player picks a colour.
-- The picture is fitted to whatever was drawn, so a long thin fan is a stretched fan. Parts are
-  not fixed-size stamps.
-- The old round badge in the middle of a part is gone. A small badge at the corner is kept only
-  for the signal letter.
-- Gear from the Special list converts the drawing to one circle pinned at its centre
-  (`asGear`), because a gear that is not round and not on an axle cannot mesh. Its size is half
-  the drawing's longer side. It cannot be applied while the simulation runs.
-- Still water, loose water and gears keep their existing looks.
+- The first attempt kept "draw a shape, then give it a behaviour" and painted a picture on the
+  drawing. That was rejected in review: a fan should be a fan, not a picture on a scribble.
+- Each behaviour except water is now an object with its own tool, shape, size and material
+  (`src/scene/objects.ts`), placed with a click and aimed, stretched or sized with a drag. The
+  toolbar has a second page, Objects, for them; its buttons show the objects themselves.
+- An object is drawn whole by `drawObject` (`src/render/parts.ts`) and no material block is
+  drawn under it. A body counts as an object when it has one of these behaviours and is a single
+  plain box or circle, so the boxes and circles in existing puzzles are drawn this way too.
+  Freehand or many-sided scenery with a behaviour keeps the earlier painted look.
+- The Special list offers only still and loose water, which take whatever shape is drawn. A
+  drawing can no longer be turned into a conveyor, trampoline and so on; a selected object's
+  kind cannot be changed, only its settings.
+- Objects are made pointing along their own +x and turned to aim, so the four arrow buttons are
+  not shown for them.
+- In a puzzle, objects are kept on reload whatever materials the puzzle allows, because the
+  player does not choose an object's material.
+- Gear stays a tool on the Tools page, as before.
 
 ## 13. Risks
 

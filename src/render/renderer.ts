@@ -1,7 +1,8 @@
 import { bodyBounds } from '../scene/edit';
 import { roleInfo, SIGNAL_COLORS, SIGNAL_NAMES } from '../core/settings';
 import { drawLook } from './looks';
-import { drawPart, PART_COLOUR } from './parts';
+import { drawObject, drawPart, PART_COLOUR } from './parts';
+import { isObject } from '../scene/objects';
 import { CRAYON_COLORS, GRID } from '../core/settings';
 import { seeded } from '../core/rng';
 import type { Camera } from '../input/camera';
@@ -215,7 +216,8 @@ export class Renderer {
       if (body.material === 'glass' && !body.color) ctx.globalAlpha = 0.72;
       // A sensor is not solid, and looks it.
       if (body.props?.role === 'sensor') ctx.globalAlpha = 0.4;
-      ctx.drawImage(sprite.canvas, b.minX, -b.maxY, b.maxX - b.minX, b.maxY - b.minY);
+      // A ready-made object is drawn whole, further down: it is not a block of anything.
+      if (!isObject(body)) ctx.drawImage(sprite.canvas, b.minX, -b.maxY, b.maxX - b.minX, b.maxY - b.minY);
       const round = body.shapes[0];
       if (body.props?.role === 'gear' && round?.type === 'circle') {
         // Teeth round the rim: a gear is told from a wheel by its shape.
@@ -247,8 +249,14 @@ export class Renderer {
       ctx.save();
       ctx.translate(pose.x, pose.y);
       ctx.rotate(pose.angle);
-      if (role === 'sensor') ctx.globalAlpha = 0.75;
-      drawPart(ctx, body, { now: f.now, time: f.time ?? null, on, still: !!f.still, px: 1 / cam.zoom });
+      const view = { now: f.now, time: f.time ?? null, on, still: !!f.still, px: 1 / cam.zoom };
+      if (isObject(body)) {
+        if (body.kind === 'decor') ctx.globalAlpha = 0.6;
+        drawObject(ctx, body, view);
+      } else {
+        if (role === 'sensor') ctx.globalAlpha = 0.75;
+        drawPart(ctx, body, view);
+      }
       ctx.restore();
     }
     // Characters go on top, so that wheels and trays put on them do not hide their faces.
@@ -1090,6 +1098,11 @@ export class Renderer {
         ctx.globalAlpha = 0.9;
         ctx.lineWidth = 2 * px;
         ctx.stroke();
+      } else if (o.type === 'ghost') {
+        ctx.globalAlpha = 0.55;
+        ctx.translate(o.body.pose.x, o.body.pose.y);
+        ctx.rotate(o.body.pose.angle);
+        drawObject(ctx, o.body, { now: f.now, time: null, on: false, still: true, px });
       } else if (o.type === 'dots') {
         o.points.forEach((p, i) => {
           ctx.beginPath();

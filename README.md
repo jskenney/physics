@@ -63,12 +63,17 @@ melts faster in water. The ice turns into the same amount of real water,
 which runs away. Reset brings the ice back. Ice that is part of a puzzle's
 own scenery stays frozen.
 
-**Parts that look like parts.** Anything given a special behaviour is drawn
-as what it is: a fan has blades that spin, a timer is a clock whose hand
-sweeps round, a switch is a button, a magnet a horseshoe, and so on, each in
-its own colour unless you pick one. Choosing Gear from the Special list turns
-the drawing (or the selected thing) into a real round gear on an axle, the
-same as the Gear tool makes.
+**Ready-made objects.** The toolbar on the left has two pages, Tools and
+Objects. Objects holds a fan, thruster, launcher, tap, one-way gate,
+trampoline, conveyor belt, trapdoor, sensor, switch, timer, magnet, heater and
+planet (and spikes, in the Level Creator). Choose one and click the page to
+put it down; press and drag to aim it (fan, thruster, launcher, tap, gate),
+stretch it from end to end (trampoline, belt, trapdoor, sensor, spikes) or
+make it bigger (planet). Each is drawn as the thing itself and comes in a
+sensible size and weight. Its settings, such as its signal letter or a
+timer's seconds, are in the panel on the right, both before you place it and
+when you select it afterwards. The Special list now only turns a drawing into
+still or loose water.
 
 **Flowing water.** Loose water is made of drops that pour, slosh, run
 downhill, fall off edges, gather in dips and find their own level. It comes

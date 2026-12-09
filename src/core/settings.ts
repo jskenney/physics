@@ -1,6 +1,11 @@
 import type { BodyKind, BodyProps, Role } from '../scene/schema';
 
-export type ToolId = 'crayon' | 'line' | 'rect' | 'circle' | 'polygon' | 'select' | 'eraser' | 'wheel' | 'pin' | 'weld' | 'motor' | 'spring' | 'rope' | 'gear' | 'pulley' | 'slider' | 'star' | 'zone' | 'area';
+export type ToolId = 'crayon' | 'line' | 'rect' | 'circle' | 'polygon' | 'select' | 'eraser' | 'wheel' | 'pin' | 'weld' | 'motor' | 'spring' | 'rope' | 'gear' | 'pulley' | 'slider' | 'star' | 'zone' | 'area' | ObjectId;
+
+/** Ready-made objects, each with its own tool: choose one and click the page to put it there. */
+export type ObjectId = 'fan' | 'thruster' | 'launcher' | 'tap' | 'oneway' | 'trampoline' | 'conveyor' | 'trapdoor' | 'hazard' | 'sensor' | 'switch' | 'timer' | 'magnet' | 'heater' | 'planet';
+export const OBJECT_TOOLS: ObjectId[] = ['fan', 'thruster', 'launcher', 'tap', 'oneway', 'trampoline', 'conveyor', 'trapdoor', 'hazard', 'sensor', 'switch', 'timer', 'magnet', 'heater', 'planet'];
+export const isObjectTool = (t: string): t is ObjectId => (OBJECT_TOOLS as string[]).includes(t);
 
 export const DRAW_TOOLS: ToolId[] = ['crayon', 'line', 'rect', 'circle', 'polygon', 'select', 'eraser'];
 export const PART_TOOLS: ToolId[] = ['wheel', 'pin', 'weld', 'motor', 'spring', 'rope', 'gear', 'pulley', 'slider'];

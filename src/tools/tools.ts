@@ -1,5 +1,6 @@
 import { addStar, addZone, writeSetup } from '../levels/custom';
-import { GRID, roleProps, type Settings, type ToolId } from '../core/settings';
+import { GRID, HARD_KICK, OBJECT_TOOLS, roleInfo, roleProps, type ObjectId, type Settings, type ToolId } from '../core/settings';
+import { makeObject } from '../scene/objects';
 import type { Store } from '../core/store';
 import { makeCircle, makeLine, makePolygon, makeRect, processStroke, type StrokeResult } from '../drawing/stroke';
 import type { Camera } from '../input/camera';
@@ -7,7 +8,6 @@ import type { PointerTool } from '../input/input';
 import {
   addBody,
   addJoint,
-  asGear,
   bodyBounds,
   bodyContains,
   connected,
@@ -35,7 +35,9 @@ export type Overlay =
   | { type: 'rect'; a: Vec; b: Vec }
   | { type: 'dots'; points: Vec[] }
   | { type: 'marquee'; a: Vec; b: Vec }
-  | { type: 'eraser'; at: Vec; r: number };
+  | { type: 'eraser'; at: Vec; r: number }
+  /** A ready-made object, shown faintly where it is about to go. */
+  | { type: 'ghost'; body: BodyDef };
 
 export interface ToolContext {
   camera: Camera;
@@ -81,15 +83,9 @@ abstract class BaseTool implements Tool {
       this.ctx.toast('This page is full. Erase something to draw more.');
       return;
     }
-    const id = nextId(store.doc);
-    const made = (doc: SceneDoc): SceneDoc => {
-      // A gear only works round and on a pin: choosing Gear for any drawing makes a real one, the size of the drawing.
-      if (settings.role !== 'gear') return doc;
-      return asGear(doc, id, (at) => bodiesAt(store.doc, at, 5 / this.ctx.camera.zoom).find((b) => b.kind !== 'decor')?.id ?? null);
-    };
-    const kept = store.commit(made(
+    const kept = store.commit(
       addBody(store.doc, {
-        id,
+        id: nextId(store.doc),
         kind: settings.kind,
         material: settings.material,
         ...(settings.color ? { color: settings.color } : {}),
@@ -98,7 +94,7 @@ abstract class BaseTool implements Tool {
         ...(result.stroke ? { stroke: result.stroke } : {}),
         ...(settings.role ? { props: roleProps(settings.role, settings) } : {}),
       }),
-    ));
+    );
     if (kept) this.ctx.placed();
   }
 
@@ -782,8 +778,53 @@ class LevelTool extends BaseTool {
   }
 }
 
+/** Puts a ready-made object on the page: click for one as it comes, or drag to aim, stretch or size it. */
+class ObjectTool extends BaseTool {
+  private a: Vec | null = null;
+  private b: Vec | null = null;
+  private at: Vec | null = null;
+  constructor(ctx: ToolContext, private what: ObjectId) {
+    super(ctx);
+  }
+  private make(a: Vec, b: Vec, id = 'ghost'): BodyDef {
+    const { settings } = this.ctx;
+    const info = roleInfo(this.what);
+    const props = {
+      ...(info.signal ? { signal: settings.signal } : info.power && settings.power != null ? { signal: settings.power } : {}),
+      ...(info.seconds ? { seconds: settings.seconds } : {}),
+      ...(info.kick && settings.kick !== HARD_KICK ? { kick: settings.kick } : {}),
+    };
+    return makeObject(id, this.what, a, b, { kind: settings.kind, props });
+  }
+  down(sx: number, sy: number) {
+    this.a = this.b = this.world(sx, sy);
+  }
+  move(sx: number, sy: number) {
+    if (this.a) this.b = this.world(sx, sy);
+  }
+  hover(sx: number, sy: number) {
+    this.at = this.world(sx, sy);
+  }
+  up() {
+    const { store } = this.ctx;
+    const [a, b] = [this.a, this.b];
+    this.a = this.b = null;
+    if (!a || !b) return;
+    if (store.doc.bodies.length >= MAX_BODIES) return this.ctx.toast('This page is full. Erase something to draw more.');
+    if (store.commit(addBody(store.doc, this.make(a, b, nextId(store.doc))))) this.ctx.placed();
+  }
+  cancel() {
+    this.a = this.b = this.at = null;
+  }
+  overlay(): Overlay[] {
+    if (this.a && this.b) return [{ type: 'ghost', body: this.make(this.a, this.b) }];
+    return this.at ? [{ type: 'ghost', body: this.make(this.at, this.at) }] : [];
+  }
+}
+
 export function createTools(ctx: ToolContext): Record<ToolId, Tool> {
   return {
+    ...(Object.fromEntries(OBJECT_TOOLS.map((o) => [o, new ObjectTool(ctx, o)])) as unknown as Record<ObjectId, Tool>),
     crayon: new CrayonTool(ctx),
     line: new LineTool(ctx),
     rect: new RectTool(ctx),

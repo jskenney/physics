@@ -1,5 +1,5 @@
 import { DIFFICULTIES, type LevelSetup } from '../levels/custom';
-import { CRAYON_COLORS, KICKS, PART_TOOLS, ROLE_INFO, roleInfo, SIGNAL_COLORS, SIGNAL_NAMES, SLIDER_SPEEDS, THICKNESSES, TIMER_SECONDS, type Settings, type ToolId } from '../core/settings';
+import { CRAYON_COLORS, isObjectTool, KICKS, OBJECT_TOOLS, PART_TOOLS, ROLE_INFO, roleInfo, SIGNAL_COLORS, SIGNAL_NAMES, SLIDER_SPEEDS, THICKNESSES, TIMER_SECONDS, type ObjectId, type Settings, type ToolId } from '../core/settings';
 import { BLUEPRINTS } from '../levels/blueprints';
 import { EXAMPLES } from '../levels/examples';
 import { EXPERIMENTS, GRAVITIES, TEMPERATURES, WINDS, type Experiment, type Measure } from '../levels/lab';
@@ -9,6 +9,8 @@ import type { Complexity } from '../save/progress';
 import type { SavedMachine } from '../save/machines';
 import type { SavedScene } from '../save/storage';
 import { drawThumb } from '../render/thumb';
+import { makeObject, OBJECTS } from '../scene/objects';
+import { drawObject } from '../render/parts';
 import { AUTO_TIMES, AUTO_WAITS, MAX_RULES, type AutoRule, type AutoTrigger, type BodyKind, type Role } from '../scene/schema';
 import { icon } from './icons';
 
@@ -80,7 +82,7 @@ export interface UiActions {
 export interface UiState {
   settings: Settings;
   /** What the object panel shows: the selection's properties, or the next drawing's. */
-  shown: { kind: BodyKind | null; material: string | null; color: string | null; role: Role | null; signal: number; dir: number; seconds: number; power: number | null; kick: number };
+  shown: { kind: BodyKind | null; material: string | null; color: string | null; role: Role | null; signal: number; dir: number; seconds: number; power: number | null; kick: number; /** Every selected thing is a ready-made object. */ whole: boolean };
   /** Special behaviours on offer; none hides that part of the panel. */
   roles: Role[];
   canUndo: boolean;
@@ -196,6 +198,17 @@ const KINDS: { id: BodyKind; label: string; icon: string; tip: string }[] = [
   { id: 'decor', label: 'Decoration', icon: 'decor', tip: 'Just a drawing; nothing touches it' },
 ];
 
+/** Short names that fit under a toolbar button. */
+const OBJECT_LABELS: Record<ObjectId, string> = { fan: 'Fan', thruster: 'Thruster', launcher: 'Launcher', tap: 'Tap', oneway: 'Gate', trampoline: 'Trampoline', conveyor: 'Belt', trapdoor: 'Trapdoor', hazard: 'Spikes', sensor: 'Sensor', switch: 'Switch', timer: 'Timer', magnet: 'Magnet', heater: 'Heater', planet: 'Planet' };
+const HOW: Record<string, string> = {
+  aim: 'Click to put one down, or press and drag to point it the way you drag.',
+  long: 'Click to put one down, or press and drag to stretch it from end to end.',
+  grow: 'Click to put one down, or press and drag outwards for a bigger one.',
+  put: 'Click to put one down.',
+};
+/** The two water behaviours are still given to a drawing: water takes whatever shape you draw. */
+const DRAWN_ROLES: Role[] = ['water', 'liquid'];
+
 export function buildUi(root: HTMLElement, act: UiActions) {
   root.innerHTML = `
     <header class="bar top">
@@ -214,7 +227,16 @@ export function buildUi(root: HTMLElement, act: UiActions) {
       <p class="empty-hint" id="empty">Draw something, then press Play</p>
       <nav class="rail left" aria-label="Tools">
         <div class="rail-body">
+          <div class="tool-tabs" id="tool-tabs" role="tablist" aria-label="Tools or objects">
+            <button type="button" class="tool-tab" role="tab" data-tool-tab="draw" aria-selected="true" title="Tools for drawing and joining">Tools</button>
+            <button type="button" class="tool-tab" role="tab" data-tool-tab="objects" aria-selected="false" title="Ready-made objects to put on the page">Objects</button>
+          </div>
+          <div class="tool-grid" id="tools-draw">
           ${TOOLS.map((t, i) => `<button type="button" class="tool" data-tool="${t.id}" title="${TOOL_TIPS[t.id] ?? t.label}${t.key ? ` (${t.key}${i < 7 ? ` or ${i + 1}` : ''})` : ''}" aria-pressed="false">${icon(t.id, 26)}<span>${t.label}</span></button>`).join('')}
+          </div>
+          <div class="tool-grid objects" id="tools-objects" hidden>
+          ${OBJECT_TOOLS.map((o) => `<button type="button" class="tool" data-tool="${o}" title="${roleInfo(o).label}: ${roleInfo(o).about}" aria-pressed="false"><canvas class="object-icon" data-object-icon="${o}" width="88" height="64" aria-hidden="true"></canvas><span>${OBJECT_LABELS[o]}</span></button>`).join('')}
+          </div>
         </div>
         <button type="button" class="rail-tab" data-collapse="left" title="Hide or show tools" aria-label="Hide or show tools">${icon('chevron', 16)}</button>
       </nav>
@@ -286,6 +308,8 @@ export function buildUi(root: HTMLElement, act: UiActions) {
           <div class="group" role="group" aria-label="Kind">
             ${KINDS.map((k) => `<button type="button" class="opt wide" data-kind="${k.id}" title="${k.tip}" aria-pressed="false">${icon(k.icon, 20)}<span>${k.label}</span></button>`).join('')}
           </div>
+          <p class="note" id="object-how" hidden></p>
+          <div id="skin">
           <h3>Material</h3>
           <div class="group grid2" role="group" aria-label="Material">
             ${allMaterials().map((m) => `<button type="button" class="opt" data-material="${m.id}" aria-pressed="false"><i class="swatch" style="background:${m.fill};border-color:${m.ink}"></i><span>${m.label}</span></button>`).join('')}
@@ -298,11 +322,12 @@ export function buildUi(root: HTMLElement, act: UiActions) {
             <button type="button" class="dot auto" data-color="" title="Use the material's colour" aria-pressed="false">A</button>
             ${CRAYON_COLORS.map((c) => `<button type="button" class="dot" data-color="${c}" style="--c:${c}" title="Crayon colour" aria-label="Colour ${c}" aria-pressed="false"></button>`).join('')}
           </div>
+          </div>
           <div id="special">
-            <h3>Special</h3>
+            <h3 id="special-title">Special</h3>
             <select id="role" aria-label="Special behaviour" title="Give this drawing a special behaviour">
               <option value="">Ordinary object</option>
-              ${ROLE_INFO.map((r) => `<option value="${r.id}">${r.label}</option>`).join('')}
+              ${ROLE_INFO.filter((r) => DRAWN_ROLES.includes(r.id)).map((r) => `<option value="${r.id}">${r.label}</option>`).join('')}
             </select>
             <p class="note" id="role-about" hidden></p>
             <div class="group" role="group" aria-label="Arrow direction" id="role-dir" hidden>
@@ -840,6 +865,32 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     if (e.target === dialog) closeDialog();
   });
 
+  let tab: 'draw' | 'objects' = 'draw';
+  let tabFor: ToolId = 'crayon';
+  let lastState: UiState | null = null;
+  root.querySelectorAll<HTMLElement>('[data-tool-tab]').forEach((el) =>
+    el.addEventListener('click', () => {
+      tab = el.dataset.toolTab as 'draw' | 'objects';
+      if (lastState) refresh(lastState);
+    }),
+  );
+  // Each object's button shows the object itself, drawn by the same code that draws it on the page.
+  root.querySelectorAll<HTMLCanvasElement>('[data-object-icon]').forEach((c) => {
+    const what = c.dataset.objectIcon as ObjectId;
+    const body = makeObject('icon', what, [0, 0]);
+    const g = c.getContext('2d');
+    if (!g) return;
+    const sh = body.shapes[0]!;
+    const hw = sh.type === 'box' ? sh.hw : sh.type === 'circle' ? sh.r : 1;
+    const hh = sh.type === 'box' ? sh.hh : hw;
+    const reach = Math.hypot(hw, hh);
+    const scale = Math.min(c.width / (2 * (body.pose.angle ? reach : hw) + 0.3), c.height / (2 * (body.pose.angle ? reach : hh) + 0.3));
+    g.translate(c.width / 2, c.height / 2);
+    g.scale(scale, -scale);
+    g.rotate(body.pose.angle);
+    drawObject(g, body, { now: 0, time: null, on: false, still: true, px: 1.5 / scale });
+  });
+
   const press = (sel: string, on: (el: HTMLElement) => boolean) =>
     root.querySelectorAll<HTMLElement>(sel).forEach((el) => el.setAttribute('aria-pressed', String(on(el))));
 
@@ -905,17 +956,37 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     $('#ice-note').hidden = s.shown.material !== 'ice' || !s.materials.includes('ice');
     if (m) values.textContent = `Weight ${m.density} · Grip ${m.friction} · Bounce ${m.restitution}`;
     press('[data-tool]', (el) => el.dataset.tool === s.settings.tool);
+    // The toolbar has two pages; whichever holds the tool in hand is the one shown.
+    const objects = s.tools.some(isObjectTool);
+    if (s.settings.tool !== tabFor) {
+      tabFor = s.settings.tool;
+      tab = isObjectTool(tabFor) ? 'objects' : 'draw';
+    }
+    if (!objects) tab = 'draw';
+    $('#tool-tabs').hidden = !objects;
+    $('#tools-draw').hidden = tab !== 'draw';
+    $('#tools-objects').hidden = tab !== 'objects';
+    root.querySelectorAll<HTMLElement>('[data-tool-tab]').forEach((el) => el.setAttribute('aria-selected', String(el.dataset.toolTab === tab)));
+    lastState = s;
     press('[data-kind]', (el) => el.dataset.kind === s.shown.kind);
     press('[data-material]', (el) => el.dataset.material === s.shown.material);
     press('[data-color]', (el) => (el.dataset.color || null) === s.shown.color);
-    $('#special').hidden = s.roles.length === 0;
+    const placing = isObjectTool(s.settings.tool) && s.selectionCount === 0 && s.part === null;
+    const fixedRole = !!s.shown.role && !DRAWN_ROLES.includes(s.shown.role);
+    $('#special').hidden = !fixedRole && !s.roles.some((r) => DRAWN_ROLES.includes(r));
+    $('#special-title').textContent = fixedRole ? roleInfo(s.shown.role!).label : 'Special';
+    $('#skin').hidden = placing;
+    $('#object-how').hidden = !placing;
+    if (placing) $('#object-how').textContent = HOW[OBJECTS[s.settings.tool as ObjectId].how]!;
     const roleSelect = $<HTMLSelectElement>('#role');
     for (const o of roleSelect.options) o.hidden = o.disabled = o.value !== '' && !s.roles.includes(o.value as Role);
-    roleSelect.value = s.shown.role ?? '';
+    roleSelect.hidden = fixedRole;
+    roleSelect.value = fixedRole ? '' : (s.shown.role ?? '');
     const info = s.shown.role ? roleInfo(s.shown.role) : null;
     $('#role-about').hidden = !info;
     $('#role-about').textContent = info?.about ?? '';
-    $('#role-dir').hidden = !info?.arrow;
+    // A ready-made object is aimed by dragging or turning it; only a drawing has an arrow to set.
+    $('#role-dir').hidden = !info?.arrow || placing || s.shown.whole;
     root.querySelectorAll<HTMLElement>('[data-dir]').forEach((el) => (el.hidden = info?.arrow === 2 && Number(el.dataset.dir) % 2 === 1));
     $('#role-signal').hidden = !info?.signal;
     $('#role-seconds').hidden = !info?.seconds;
@@ -940,10 +1011,10 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     $('#tip').textContent = s.live ? 'You can keep drawing while it runs' : 'Scroll to zoom · right-drag or hold Space to move the page';
     const selecting = s.selectionCount > 0;
     const part = s.part;
-    $('#panel-title').textContent = part ? `Selected: ${PART_NAMES[part.type]}` : selecting ? `Selected (${s.selectionCount})` : 'Next drawing';
+    $('#panel-title').textContent = part ? `Selected: ${PART_NAMES[part.type]}` : selecting ? `Selected (${s.selectionCount})` : isObjectTool(s.settings.tool) ? roleInfo(s.settings.tool).label : 'Next drawing';
     $('#selection-only').hidden = !selecting;
     $('#save-machine').hidden = !page.machines;
-    $('#draw-only').hidden = selecting || part !== null;
+    $('#draw-only').hidden = selecting || part !== null || isObjectTool(s.settings.tool);
     $('#marble-only').hidden = page.marbles === null;
     if (page.marbles) {
       const m = page.marbles;

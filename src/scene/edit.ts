@@ -283,25 +283,3 @@ export function duplicateBodies(doc: SceneDoc, ids: Set<string>, dx: number, dy:
   return { doc: next, ids: made };
 }
 
-/**
- * Make a body into a working gear: a round wheel the size of the drawing, with the gear behaviour,
- * turning on a pin through its middle (on whatever was under it, or the page). A gear only works
- * round and pinned, so this is what choosing "Gear" for any drawing does.
- */
-export function asGear(doc: SceneDoc, id: string, under: (at: Vec) => string | null = () => null): SceneDoc {
-  const body = doc.bodies.find((b) => b.id === id);
-  if (!body) return doc;
-  const bb = bodyBounds(body, body.pose);
-  const at: Vec = [(bb.minX + bb.maxX) / 2, (bb.minY + bb.maxY) / 2];
-  const round = body.shapes.length === 1 && body.shapes[0]!.type === 'circle' && !body.shapes[0]!.c;
-  const r = round ? (body.shapes[0] as { r: number }).r : Math.max(0.15, Math.max(bb.maxX - bb.minX, bb.maxY - bb.minY) / 2);
-  const { stroke: _drawn, props, ...rest } = body;
-  const { signal: _s, dir: _d, seconds: _t, kick: _k, ...kept } = props ?? {};
-  const gear: BodyDef = { ...rest, kind: 'dynamic', shapes: [{ type: 'circle', r }], pose: round ? body.pose : { x: at[0], y: at[1], angle: 0 }, props: { ...kept, role: 'gear' } };
-  const next = { ...doc, bodies: doc.bodies.map((b) => (b.id === id ? gear : b)) };
-  // It needs an axle: keep one it has, or pin it where it is.
-  const axle = doc.joints.some((j) => j.type === 'revolute' && (j.a === id || j.b === id) && Math.hypot(j.anchor[0] - gear.pose.x, j.anchor[1] - gear.pose.y) < 0.25 * r);
-  if (axle) return next;
-  const on = under([gear.pose.x, gear.pose.y]);
-  return addJoint(next, { id: nextJointId(next), type: 'revolute', a: id, b: on === id ? null : on, anchor: [gear.pose.x, gear.pose.y] });
-}

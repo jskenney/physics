@@ -1,5 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 
+/** Choose a ready-made object from the Objects page of the toolbar, or a tool from the Tools page. */
+const pick = async (page: Page, what: string) => {
+  await page.locator('[data-tool-tab="objects"]').click();
+  await page.locator(`[data-tool="${what}"]`).click();
+};
+
 type Vec = [number, number];
 interface Game {
   camera: { worldToScreen(x: number, y: number): Vec };
@@ -226,12 +232,10 @@ test.describe('temperature, heaters and puddles', () => {
     await page.locator('[data-tool="rect"]').click();
     await dragWorld(page, [[-3, 0.02], [-2.5, 0.5]]);
     // A heater, drawn as a fixed block well away from the ice.
-    await page.locator('[data-material="steel"]').click();
-    await page.locator('[data-kind="fixed"]').click();
-    await page.locator('#role').selectOption('heater');
+    await pick(page, 'heater');
     await expect(page.locator('#role-about')).toContainText('Warms what is near');
     await expect(page.locator('#role-power')).toBeVisible();
-    await dragWorld(page, [[5, 0.02], [5.6, 1]]);
+    await dragWorld(page, [[5.5, 0.4], [5.5, 0.4]]);
     const made = await g.evaluate((w) => w.store.doc.bodies.filter((b) => !b.locked).map((b) => ({ id: b.id, role: b.props?.role })));
     expect(made.map((m) => m.role)).toEqual([undefined, 'heater']);
     const run = async (seconds: number) => {
@@ -276,10 +280,8 @@ test.describe('fire', () => {
     await expect(page.locator('#fire-note')).toContainText('140 °F');
     await page.locator('[data-tool="rect"]').click();
     await dragWorld(page, [[0.5, 0.02], [1.1, 0.6]]);
-    await page.locator('[data-material="steel"]').click();
-    await page.locator('[data-kind="fixed"]').click();
-    await page.locator('#role').selectOption('heater');
-    await dragWorld(page, [[-0.4, 0.02], [0.2, 1]]);
+    await pick(page, 'heater');
+    await dragWorld(page, [[-0.3, 0.4], [-0.3, 0.4]]);
     type G = { store: { doc: { bodies: { id: string; locked?: boolean }[] } }; sim: { stepOnce(): void; burning(): string[]; scorches(): unknown[]; melted: Map<string, unknown> }; sound: { played: Record<string, number> } };
     const g = await page.evaluateHandle(() => (window as unknown as { __workshop: G }).__workshop);
     const card = await g.evaluate((w) => w.store.doc.bodies.filter((b) => !b.locked)[0]!.id);
@@ -310,11 +312,10 @@ test.describe('loose water', () => {
     await expect(page.locator('#role-about')).toContainText('drops of water');
     await page.locator('[data-tool="rect"]').click();
     await dragWorld(page, [[-2, 2], [0, 3]]);
-    await page.locator('#role').selectOption('tap');
-    await expect(page.locator('#role-dir')).toBeVisible();
+    // A tap comes pointing down.
+    await pick(page, 'tap');
     await expect(page.locator('#role-power')).toBeVisible();
-    await page.locator('[data-dir="3"]').click();
-    await dragWorld(page, [[3, 4], [3.5, 4.4]]);
+    await dragWorld(page, [[3.25, 4.2], [3.25, 4.2]]);
     type G = { store: { doc: { bodies: { id: string; locked?: boolean; props?: { role?: string } }[] } }; sim: { stepOnce(): void; drops(): { count: number; y: Float32Array } | null; state(id: string): unknown } };
     const g = await page.evaluateHandle(() => (window as unknown as { __workshop: G }).__workshop);
     const made = await g.evaluate((w) => w.store.doc.bodies.filter((b) => !b.locked).map((b) => ({ id: b.id, role: b.props?.role })));

@@ -1,7 +1,7 @@
 import { Music } from './audio/music';
 import { Narrator } from './audio/narrator';
 import { Sound } from './audio/sound';
-import { defaultSettings, HARD_KICK, DRAW_TOOLS, LEVEL_TOOLS, PART_TOOLS, ROLE_INFO, roleInfo, SLIDER_SPEEDS, withRole, type ToolId } from './core/settings';
+import { defaultSettings, HARD_KICK, isObjectTool, OBJECT_TOOLS, DRAW_TOOLS, LEVEL_TOOLS, PART_TOOLS, ROLE_INFO, roleInfo, SLIDER_SPEEDS, withRole, type ToolId } from './core/settings';
 import { Store } from './core/store';
 import { Camera } from './input/camera';
 import { InputManager } from './input/input';
@@ -32,8 +32,9 @@ import { getTheme } from './render/theme';
 import { award, emptyProgress, isUnlocked, parsePrefs, parseProgress, recordSolve, type Prefs } from './save/progress';
 import { freshName, loadMachines, machineFrom, MAX_MACHINES, saveMachines } from './save/machines';
 import { exportScene, importScene, Storage } from './save/storage';
-import { asGear, bodyBounds, duplicateBodies, removeBodies, removeJoints, unionBounds, updateBodies } from './scene/edit';
-import { emptyScene, MAX_RULES, validateScene, type AutoRule, type BodyDef, type Role, type SceneDoc, type Vec } from './scene/schema';
+import { bodyBounds, duplicateBodies, removeBodies, removeJoints, unionBounds, updateBodies } from './scene/edit';
+import { isObject, OBJECTS } from './scene/objects';
+import { emptyScene, MAX_RULES, validateScene, type AutoRule, type BodyDef, type BodyKind, type Role, type SceneDoc, type Vec } from './scene/schema';
 import { Recorder } from './sim/recorder';
 import { Simulation, STEP } from './sim/simulation';
 import { createTools, MOTOR_SPEEDS, type ToolContext } from './tools/tools';
@@ -105,8 +106,12 @@ export function startApp(root: HTMLElement) {
   /** What the sandbox was set to draw, kept while a puzzle borrows the settings. */
   let sandboxPick = { kind: settings.kind, material: settings.material };
 
+  /** What the drawing tools were set to make, kept while an object's tool is in hand. */
+  let drawPick: { kind: BodyKind; role: Role | null } = { kind: settings.kind, role: null };
+  const fixedAllowed = () => !session || !!session.level.rules.fixed;
+
   const saveProgress = () => storage.set('progress', JSON.stringify(progress));
-  const allowedTools = (): ToolId[] => (session?.level.rules.tools ?? (inCreator() ? [...ALL_TOOLS, ...LEVEL_TOOLS] : ALL_TOOLS)).filter((t) => prefs.complexity !== 'little' || LITTLE_TOOLS.includes(t));
+  const allowedTools = (): ToolId[] => (session?.level.rules.tools ?? (inCreator() ? [...ALL_TOOLS, ...LEVEL_TOOLS] : ALL_TOOLS)).filter((t) => prefs.complexity !== 'little' || LITTLE_TOOLS.includes(t)).concat(OBJECT_TOOLS.filter((o) => allowedRoles().includes(o)));
   const PLAY_ROLES = ROLE_INFO.map((r) => r.id).filter((r) => r !== 'hazard');
   const allowedRoles = (): Role[] => (prefs.complexity === 'little' ? [] : session ? (session.level.rules.roles ?? []) : inCreator() ? ROLE_INFO.map((r) => r.id) : PLAY_ROLES);
   const allowedMaterials = (): string[] => session?.level.rules.materials ?? allMaterials().map((m) => m.id);
@@ -128,6 +133,15 @@ export function startApp(root: HTMLElement) {
   const actions: UiActions = {
     setTool(t) {
       tools[settings.tool].cancel();
+      // An object's tool makes that object and nothing else; what the drawing tools were set to is put back afterwards.
+      if (isObjectTool(t)) {
+        if (!isObjectTool(settings.tool)) drawPick = { kind: settings.kind, role: settings.role };
+        settings.role = t;
+        settings.kind = fixedAllowed() ? OBJECTS[t].kind : 'dynamic';
+      } else if (isObjectTool(settings.tool)) {
+        settings.kind = drawPick.kind;
+        settings.role = drawPick.role;
+      }
       settings.tool = t;
       input.tool = tools[t];
       ui.canvas.style.cursor = tools[t].cursor;
@@ -159,14 +173,6 @@ export function startApp(root: HTMLElement) {
         if (change.seconds !== undefined) settings.seconds = change.seconds;
         if (change.power !== undefined) settings.power = change.power;
         if (change.kick !== undefined) settings.kick = change.kick;
-        return refresh();
-      }
-      if (change.role === 'gear') {
-        // Choosing Gear for something already drawn turns it into a real gear: round, and on a pin.
-        if (sim.live) return ui.toast('Press Reset to move or change things.');
-        let next = store.doc;
-        for (const b of sel) if (!b.locked) next = asGear(next, b.id);
-        store.commit(next);
         return refresh();
       }
       applyToSelection((b) => {
@@ -753,8 +759,9 @@ export function startApp(root: HTMLElement) {
             seconds: same((b) => b.props?.seconds ?? 2) ?? 2,
             power: same((b) => (b.props?.role && roleInfo(b.props.role).power ? (b.props.signal ?? null) : null)),
             kick: same((b) => b.props?.kick ?? HARD_KICK) ?? HARD_KICK,
+            whole: sel.every(isObject),
           }
-        : { kind: settings.kind, material: settings.material, color: settings.color, role: settings.role, signal: settings.signal, dir: settings.dir, seconds: settings.seconds, power: settings.power, kick: settings.kick },
+        : { kind: settings.kind, material: settings.material, color: settings.color, role: settings.role, signal: settings.signal, dir: settings.dir, seconds: settings.seconds, power: settings.power, kick: settings.kick, whole: false },
       roles: allowedRoles(),
       canUndo: store.canUndo,
       canRedo: store.canRedo,
@@ -896,7 +903,7 @@ export function startApp(root: HTMLElement) {
       const saved: Partial<Build> = Array.isArray(raw) ? { bodies: raw } : raw;
       const taken = new Set(base.bodies.map((b) => b.id));
       const roles = rolesOf(level);
-      const bodies = (saved.bodies ?? []).filter((b) => b && !b.locked && !taken.has(b.id) && (b.kind === 'dynamic' || level.rules.fixed) && level.rules.materials.includes(b.material) && (!b.props?.role || roles.includes(b.props.role)));
+      const bodies = (saved.bodies ?? []).filter((b) => b && !b.locked && !taken.has(b.id) && (b.kind === 'dynamic' || level.rules.fixed) && (level.rules.materials.includes(b.material) || isObject(b)) && (!b.props?.role || roles.includes(b.props.role)));
       const known = new Set([...taken, ...bodies.map((b) => b.id)]);
       const fixed = new Set(base.joints.map((j) => j.id));
       const joints = (saved.joints ?? []).filter((j) => j && !j.locked && !fixed.has(j.id) && known.has(j.a) && (j.b === null || known.has(j.b)));
