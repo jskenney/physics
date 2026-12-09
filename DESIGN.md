@@ -1317,6 +1317,20 @@ Known departures from nature, kept on purpose:
   lesson (it points to the Science Lab or Sandbox), lessons on waves, electricity, light or
   pressure (the simulation has none of these), and review by a teacher of the wording.
 
+### How water is drawn
+
+- **Loose water** is no longer a pile of discs. Each drop adds a soft blob to a coarse sheet
+  (one cell is about three screen pixels); wherever the blobs add up past a threshold there is
+  water, which gives one smooth body with a real outline. Each column is then shaded by depth
+  below its own surface, evened out along the surface so there are no stripes: a bright line
+  on top, pale near it, deep blue about a metre down. A gap of more than 1.2 m in a column
+  starts a new surface (a stream falling into a tank); a smaller gap is a thing in the water.
+- **Still water** has the same colours: a gradient with depth, two slow ripples on the
+  surface, a dark surface line with a glint, and faint bands of light under it. It is drawn
+  over the objects, so sunken things are seen through it.
+- This is looks only: the physics of water is unchanged. No reflections, refraction, foam,
+  spray or wetting of things are drawn.
+
 ## 13. Risks
 
 | Risk | Mitigation |

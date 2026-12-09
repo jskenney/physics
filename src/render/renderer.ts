@@ -85,6 +85,9 @@ const ARROW_SECONDS = 0.2;
 const MEASURE = '#2f6fb3';
 const MEASURE_DARK = '#9fd0ff';
 const WATER = '74, 143, 199';
+/** Water near its surface, where it is pale and clear, and far down, where it is dark. */
+const WATER_LIGHT = '150, 205, 235';
+const WATER_DEEP = '32, 88, 150';
 
 export interface GoalView {
   goal: GoalDef;
@@ -128,6 +131,9 @@ export class Renderer {
   private sprites = new WeakMap<ShapeDef[], Map<string, Sprite>>();
   /** A second sheet that loose water is painted on, so that drops run together into one body of water. */
   private wetSheet: HTMLCanvasElement | null = null;
+  /** The soft blob each drop adds to that sheet, and the size it was made for. */
+  private blob: HTMLCanvasElement | null = null;
+  private blobReach = 0;
   /** Where the drops of a drawing of loose water will start, in its own frame, worked out once per drawing. */
   private fills = new WeakMap<ShapeDef[], Vec[]>();
 
@@ -204,10 +210,8 @@ export class Renderer {
     const [vx1, vy0] = cam.screenToWorld(cam.width, cam.height);
     for (const body of f.doc.bodies) {
       const pose = f.poseOf(body.id) ?? body.pose;
-      if (body.props?.role === 'water') {
-        this.drawWater(body, pose, f);
-        continue;
-      }
+      // Still water is laid over what is in it, further down, so that sunken things are seen through it.
+      if (body.props?.role === 'water') continue;
       // Fire, smoke and fog are drawn over everything else, further down.
       if (body.props?.role === 'fire' || body.props?.role === 'smoke' || body.props?.role === 'fog') continue;
       // Loose water is drawn as the drops it will be; once running, it is the drops themselves.
@@ -308,6 +312,7 @@ export class Renderer {
     }
 
     this.drawWet(f);
+    for (const body of f.doc.bodies) if (body.props?.role === 'water') this.drawWater(body, f.poseOf(body.id) ?? body.pose, f);
     this.drawDrops(f);
     this.drawJoints(f);
     this.drawGoals(f);
@@ -329,21 +334,63 @@ export class Renderer {
     const { ctx } = this;
     const b = bodyBounds(body, pose);
     const px = 1 / this.camera.zoom;
+    const w = b.maxX - b.minX;
+    const h = b.maxY - b.minY;
+    const faint = body.kind === 'decor' ? 0.6 : 1;
+    const t = f.still || !f.signals ? 0 : f.now / 1000;
+    // The surface: two slow ripples running against each other, never more than a few centimetres high.
+    const top = (x: number) => b.maxY + (Math.sin(x * 3.1 + t * 1.7) * 0.022 + Math.sin(x * 7.3 - t * 2.3) * 0.012) * Math.min(1, h / 0.3);
+    const n = Math.max(8, Math.min(240, Math.round(w / Math.max(0.06, 4 * px))));
+    const surface = () => {
+      for (let i = 0; i <= n; i++) {
+        const x = b.minX + (w * i) / n;
+        if (i) ctx.lineTo(x, top(x));
+        else ctx.moveTo(x, top(x));
+      }
+    };
     ctx.save();
-    ctx.fillStyle = `rgba(${WATER}, ${body.kind === 'decor' ? 0.22 : 0.32})`;
-    ctx.fillRect(b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY);
-    // A rippled surface, so water is told apart by shape as well as colour.
-    ctx.strokeStyle = `rgba(${WATER}, 0.95)`;
-    ctx.lineWidth = 2.5 * px * this.bold;
-    const drift = f.still || !f.signals ? 0 : f.now / 900;
+    // Clear and pale at the top, deeper and bluer further down, as light is lost on the way.
+    const deep = ctx.createLinearGradient(0, b.maxY, 0, b.maxY - Math.max(h, 1.5));
+    deep.addColorStop(0, `rgba(${WATER_LIGHT}, ${0.42 * faint})`);
+    deep.addColorStop(0.35, `rgba(${WATER}, ${0.5 * faint})`);
+    deep.addColorStop(1, `rgba(${WATER_DEEP}, ${0.66 * faint})`);
+    ctx.fillStyle = deep;
     ctx.beginPath();
-    const n = Math.max(2, Math.round((b.maxX - b.minX) / 0.25));
-    for (let i = 0; i <= n; i++) {
-      const x = b.minX + ((b.maxX - b.minX) * i) / n;
-      const y = b.maxY + Math.sin(x * 4 + drift) * 0.04;
-      if (i) ctx.lineTo(x, y);
-      else ctx.moveTo(x, y);
+    surface();
+    ctx.lineTo(b.maxX, b.minY);
+    ctx.lineTo(b.minX, b.minY);
+    ctx.closePath();
+    ctx.fill();
+    // Light let in through the ripples: pale bands just under the surface that drift along.
+    if (h > 0.4) {
+      ctx.save();
+      ctx.clip();
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.1 * faint})`;
+      ctx.lineWidth = 0.05;
+      ctx.beginPath();
+      for (const k of [0.12, 0.26]) {
+        for (let i = 0; i <= n; i++) {
+          const x = b.minX + (w * i) / n;
+          const y = b.maxY - k - Math.sin(x * 2.2 - t * 0.9 + k * 20) * 0.03;
+          if (i) ctx.lineTo(x, y);
+          else ctx.moveTo(x, y);
+        }
+      }
+      ctx.stroke();
+      ctx.restore();
     }
+    // The surface itself: a darker line with a bright glint riding on it.
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = `rgba(${WATER_DEEP}, ${0.9 * faint})`;
+    ctx.lineWidth = 2.5 * px * this.bold;
+    ctx.beginPath();
+    surface();
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(255, 255, 255, ${0.7 * faint})`;
+    ctx.lineWidth = 1.2 * px * this.bold;
+    ctx.translate(0, -2 * px);
+    ctx.beginPath();
+    surface();
     ctx.stroke();
     ctx.restore();
   }
@@ -410,35 +457,57 @@ export class Renderer {
   }
 
   /**
-   * Loose water. Every drop is painted as a solid disc on a sheet of its own, and the sheet is then
-   * laid over the page a little see-through: where drops touch they read as one piece of water.
+   * Loose water. The drops are too small and too many to look like water one by one, so they are
+   * blended: each adds a soft blob to a coarse sheet, and wherever enough blobs overlap there is
+   * water. That gives one smooth body with a real surface. It is then shaded like still water:
+   * a bright line along the top, paler near the surface, deeper blue further down.
    */
   private drawDrops(f: Frame): void {
     const { ctx, camera: cam } = this;
     const live = f.drops && f.drops.count > 0;
     const still = !f.signals ? f.doc.bodies.filter((b) => b.props?.role === 'liquid') : [];
     if (!live && still.length === 0) return;
+    // One cell of the sheet is about three screen pixels: fine enough to look smooth once stretched, coarse enough to be quick.
+    const cell = Math.max(2, Math.round(3 * this.dpr));
+    const fw = Math.ceil(this.canvas.width / cell);
+    const fh = Math.ceil(this.canvas.height / cell);
     const sheet = (this.wetSheet ??= document.createElement('canvas'));
-    if (sheet.width !== this.canvas.width || sheet.height !== this.canvas.height) {
-      sheet.width = this.canvas.width;
-      sheet.height = this.canvas.height;
+    if (sheet.width !== fw || sheet.height !== fh) {
+      sheet.width = fw;
+      sheet.height = fh;
     }
-    const g = sheet.getContext('2d')!;
+    const g = sheet.getContext('2d', { willReadFrequently: true })!;
     g.setTransform(1, 0, 0, 1, 0, 0);
-    g.clearRect(0, 0, sheet.width, sheet.height);
-    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    g.translate(cam.width / 2, cam.height / 2);
-    g.scale(cam.zoom, -cam.zoom);
-    g.translate(-cam.x, -cam.y);
-    g.fillStyle = `rgb(${WATER})`;
-    const r = DROP_SPACING * 0.78;
-    g.beginPath();
+    g.clearRect(0, 0, fw, fh);
+    // The blob every drop adds: strong in the middle, fading to nothing. Made again only when the zoom changes.
+    const reach = Math.max(2, (DROP_SPACING * 1.55 * cam.zoom * this.dpr) / cell);
+    if (!this.blob || Math.abs(this.blobReach - reach) > 0.05) {
+      const size = Math.ceil(reach * 2) + 2;
+      const blob = (this.blob ??= document.createElement('canvas'));
+      blob.width = blob.height = size;
+      const bg = blob.getContext('2d')!;
+      const fade = bg.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, reach);
+      fade.addColorStop(0, 'rgba(0, 0, 0, 0.85)');
+      fade.addColorStop(0.45, 'rgba(0, 0, 0, 0.5)');
+      fade.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      bg.fillStyle = fade;
+      bg.fillRect(0, 0, size, size);
+      this.blobReach = reach;
+    }
+    const blob = this.blob!;
+    const half = blob.width / 2;
+    const k = (cam.zoom * this.dpr) / cell;
+    const ox = (cam.width * this.dpr) / 2 / cell;
+    const oy = (cam.height * this.dpr) / 2 / cell;
+    const put = (x: number, y: number) => {
+      const sx = ox + (x - cam.x) * k;
+      const sy = oy - (y - cam.y) * k;
+      if (sx < -half || sy < -half || sx > fw + half || sy > fh + half) return;
+      g.drawImage(blob, sx - half, sy - half);
+    };
     if (live) {
       const d = f.drops!;
-      for (let i = 0; i < d.count; i++) {
-        g.moveTo(d.x[i]! + r, d.y[i]!);
-        g.arc(d.x[i]!, d.y[i]!, r, 0, Math.PI * 2);
-      }
+      for (let i = 0; i < d.count; i++) put(d.x[i]!, d.y[i]!);
     }
     for (const body of still) {
       let spots = this.fills.get(body.shapes);
@@ -456,18 +525,90 @@ export class Renderer {
       const pose = body.pose;
       const c = Math.cos(pose.angle);
       const sn = Math.sin(pose.angle);
-      for (const [lx, ly] of spots) {
-        const x = pose.x + lx * c - ly * sn;
-        const y = pose.y + lx * sn + ly * c;
-        g.moveTo(x + r, y);
-        g.arc(x, y, r, 0, Math.PI * 2);
+      for (const [lx, ly] of spots) put(pose.x + lx * c - ly * sn, pose.y + lx * sn + ly * c);
+    }
+    // Wherever the blobs add up to enough, there is water; shade it by how far below its own surface each point is.
+    const img = g.getImageData(0, 0, fw, fh);
+    const px = img.data;
+    const EDGE = 96;
+    const FULL = 132;
+    // How many cells down the water reaches its deepest colour (about a metre).
+    const fathom = Math.max(6, (1.1 * cam.zoom * this.dpr) / cell);
+    const [lr, lg, lb] = WATER_LIGHT.split(',').map(Number) as [number, number, number];
+    const [mr, mg, mb] = WATER.split(',').map(Number) as [number, number, number];
+    const [dr, dg, db] = WATER_DEEP.split(',').map(Number) as [number, number, number];
+    // Where the water's surface is in each column, evened out along its length so that the shading has no stripes.
+    const top = new Float32Array(fw).fill(-1);
+    for (let x = 0; x < fw; x++) {
+      for (let y = 0; y < fh; y++) {
+        if (px[(y * fw + x) * 4 + 3]! >= EDGE) {
+          top[x] = y;
+          break;
+        }
       }
     }
-    g.fill();
+    const level = new Float32Array(fw).fill(-1);
+    for (let x = 0; x < fw; x++) {
+      if (top[x]! < 0) continue;
+      let sum = 0;
+      let n = 0;
+      for (let dx = -5; dx <= 5; dx++) {
+        const t = top[x + dx];
+        // Only neighbours at about the same height are part of the same surface.
+        if (t !== undefined && t >= 0 && Math.abs(t - top[x]!) < fathom * 0.5) {
+          sum += t;
+          n++;
+        }
+      }
+      level[x] = sum / n;
+    }
+    // A gap this tall in a column (a metre or so) means separate water below, with a surface of its own; less is a thing sitting in the water.
+    const apart = Math.max(8, (1.2 * cam.zoom * this.dpr) / cell);
+    for (let x = 0; x < fw; x++) {
+      let from = level[x]!;
+      let last = -1;
+      let dry = true;
+      for (let y = top[x]! < 0 ? fh : top[x]!; y < fh; y++) {
+        const o = (y * fw + x) * 4;
+        const a = px[o + 3]!;
+        if (a < EDGE) {
+          px[o + 3] = 0;
+          dry = true;
+          continue;
+        }
+        if (dry && last >= 0 && y - last > apart) from = y;
+        // The glint is only on water open to the air: the very top of each separate body.
+        const surface = dry && (last < 0 || from === y);
+        dry = false;
+        last = y;
+        const depth = Math.max(0, y - from);
+        // A soft edge, so that the outline is smooth and not stepped.
+        const solid = a >= FULL ? 1 : (a - EDGE) / (FULL - EDGE);
+        if (surface || depth < 1.2) {
+          // The top of the water catches the light.
+          px[o] = 232;
+          px[o + 1] = 245;
+          px[o + 2] = 252;
+          px[o + 3] = 225 * solid;
+        } else {
+          const u = Math.min(1, depth / fathom);
+          const near = Math.min(1, u * 3);
+          const far = Math.max(0, (u - 1 / 3) * 1.5);
+          px[o] = lr + (mr - lr) * near + (dr - mr) * far;
+          px[o + 1] = lg + (mg - lg) * near + (dg - mg) * far;
+          px[o + 2] = lb + (mb - lb) * near + (db - mb) * far;
+          px[o + 3] = (115 + 60 * u) * solid;
+        }
+      }
+    }
+    // Anything above a column's first water is clear.
+    for (let x = 0; x < fw; x++) for (let y = 0, end = top[x]! < 0 ? fh : top[x]!; y < end; y++) px[(y * fw + x) * 4 + 3] = 0;
+    g.putImageData(img, 0, 0);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalAlpha = 0.6;
-    ctx.drawImage(sheet, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(sheet, 0, 0, fw * cell, fh * cell);
     ctx.restore();
   }
 
