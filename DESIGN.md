@@ -1189,6 +1189,58 @@ Profiles, turn-taking, install / offline and performance are the second.
 - A drawn fire with more than a quarter of its box in still water is out from the first moment.
 - Drawn flames lean with the page's wind only; they do not lean in front of a fan.
 
+### Realism check
+
+`tests/realism.test.ts` is the check. It runs with the other unit tests on every build.
+
+Measured against the formula, and how close it must be:
+
+| What | Formula | Allowed |
+| --- | --- | --- |
+| Free fall, any material | t = √(2h/g) | 2% |
+| Thrown ball | range v²·sin 2θ/g, height v²·sin²θ/2g | 5% |
+| No gravity | speed and direction unchanged | exact |
+| Thruster | a = F/m | 1% |
+| Collision | momentum kept; parting speed = e × closing speed | 0.1%, 2% |
+| Bounce | rebound height e²·h | 6% |
+| Sliding on a slope | a = g(sin θ − μ cos θ); none when tan θ < μ | 4% |
+| Rolling down a slope | a = ⅔·g·sin θ for a disc | 12%, always under |
+| Pendulum | T = 2π√(L/g), same for any bob | 2–3% |
+| Spring | stretch = m·g/k; heavier is slower | 3% |
+| Lever | balanced when weight × distance match | 0.01 rad |
+| Floating | share under water = density | 5% |
+| Pulley | a = g(m₂ − m₁)/(m₁ + m₂) | 5% |
+
+Changed to make these hold:
+
+- **Springs follow Hooke's law.** A spring used to bounce at a fixed rate whatever hung on it.
+  It now has a stiffness (142 N/m at the middle setting), so a heavy thing stretches it further
+  and bounces more slowly. The three stiffness settings scale it by ¼, 1 and 4.
+- **Steel bounces** (0.5, was 0.1). A steel ball on a hard floor springs back well.
+- **Rolling resistance is a third of what it was.** A ball on a slope was losing 18% of its
+  acceleration; it now loses 9%, and rolls about twice as far on the flat.
+- **Ropes are lighter and looser.** A rope used to weigh more than a light bob and drag on it,
+  so a wooden pendulum swung 6% fast and died away quickly.
+
+Known departures from nature, kept on purpose:
+
+- **Two dimensions.** Everything is a flat shape; mass is density × area.
+- **Air resistance** is the same small slowing for everything (2% a second), not a force that
+  grows with speed and size. A pendulum loses about a quarter of its swing in ten swings.
+- **Wind and fans** push in proportion to size and to how much faster the air is moving; real
+  drag goes with the square of that. They pass through walls.
+- **Bounce** is set by the bouncier of the two things touching, and a touch slower than 1 m/s
+  does not bounce at all.
+- **Rolling resistance** is the same for every material.
+- **Magnets** pull as 1/distance² out to 5 m and only on steel; a real magnet fades much faster.
+- **Heat** is a number that fades with distance from a heater or flame; nothing stores heat,
+  and nothing but ice and things that burn responds to it.
+- **Ice** melts at a fixed speed per degree above freezing, whatever its size.
+- **Fire** needs no air and makes no heat of its own beyond a fixed warmth.
+- **Water** is about 900 drops with no surface tension; still water is a box that never moves.
+- **Planets** pull as 1/distance², which is right, but only out to where the pull is faint.
+- **Time** moves in steps of 1/60 s, which costs a fast throw a few per cent of its height.
+
 ## 13. Risks
 
 | Risk | Mitigation |

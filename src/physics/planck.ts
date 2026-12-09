@@ -16,9 +16,16 @@ const MAX_FRAGMENTS = 160;
 const VELOCITY_ITERATIONS = 8;
 const POSITION_ITERATIONS = 3;
 /** Spin lost per second by anything touching a surface (rad/s²): makes rolling balls coast to a stop. */
-const ROLLING_RESISTANCE = 3;
+const ROLLING_RESISTANCE = 1;
 const SPIN_DAMPING = 0.1;
 export const SPRING_HZ = 3;
+/**
+ * The stiffness of an ordinary spring (N/m): what bounces a 0.4 kg thing three times a second.
+ * The stiffness setting scales it by its square, so that setting still reads as bounces a second for that weight.
+ */
+export const SPRING_K = 0.4 * (2 * Math.PI * SPRING_HZ) ** 2;
+/** The engine cannot follow a spring faster than this (bounces a second). */
+const SPRING_FASTEST = 20;
 export const SPRING_DAMPING = 0.3;
 const SLIPPERY = 0.1;
 const AIR_RESISTANCE = 0.02;
@@ -27,7 +34,7 @@ const ROPE_LINK = 0.25;
 const ROPE_MAX_LINKS = 48;
 const ROPE_HALF_WIDTH = 0.035;
 /** Mass per metre: light next to anything it carries, heavy enough to hang properly. */
-const ROPE_WEIGHT = 0.04;
+const ROPE_WEIGHT = 0.01;
 const ROPE_FRICTION = 0.05;
 /**
  * Rope links touch only the fixed landscape: a rope drapes over a peg or a
@@ -369,7 +376,12 @@ class PlanckWorld implements PhysicsWorld {
         const other = new Vec2(j.anchorB[0], j.anchorB[1]);
         const length = Math.max(0.05, Vec2.distance(anchor, other));
         if (j.type === 'spring') {
-          this.world.createJoint(new DistanceJoint({ frequencyHz: j.params?.stiffness ?? SPRING_HZ, dampingRatio: j.params?.damping ?? SPRING_DAMPING, collideConnected: true }, a, b, anchor, other));
+          // Hooke's law: the spring has a stiffness, so how fast it bounces depends on the weight on it.
+          const ma = a.getMass();
+          const mb = b.getMass();
+          const carried = ma > 0 && mb > 0 ? (ma * mb) / (ma + mb) : Math.max(ma, mb, 1e-3);
+          const k = SPRING_K * ((j.params?.stiffness ?? SPRING_HZ) / SPRING_HZ) ** 2;
+          this.world.createJoint(new DistanceJoint({ frequencyHz: Math.min(SPRING_FASTEST, Math.sqrt(k / carried) / (2 * Math.PI)), dampingRatio: j.params?.damping ?? SPRING_DAMPING, collideConnected: true }, a, b, anchor, other));
         } else {
           this.world.createJoint(new RopeJoint({ maxLength: length, collideConnected: true, bodyA: a, bodyB: b, localAnchorA: a.getLocalPoint(anchor), localAnchorB: b.getLocalPoint(other) }));
           this.addLinks(j.id, a, b, anchor, other, length);
@@ -410,7 +422,7 @@ class PlanckWorld implements PhysicsWorld {
     const at = (t: number) => new Vec2(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
     let prev = a;
     for (let i = 0; i < n; i++) {
-      const link = this.world.createBody({ type: 'dynamic', position: at((i + 0.5) / n), angle, linearDamping: 0.2, angularDamping: 0.6 });
+      const link = this.world.createBody({ type: 'dynamic', position: at((i + 0.5) / n), angle, linearDamping: 0.02, angularDamping: 0.1 });
       link.createFixture({
         shape: new Box(seg / 2, ROPE_HALF_WIDTH),
         density: ROPE_WEIGHT / (ROPE_HALF_WIDTH * 2),

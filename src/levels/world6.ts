@@ -100,7 +100,7 @@ export const WORLD6: LevelDef[] = [
     hint: 'A fan that blows upwards will hold a light ball up as it crosses. A trampoline at the bottom would throw it back up instead.',
     solutions: [
       { name: 'two fans blowing upwards', build: pieces(() => [special(fixed(box([-2.6, 0.02], [-0.2, 0.5], 'wood')), 'fan', { dir: 1 }), special(fixed(box([0.2, 0.02], [2.6, 0.5], 'wood')), 'fan', { dir: 1 })]) },
-      { name: 'a trampoline in the gap', build: pieces(() => [special(fixed(box([-2.6, 0.02], [2.6, 0.3], 'rubber')), 'trampoline')]) },
+      { name: 'a trampoline in the gap', build: pieces(() => [special(fixed(box([-2.6, 0.02], [2.6, 0.8], 'rubber')), 'trampoline')]) },
     ],
   },
   {

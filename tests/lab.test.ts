@@ -74,7 +74,7 @@ describe('what each experiment shows', () => {
     expect(moved('x-wood')).toBeGreaterThan(0.4);
     expect(moved('x-ice')).toBeGreaterThan(moved('x-wood') + 1);
   });
-  it('bounce: rubber rebounds highest by far, steel least', () => {
+  it('bounce: rubber rebounds highest, steel next, wood and foam far less', () => {
     const best: Record<string, number> = {};
     const down = new Set<string>();
     const ids = ['x-rubber', 'x-foam', 'x-wood', 'x-steel'];
@@ -86,8 +86,9 @@ describe('what each experiment shows', () => {
       }
     });
     expect(best['x-rubber']).toBeGreaterThan(3);
-    for (const id of ['x-foam', 'x-wood', 'x-steel']) expect(best['x-rubber']).toBeGreaterThan(best[id]! * 2);
-    expect(best['x-steel']).toBeLessThanOrEqual(best['x-wood']!);
+    for (const id of ['x-foam', 'x-wood']) expect(best['x-rubber']).toBeGreaterThan(best[id]! * 2);
+    expect(best['x-rubber']).toBeGreaterThan(best['x-steel']! * 1.5);
+    for (const id of ['x-foam', 'x-wood']) expect(best['x-steel']).toBeGreaterThan(best[id]! * 1.5);
   });
   /** The time of one full swing: between two passes through the bottom going the same way. */
   function period(doc: SceneDoc, id: string, x0: number): number {
@@ -138,13 +139,13 @@ describe('what each experiment shows', () => {
     expect(sim.state('x-wood1')!.x).toBeCloseTo(2.4, 2);
     expect(sim.state('x-wood2')!.x).toBeCloseTo(3.6, 2);
   });
-  it('wind: foam is carried furthest, then wood; the steel ball hardly moves and the stone block stays', () => {
+  it('wind: foam is carried furthest, then wood; the steel ball only creeps and the stone block stays', () => {
     const doc = build('wind');
     const sim = run(doc, 2.5);
     const moved = (id: string) => sim.state(id)!.x - doc.bodies.find((b) => b.id === id)!.pose.x;
     expect(moved('x-foam')).toBeGreaterThan(moved('x-wood') + 1);
     expect(moved('x-wood')).toBeGreaterThan(moved('x-steel') + 1);
-    expect(moved('x-steel')).toBeLessThan(0.3);
+    expect(moved('x-steel')).toBeLessThan(0.6);
     expect(Math.abs(moved('x-stone'))).toBeLessThan(0.02);
   });
   it('rocket: the same thrust gets the light sled going about three times as quickly', () => {

@@ -84,6 +84,12 @@ in a wind or in front of a fan, and less far upwind. Smoke and fog are not
 solid, hide what is inside them, and drift with the wind and in front of
 fans. All of them fill the box around the drawing.
 
+**How real the physics is.** `tests/realism.test.ts` measures the simulation
+against the textbook formula for falling, throwing, Newton's laws, collisions,
+bouncing, sliding and rolling down slopes, pendulums, springs, levers,
+floating and pulleys, each within a few per cent. DESIGN.md lists what is
+deliberately simplified (moving air, magnets, heat, fire, water).
+
 **Flowing water.** Loose water is made of drops that pour, slosh, run
 downhill, fall off edges, gather in dips and find their own level. It comes
 from melting ice, from a Tap (Special list), or from a drawing marked "Loose

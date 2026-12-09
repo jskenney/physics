@@ -124,7 +124,9 @@ test('drawing a solution solves the puzzle, records it, and opens the next two',
   await open(page);
   await expect(page.locator('[data-menu="continue"]')).toContainText('Puzzle 2');
   await page.locator('[data-menu="notebook"]').click();
-  await expect(page.locator('.badge.earned')).toHaveCount(2);
+  // First Mark and Less Is More for certain; Quick Thinker too if the ball got there inside three seconds.
+  await expect(page.locator('.badge.earned').first()).toBeVisible();
+  expect(await page.locator('.badge.earned').count()).toBeGreaterThanOrEqual(2);
   await expect(page.locator('.records tbody tr')).toHaveCount(1);
 });
 
