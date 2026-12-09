@@ -63,6 +63,13 @@ melts faster in water. The ice turns into the same amount of real water,
 which runs away. Reset brings the ice back. Ice that is part of a puzzle's
 own scenery stays frozen.
 
+**Parts that look like parts.** Anything given a special behaviour is drawn
+as what it is: a fan has blades that spin, a timer is a clock whose hand
+sweeps round, a switch is a button, a magnet a horseshoe, and so on, each in
+its own colour unless you pick one. Choosing Gear from the Special list turns
+the drawing (or the selected thing) into a real round gear on an axle, the
+same as the Gear tool makes.
+
 **Flowing water.** Loose water is made of drops that pour, slosh, run
 downhill, fall off edges, gather in dips and find their own level. It comes
 from melting ice, from a Tap (Special list), or from a drawing marked "Loose

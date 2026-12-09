@@ -7,6 +7,7 @@ import type { PointerTool } from '../input/input';
 import {
   addBody,
   addJoint,
+  asGear,
   bodyBounds,
   bodyContains,
   connected,
@@ -80,9 +81,15 @@ abstract class BaseTool implements Tool {
       this.ctx.toast('This page is full. Erase something to draw more.');
       return;
     }
-    const kept = store.commit(
+    const id = nextId(store.doc);
+    const made = (doc: SceneDoc): SceneDoc => {
+      // A gear only works round and on a pin: choosing Gear for any drawing makes a real one, the size of the drawing.
+      if (settings.role !== 'gear') return doc;
+      return asGear(doc, id, (at) => bodiesAt(store.doc, at, 5 / this.ctx.camera.zoom).find((b) => b.kind !== 'decor')?.id ?? null);
+    };
+    const kept = store.commit(made(
       addBody(store.doc, {
-        id: nextId(store.doc),
+        id,
         kind: settings.kind,
         material: settings.material,
         ...(settings.color ? { color: settings.color } : {}),
@@ -91,7 +98,7 @@ abstract class BaseTool implements Tool {
         ...(result.stroke ? { stroke: result.stroke } : {}),
         ...(settings.role ? { props: roleProps(settings.role, settings) } : {}),
       }),
-    );
+    ));
     if (kept) this.ctx.placed();
   }
 

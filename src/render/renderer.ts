@@ -1,6 +1,7 @@
 import { bodyBounds } from '../scene/edit';
 import { roleInfo, SIGNAL_COLORS, SIGNAL_NAMES } from '../core/settings';
 import { drawLook } from './looks';
+import { drawPart, PART_COLOUR } from './parts';
 import { CRAYON_COLORS, GRID } from '../core/settings';
 import { seeded } from '../core/rng';
 import type { Camera } from '../input/camera';
@@ -43,6 +44,8 @@ export interface Frame {
   joint?: string | null;
   /** Which signals are on, while the simulation runs; null while building, when the parts also show their names. */
   signals?: boolean[] | null;
+  /** Seconds since Play, while the simulation runs. */
+  time?: number | null;
   /** Level Creator: the object the goals are about, shown with a ring. */
   marked?: string | null;
   /** The only place the player may build, if a challenge limits it. */
@@ -148,6 +151,9 @@ export class Renderer {
     // Shapes are shared between a body and its moved or rotated copies, so dragging does not repaint.
     let variants = this.sprites.get(body.shapes);
     if (!variants) this.sprites.set(body.shapes, (variants = new Map()));
+    // A special part is painted in its own colour, not its material's, unless the player chose a colour.
+    const skin = body.props?.role && !body.color ? PART_COLOUR[body.props.role] : undefined;
+    if (skin) body = { ...body, color: skin };
     const key = `${body.id}|${body.material}|${body.kind}|${body.color ?? ''}|${body.locked ? 1 : 0}`;
     const want = 2 ** (Math.round(Math.log2(this.camera.zoom * this.dpr) * 2) / 2);
     let sprite = variants.get(key);
@@ -227,6 +233,22 @@ export class Renderer {
         ctx.lineWidth = 0.035;
         ctx.stroke();
       }
+      ctx.restore();
+    }
+    // What each special part is, drawn on it: blades on a fan, a face on a timer, rollers on a belt.
+    for (const body of f.doc.bodies) {
+      const role = body.props?.role;
+      if (!role || role === 'water' || role === 'liquid' || role === 'gear') continue;
+      const pose = f.poseOf(body.id) ?? body.pose;
+      const signal = body.props?.signal;
+      const powered = signal === undefined ? true : (f.signals?.[signal] ?? false);
+      // "On" means doing its job: a switch pressed, a fan blowing, a heater hot.
+      const on = role === 'switch' || role === 'sensor' || role === 'timer' || role === 'trapdoor' ? !!f.signals && signal !== undefined && !!f.signals[signal] : !!f.signals && powered;
+      ctx.save();
+      ctx.translate(pose.x, pose.y);
+      ctx.rotate(pose.angle);
+      if (role === 'sensor') ctx.globalAlpha = 0.75;
+      drawPart(ctx, body, { now: f.now, time: f.time ?? null, on, still: !!f.still, px: 1 / cam.zoom });
       ctx.restore();
     }
     // Characters go on top, so that wheels and trays put on them do not hide their faces.
@@ -723,46 +745,38 @@ export class Renderer {
       const signal = body.props?.signal ?? 0;
       // A fan, thruster or magnet told to work on a signal shows that signal's colour, and lights with it.
       const wired = info.signal || (info.power && body.props?.signal !== undefined);
+      // The picture on the part says what it is and which way it points; the badge is for its signal letter.
+      const badge = !!wired;
       const lit = wired ? (f.signals?.[signal] ?? false) : false;
       const colour = wired ? SIGNAL_COLORS[signal]! : role === 'hazard' || role === 'heater' ? '#a5402d' : '#2f2a25';
-      const R = 10;
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.beginPath();
-      ctx.arc(0, 0, R, 0, Math.PI * 2);
-      ctx.fillStyle = lit ? colour : '#fffaf0';
-      ctx.fill();
-      ctx.lineWidth = (lit ? 4 : 2.2) * this.bold;
-      ctx.strokeStyle = lit ? '#fffaf0' : colour;
-      ctx.stroke();
-      if (lit) {
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = colour;
+      const R = 9;
+      // Where the part reaches to on screen, so that the badge sits on its corner and the name under it.
+      const halfW = Math.min(70, ((bb.maxX - bb.minX) * cam.zoom) / 2);
+      const halfH = Math.min(70, ((bb.maxY - bb.minY) * cam.zoom) / 2);
+      if (badge) {
+        ctx.save();
+        ctx.translate(x + halfW, y - halfH);
         ctx.beginPath();
-        ctx.arc(0, 0, R + 3, 0, Math.PI * 2);
+        ctx.arc(0, 0, R, 0, Math.PI * 2);
+        ctx.fillStyle = lit ? colour : '#fffaf0';
+        ctx.fill();
+        ctx.lineWidth = (lit ? 4 : 2.2) * this.bold;
+        ctx.strokeStyle = lit ? '#fffaf0' : colour;
         ctx.stroke();
-      }
-      ctx.fillStyle = ctx.strokeStyle = lit ? '#fffaf0' : colour;
-      if (info.arrow) {
-        // Screen y runs down, so the angle is turned the other way.
-        ctx.rotate(-(pose.angle + ((body.props?.dir ?? 0) * Math.PI) / 2));
-        ctx.lineWidth = 2.4;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.beginPath();
-        ctx.moveTo(-5.5, 0);
-        ctx.lineTo(5.5, 0);
-        ctx.moveTo(1.5, -4);
-        ctx.lineTo(5.5, 0);
-        ctx.lineTo(1.5, 4);
-        ctx.stroke();
-      } else {
-        ctx.font = '700 12px system-ui, sans-serif';
+        if (lit) {
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = colour;
+          ctx.beginPath();
+          ctx.arc(0, 0, R + 3, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = lit ? '#fffaf0' : colour;
+        ctx.font = '700 11px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(info.signal ? SIGNAL_NAMES[signal]! : role === 'hazard' ? '!' : role === 'magnet' ? 'N' : role === 'water' || role === 'liquid' ? '~' : role === 'planet' ? '●' : role === 'heater' ? '♨' : '≈', 0, 1);
+        ctx.fillText(SIGNAL_NAMES[signal]!, 0, 1);
+        ctx.restore();
       }
-      ctx.restore();
       if (f.signals) continue;
       const label = `${info.label}${role === 'timer' ? ` ${body.props?.seconds ?? 2} s` : ''}${role === 'launcher' && body.props?.kick ? (body.props.kick <= 3 ? ', gentle' : ', medium') : ''}${info.power && wired ? ` on ${SIGNAL_NAMES[signal]}` : ''}`;
       ctx.save();
@@ -771,9 +785,9 @@ export class Renderer {
       ctx.textBaseline = 'top';
       ctx.lineWidth = 3;
       ctx.strokeStyle = dark ? 'rgba(30, 40, 36, 0.85)' : 'rgba(255, 250, 240, 0.9)';
-      ctx.strokeText(label, x, y + R + 4);
+      ctx.strokeText(label, x, y + halfH + 5);
       ctx.fillStyle = dark ? '#f3efe4' : '#2f2a25';
-      ctx.fillText(label, x, y + R + 4);
+      ctx.fillText(label, x, y + halfH + 5);
       ctx.restore();
     }
   }

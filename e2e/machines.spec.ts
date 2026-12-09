@@ -94,6 +94,43 @@ test.describe('the side panels', () => {
 });
 
 test.describe('gears', () => {
+  test('choosing Gear as the special kind turns a drawn box into a real, pinned, round gear', async ({ page }) => {
+    desktopOnly();
+    await emptySandbox(page);
+    await page.locator('[data-tool="rect"]').click();
+    await page.locator('#role').selectOption('gear');
+    await dragWorld(page, [[-2.5, 3.5], [-1.5, 4.5]]);
+    let made = await doc(page);
+    expect(made.bodies).toHaveLength(1);
+    expect(made.bodies[0]!.props?.role).toBe('gear');
+    expect(made.bodies[0]!.kind).toBe('dynamic');
+    expect(made.bodies[0]!.shapes).toHaveLength(1);
+    expect(made.bodies[0]!.shapes[0]!.type).toBe('circle');
+    expect(made.bodies[0]!.shapes[0]!.r).toBeCloseTo(0.5, 1);
+    expect(made.joints.map((j) => [j.type, j.a, j.b])).toEqual([['revolute', made.bodies[0]!.id, null]]);
+    // It hangs on its axle instead of falling like a block.
+    await page.locator('#play').click();
+    await runFor(page, 120);
+    const at = await (await game(page)).evaluate((g, id) => g.sim.state(id), made.bodies[0]!.id);
+    expect(at!.y).toBeCloseTo(4, 1);
+    await page.locator('[data-act="reset"]').click();
+
+    // An ordinary block that is selected and then made a gear changes the same way.
+    await page.locator('#role').selectOption('');
+    await page.locator('[data-tool="rect"]').click();
+    await dragWorld(page, [[1, 3.5], [2.4, 4.5]]);
+    made = await doc(page);
+    expect(made.bodies[1]!.shapes[0]!.type).not.toBe('circle');
+    await page.locator('[data-tool="select"]').click();
+    await clickWorld(page, [1.7, 4]);
+    await page.locator('#role').selectOption('gear');
+    made = await doc(page);
+    expect(made.bodies[1]!.props?.role).toBe('gear');
+    expect(made.bodies[1]!.shapes[0]!.type).toBe('circle');
+    expect(made.bodies[1]!.shapes[0]!.r).toBeCloseTo(0.7, 1);
+    expect(made.joints).toHaveLength(2);
+  });
+
   test('the Gear tool makes a pinned gear, pulls a second one to mesh, and the pair turn opposite ways', async ({ page }) => {
     desktopOnly();
     await emptySandbox(page);

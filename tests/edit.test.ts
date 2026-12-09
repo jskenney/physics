@@ -432,3 +432,31 @@ describe('parts', () => {
     }
   });
 });
+
+describe('turning a drawing into a gear', () => {
+  it('makes it one round wheel on an axle, keeping its place and material', async () => {
+    const { asGear } = await import('../src/scene/edit');
+    const block: BodyDef = { id: 'b', kind: 'fixed', material: 'steel', shapes: [{ type: 'box', hw: 0.8, hh: 0.3 }], pose: { x: 2, y: 3, angle: 0 }, props: { role: 'fan', dir: 1, signal: 2 } };
+    const doc = asGear({ ...emptyScene(), bodies: [block] }, 'b');
+    const g = doc.bodies[0]!;
+    expect(g.kind).toBe('dynamic');
+    expect(g.material).toBe('steel');
+    expect(g.shapes).toHaveLength(1);
+    expect(g.shapes[0]).toMatchObject({ type: 'circle' });
+    expect((g.shapes[0] as { r: number }).r).toBeCloseTo(0.8, 6);
+    expect([g.pose.x, g.pose.y]).toEqual([2, 3]);
+    expect(g.props).toEqual({ role: 'gear' });
+    expect(doc.joints).toHaveLength(1);
+    expect(doc.joints[0]).toMatchObject({ type: 'revolute', a: 'b', b: null, anchor: [2, 3] });
+    expect(() => validateScene(doc)).not.toThrow();
+    // Doing it twice adds no second axle.
+    expect(asGear(doc, 'b').joints).toHaveLength(1);
+  });
+
+  it('pins it to whatever is underneath, and leaves a round wheel its size', async () => {
+    const { asGear } = await import('../src/scene/edit');
+    const doc = asGear({ ...emptyScene(), bodies: [ball('w', 1, 1)] }, 'w', () => 'board');
+    expect(doc.bodies[0]!.shapes).toEqual(ball('w', 1, 1).shapes);
+    expect(doc.joints[0]!.b).toBe('board');
+  });
+});

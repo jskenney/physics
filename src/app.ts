@@ -32,7 +32,7 @@ import { getTheme } from './render/theme';
 import { award, emptyProgress, isUnlocked, parsePrefs, parseProgress, recordSolve, type Prefs } from './save/progress';
 import { freshName, loadMachines, machineFrom, MAX_MACHINES, saveMachines } from './save/machines';
 import { exportScene, importScene, Storage } from './save/storage';
-import { bodyBounds, duplicateBodies, removeBodies, removeJoints, unionBounds, updateBodies } from './scene/edit';
+import { asGear, bodyBounds, duplicateBodies, removeBodies, removeJoints, unionBounds, updateBodies } from './scene/edit';
 import { emptyScene, MAX_RULES, validateScene, type AutoRule, type BodyDef, type Role, type SceneDoc, type Vec } from './scene/schema';
 import { Recorder } from './sim/recorder';
 import { Simulation, STEP } from './sim/simulation';
@@ -159,6 +159,14 @@ export function startApp(root: HTMLElement) {
         if (change.seconds !== undefined) settings.seconds = change.seconds;
         if (change.power !== undefined) settings.power = change.power;
         if (change.kick !== undefined) settings.kick = change.kick;
+        return refresh();
+      }
+      if (change.role === 'gear') {
+        // Choosing Gear for something already drawn turns it into a real gear: round, and on a pin.
+        if (sim.live) return ui.toast('Press Reset to move or change things.');
+        let next = store.doc;
+        for (const b of sel) if (!b.locked) next = asGear(next, b.id);
+        store.commit(next);
         return refresh();
       }
       applyToSelection((b) => {
@@ -1226,6 +1234,7 @@ export function startApp(root: HTMLElement) {
       goals: store.doc.goals.map((goal) => ({ goal, done: judge.progress.get(goal.id)?.done ?? false, fraction: judge.progress.get(goal.id)?.fraction ?? 0 })),
       ghost: session?.ghost ?? [],
       signals: sim.live ? sim.signals() : null,
+      time: sim.live ? (back !== null ? rec.time(back) : sim.time) : null,
       drops: back === null ? sim.drops() : null,
       melting: sim.live && back === null ? sim.melted : null,
       burning: back === null ? sim.burning() : [],

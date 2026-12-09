@@ -1146,6 +1146,20 @@ Profiles, turn-taking, install / offline and performance are the second.
   and the melting experiment has a stop behind its heated block, because ice
   now skates away on its own meltwater.
 
+### Special parts look like what they are
+
+- Every special behaviour has its own picture and colour (`src/render/parts.ts`), drawn over the
+  body: the material still decides weight, grip and bounce, but no longer the look, unless the
+  player picks a colour.
+- The picture is fitted to whatever was drawn, so a long thin fan is a stretched fan. Parts are
+  not fixed-size stamps.
+- The old round badge in the middle of a part is gone. A small badge at the corner is kept only
+  for the signal letter.
+- Gear from the Special list converts the drawing to one circle pinned at its centre
+  (`asGear`), because a gear that is not round and not on an axle cannot mesh. Its size is half
+  the drawing's longer side. It cannot be applied while the simulation runs.
+- Still water, loose water and gears keep their existing looks.
+
 ## 13. Risks
 
 | Risk | Mitigation |
