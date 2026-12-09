@@ -404,8 +404,8 @@ test.describe('camera', () => {
     const centre = await page.evaluate(() => [window.__workshop.camera.x, window.__workshop.camera.y]);
     await page.setViewportSize({ width: 980, height: 620 });
     await expect.poll(() => page.locator('#world').evaluate((c: HTMLCanvasElement) => c.clientWidth)).toBe(980);
-    const size = await page.locator('#world').evaluate((c: HTMLCanvasElement) => ({ w: c.width, cw: c.clientWidth, dpr: Math.min(devicePixelRatio, 2) }));
-    expect(size.w).toBe(Math.round(size.cw * size.dpr));
+    // The picture is made to fit at the next frame after the window changes: wait for that, then it must be exact.
+    await expect.poll(() => page.locator('#world').evaluate((c: HTMLCanvasElement) => c.width - Math.round(c.clientWidth * Math.min(devicePixelRatio, 2)))).toBe(0);
     expect(await page.evaluate(() => [window.__workshop.camera.x, window.__workshop.camera.y])).toEqual(centre);
     await tool(page, 'circle');
     const c = await at(page, 1, 4);
