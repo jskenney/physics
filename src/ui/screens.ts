@@ -3,22 +3,24 @@ import { doneIn, SETS, setOf, type ChallengeSet } from '../levels/sets';
 import { BLUEPRINTS } from '../levels/blueprints';
 import { EXPERIMENTS } from '../levels/lab';
 import { THEMES } from '../render/theme';
+import { MAX_PLAYERS, type Player, type Turns } from '../save/players';
 import { GRADES, LESSONS, tourRecord } from '../levels/tour';
 import { ACHIEVEMENTS, isUnlocked, nextUp, type Complexity, type Prefs, type Progress } from '../save/progress';
 
 export type Route =
-  | { name: 'menu' | 'map' | 'sandbox' | 'marbles' | 'lab' | 'creator' | 'creator-test' | 'notebook' | 'settings' | 'tour' }
+  | { name: 'menu' | 'map' | 'sandbox' | 'marbles' | 'lab' | 'creator' | 'creator-test' | 'notebook' | 'settings' | 'tour' | 'players' }
   | { name: 'lesson'; id: string }
   | { name: 'set'; set: ChallengeSet['id'] }
   | { name: 'level'; id: string }
   | { name: 'prompt'; set: ChallengeSet['id']; id: string };
-type ScreenName = 'menu' | 'map' | 'notebook' | 'settings' | 'tour' | ChallengeSet['id'];
+type ScreenName = 'menu' | 'map' | 'notebook' | 'settings' | 'tour' | 'players' | ChallengeSet['id'];
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   if (parts[0] === 'level' && parts[1]) return { name: 'level', id: parts[1] };
   const set = setOf(parts[0] ?? '');
   if (set) return parts[1] ? { name: 'prompt', set: set.id, id: parts[1] } : { name: 'set', set: set.id };
+  if (parts[0] === 'players') return { name: 'players' };
   if (parts[0] === 'tour') return parts[1] ? { name: 'lesson', id: parts[1] } : { name: 'tour' };
   if (parts[0] === 'creator') return { name: parts[1] === 'test' ? 'creator-test' : 'creator' };
   if (parts[0] === 'map' || parts[0] === 'sandbox' || parts[0] === 'marbles' || parts[0] === 'lab' || parts[0] === 'notebook' || parts[0] === 'settings') return { name: parts[0] };
@@ -34,6 +36,10 @@ export interface ScreenData {
   systemReducedMotion: boolean;
   /** Whether this browser can read aloud. */
   canSpeak: boolean;
+  /** Everyone who plays on this browser, who is playing now, and who is taking turns (if anyone). */
+  players: Player[];
+  player: Player;
+  turns: Turns | null;
 }
 
 export interface ScreenActions {
@@ -43,6 +49,14 @@ export interface ScreenActions {
   /** Open the sandbox with a ready-made machine on the page. */
   openTemplate(id: string): void;
   eraseProgress(): void;
+  /** Players. Each says whether it worked, so that the screen can say why not. */
+  addPlayer(name: string): boolean;
+  renamePlayer(id: string, name: string): boolean;
+  removePlayer(id: string): boolean;
+  /** Carry on as another player: the page starts again with their things. */
+  switchPlayer(id: string): void;
+  /** Start taking turns with these players (by id), or stop (null). */
+  setTurns(ids: string[] | null): boolean;
 }
 
 const WORLDS = [
@@ -65,6 +79,10 @@ const COMPLEXITY: { id: Complexity; label: string; about: string }[] = [
 /** The full-page screens that sit in front of the workshop: menu, map, notebook and settings. */
 export function buildScreens(el: HTMLElement, data: () => ScreenData, act: ScreenActions) {
   let current: ScreenName | null = null;
+  /** Players screen: what the last action came to, and which player Remove has been pressed on once. */
+  let notice = '';
+  let removing: string | null = null;
+  const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   let confirmErase = false;
 
   const head = (title: string, back = '#/', backLabel = 'Menu') => `<div class="screen-head"><a class="btn" href="${back}">‹ ${backLabel}</a><h2 tabindex="-1">${title}</h2></div>`;
@@ -90,6 +108,7 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
           <a class="btn big" href="#/creator" data-menu="creator">Level Creator<small>Make a puzzle of your own and play it</small></a>
           <a class="btn big" href="#/notebook" data-menu="notebook">Inventor’s Notebook<small>${Object.keys(d.progress.achievements).length} of ${ACHIEVEMENTS.length} achievements</small></a>
           <a class="btn big" href="#/settings" data-menu="settings">Settings<small>Sound, looks and how much is on screen</small></a>
+          <a class="btn big" href="#/players" data-menu="players">Players<small>Playing as ${esc(d.player.name)}${d.turns ? ` · taking turns with ${d.turns.players.length - 1} other${d.turns.players.length === 2 ? '' : 's'}` : ''}</small></a>
           <a class="btn big" href="#/tour" data-menu="tour">Physics Tour<small>${toured === 0 ? 'Guided lessons with demos, for your grade' : `${toured} of ${LESSONS.length} lessons watched`}</small></a>
         </nav>
         ${d.storageAvailable ? '' : '<p class="note">This browser is blocking storage, so progress will not be kept after you close the page.</p>'}
@@ -192,6 +211,43 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
       <p class="note">Progress is kept in this browser only. Erasing removes solved puzzles, challenges and achievements, not your saved sandbox scenes.</p>`;
   }
 
+  /** Who plays here, and whether they are taking turns. */
+  function players(d: ScreenData): string {
+    const turning = new Set((d.turns?.players ?? []).map((p) => p.name));
+    return `
+      ${head('Players')}
+      <p>Each player has their own progress, achievements, saved scenes and settings on this computer. Nothing is shared, and there are no passwords.</p>
+      ${notice ? `<p class="note" role="status" id="player-notice">${esc(notice)}</p>` : ''}
+      <div class="player-list">
+        ${d.players
+          .map(
+            (p) => `<div class="player-row" data-player="${p.id}">
+          <i class="swatch" style="background:${p.colour};border-color:${p.colour}"></i>
+          <input type="text" maxlength="20" value="${esc(p.name)}" data-player-name="${p.id}" aria-label="Name of ${esc(p.name)}" />
+          <button type="button" class="btn" data-player-rename="${p.id}">Rename</button>
+          ${p.id === d.player.id ? '<span class="chip">Playing now</span>' : `<button type="button" class="btn primary" data-player-switch="${p.id}">Play as ${esc(p.name)}</button><button type="button" class="btn" data-player-remove="${p.id}">${removing === p.id ? 'Really remove? Click again' : 'Remove'}</button>`}
+        </div>`,
+          )
+          .join('')}
+      </div>
+      ${
+        d.players.length < MAX_PLAYERS
+          ? `<form class="row" id="player-add"><input type="text" id="player-new" maxlength="20" placeholder="New player’s name" aria-label="New player’s name" /><button type="submit" class="btn">Add player</button></form>`
+          : `<p class="note">That is as many players as there is room for (${MAX_PLAYERS}).</p>`
+      }
+      <p class="note">Removing a player removes everything they have saved. The first player cannot be removed.</p>
+      <h3>Taking turns</h3>
+      <p>Two to four players at one screen can take turns: each adds one piece, then it is the next player’s turn. Whose turn it is shows at the top of the page, with a Pass button. Progress is still saved for whoever is playing now (${esc(d.player.name)}).</p>
+      <div class="checks" id="turn-players">
+        ${d.players.map((p) => `<label><input type="checkbox" data-turn-player="${p.id}" ${d.turns ? (turning.has(p.name) ? 'checked' : '') : ''} /><i class="swatch" style="background:${p.colour};border-color:${p.colour}"></i> ${esc(p.name)}</label>`).join('')}
+      </div>
+      <div class="row">
+        <button type="button" class="btn primary" data-turns-start>${d.turns ? 'Change who takes turns' : 'Start taking turns'}</button>
+        ${d.turns ? '<button type="button" class="btn" data-turns-stop>Stop taking turns</button>' : ''}
+      </div>
+      ${d.turns ? `<p class="note" id="turn-status">Taking turns now: ${esc(d.turns.players.map((p) => p.name).join(', '))}.</p>` : ''}`;
+  }
+
   /** The Physics Tour: choose a range of grades, then a lesson. */
   function tour(d: ScreenData): string {
     const done = new Set(d.progress.inventions);
@@ -220,7 +276,7 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
     if (!current) return;
     const d = data();
     const set = setOf(current);
-    const body = set ? challenges(d, set) : current === 'map' ? map(d) : current === 'notebook' ? notebook(d) : current === 'settings' ? settings(d) : current === 'tour' ? tour(d) : menu(d);
+    const body = set ? challenges(d, set) : current === 'map' ? map(d) : current === 'notebook' ? notebook(d) : current === 'settings' ? settings(d) : current === 'tour' ? tour(d) : current === 'players' ? players(d) : menu(d);
     // Keep the keyboard where it was when a setting redraws the page.
     const active = document.activeElement instanceof HTMLElement && el.contains(document.activeElement) ? document.activeElement : null;
     const marker = active ? ['data-pref', 'data-theme-choice', 'data-complexity', 'data-sound', 'data-erase', 'data-grade'].map((a) => (active.hasAttribute(a) ? `[${a}="${active.getAttribute(a)}"]` : '')).find(Boolean) : null;
@@ -234,6 +290,22 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
     if (b.dataset.sound !== undefined) act.setSound(!data().prefs.sound);
     else if (b.dataset.complexity) act.setComplexity(b.dataset.complexity as Complexity);
     else if (b.dataset.grade) act.setPrefs({ grade: b.dataset.grade as Prefs['grade'] });
+    else if (b.dataset.playerSwitch) return act.switchPlayer(b.dataset.playerSwitch);
+    else if (b.dataset.playerRename) {
+      const name = el.querySelector<HTMLInputElement>(`[data-player-name="${b.dataset.playerRename}"]`)?.value ?? '';
+      notice = act.renamePlayer(b.dataset.playerRename, name) ? 'Renamed.' : 'That name is empty or already taken.';
+    } else if (b.dataset.playerRemove) {
+      if (removing === b.dataset.playerRemove) {
+        notice = act.removePlayer(removing) ? 'Removed.' : 'That player cannot be removed.';
+        removing = null;
+      } else removing = b.dataset.playerRemove;
+    } else if (b.dataset.turnsStart !== undefined) {
+      const ids = [...el.querySelectorAll<HTMLInputElement>('[data-turn-player]:checked')].map((c) => c.dataset.turnPlayer!);
+      notice = act.setTurns(ids) ? 'Taking turns. The first player’s turn shows at the top of the page.' : 'Tick two, three or four players to take turns.';
+    } else if (b.dataset.turnsStop !== undefined) {
+      act.setTurns(null);
+      notice = 'No longer taking turns.';
+    }
     else if (b.dataset.themeChoice) act.setPrefs({ theme: b.dataset.themeChoice as Prefs['theme'] });
     else if (b.dataset.pref) act.setPrefs({ [b.dataset.pref]: b.getAttribute('aria-checked') !== 'true' });
     else if (b.dataset.template) return act.openTemplate(b.dataset.template);
@@ -242,7 +314,20 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
       confirmErase = !confirmErase;
     } else return;
     if (b.dataset.erase === undefined) confirmErase = false;
+    if (b.dataset.playerRemove === undefined) removing = null;
     render();
+  });
+
+  // Adding a player is a form, so that Enter in the name box does it.
+  el.addEventListener('submit', (e) => {
+    const form = e.target as HTMLFormElement;
+    if (form.id !== 'player-add') return;
+    e.preventDefault();
+    const name = form.querySelector<HTMLInputElement>('#player-new')!.value;
+    notice = act.addPlayer(name) ? `Added ${name.trim()}.` : 'That name is empty or already taken.';
+    removing = null;
+    render();
+    el.querySelector<HTMLInputElement>('#player-new')?.focus();
   });
 
   return {
@@ -250,6 +335,8 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
       if (route.name === 'level' || route.name === 'prompt' || route.name === 'sandbox' || route.name === 'marbles' || route.name === 'lab' || route.name === 'creator' || route.name === 'creator-test' || route.name === 'lesson') return;
       current = route.name === 'set' ? route.set : route.name;
       confirmErase = false;
+      notice = '';
+      removing = null;
       el.hidden = false;
       render();
       el.scrollTop = 0;

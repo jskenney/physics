@@ -34,6 +34,7 @@ import { freshName, loadMachines, machineFrom, MAX_MACHINES, saveMachines } from
 import { exportScene, importScene, Storage } from './save/storage';
 import { bodyBounds, duplicateBodies, removeBodies, removeJoints, unionBounds, updateBodies } from './scene/edit';
 import { isObject, OBJECTS } from './scene/objects';
+import { addPlayer, currentPlayer, freshTurns, listPlayers, nextTurn, removePlayer, renamePlayer, startTurns, turnTally, type Player, type Turns } from './save/players';
 import { GRADES, lesson, LESSONS, tourRecord } from './levels/tour';
 import { explain, nameOf, summarize, tell, type Level, type Moment } from './explain/explain';
 import type { BodyState, Force } from './physics/adapter';
@@ -125,6 +126,8 @@ export function startApp(root: HTMLElement) {
   let measure: Measure = noMeasure();
   /** The object the trail and the graph are about, if the player has chosen one. */
   let followId: string | null = null;
+  /** Who is taking turns at this screen, if anyone. Kept only while the page is open. */
+  let turns: Turns | null = null;
   /** Whether one object is being explained, and how fully. It starts at the level the player chose for the whole game. */
   let explaining = false;
   let explainLevel: Level | null = null;
@@ -547,6 +550,12 @@ export function startApp(root: HTMLElement) {
       }
       refresh();
     },
+    passTurn() {
+      if (!turns) return;
+      turns = nextTurn(turns, false);
+      ui.toast(`${turns.players[turns.at]!.name}’s turn`);
+      refresh();
+    },
     toggleExplain() {
       explaining = !explaining;
 
@@ -658,7 +667,7 @@ export function startApp(root: HTMLElement) {
     narrator.say(`Solved! ${level.title}.`);
     if (session.custom) {
       sound.win();
-      ui.showWin({ title: level.title, pieces, time, fresh: [], next: null, home: { href: '#/creator', label: 'Back to the editor' } });
+      ui.showWin({ ...(turns ? { together: turnTally(turns) } : {}), title: level.title, pieces, time, fresh: [], next: null, home: { href: '#/creator', label: 'Back to the editor' } });
       return;
     }
     if (set) progress = progress.inventions.includes(level.id) ? progress : { ...progress, inventions: [...progress.inventions, level.id] };
@@ -669,10 +678,10 @@ export function startApp(root: HTMLElement) {
     ui.hideHint();
     if (set) {
       const next = set.levels[set.levels.indexOf(level) + 1];
-      ui.showWin({ title: level.title, pieces, time, fresh, next: next ? { href: `#/${set.id}/${next.id}`, label: `Next ${set.noun.toLowerCase()}` } : null, home: { href: `#/${set.id}`, label: backLabel(set) } });
+      ui.showWin({ ...(turns ? { together: turnTally(turns) } : {}), title: level.title, pieces, time, fresh, next: next ? { href: `#/${set.id}/${next.id}`, label: `Next ${set.noun.toLowerCase()}` } : null, home: { href: `#/${set.id}`, label: backLabel(set) } });
     } else {
       const next = LEVELS[LEVELS.indexOf(level) + 1];
-      ui.showWin({ title: level.title, pieces, time, fresh, next: next ? { href: `#/level/${next.id}`, label: 'Next puzzle' } : null, home: { href: '#/map', label: 'Map' } });
+      ui.showWin({ ...(turns ? { together: turnTally(turns) } : {}), title: level.title, pieces, time, fresh, next: next ? { href: `#/level/${next.id}`, label: 'Next puzzle' } : null, home: { href: '#/map', label: 'Map' } });
     }
   }
 
@@ -810,6 +819,12 @@ export function startApp(root: HTMLElement) {
     },
     placed(what = 'drawing') {
       sound.place();
+      // Taking turns: that was this player's piece; now it is the next one's go.
+      if (turns) {
+        turns = nextTurn(turns, true);
+        ui.toast(`${turns.players[turns.at]!.name}’s turn`);
+        refresh();
+      }
       progress = what === 'part' ? { ...progress, parts: progress.parts + 1 } : { ...progress, drawn: progress.drawn + 1 };
       const fresh = grant();
       if (fresh.length) ui.toast(`New in your notebook: ${fresh.join(', ')}`);
@@ -927,6 +942,8 @@ export function startApp(root: HTMLElement) {
       rules: store.doc.automation ?? [],
       measure,
       explain: { on: explaining, level: explainLevel ?? prefs.complexity },
+      // A lesson is watched, not built, so nobody takes turns in one.
+      turn: turns && !inTour() ? turns.players[turns.at]! : null,
       following: describe(following()),
       world: { gravity: Math.abs(store.doc.world.gravity[1]), wind: store.doc.world.wind ?? 0, temperature: store.doc.world.temperature ?? ROOM },
       rewind: sim.live && !sim.playing && rec.length > 1 ? { frames: rec.length, at: viewAt ?? rec.length - 1, time: rec.time(viewAt ?? rec.length - 1), back: viewAt !== null } : null,
@@ -1034,6 +1051,8 @@ export function startApp(root: HTMLElement) {
   }
 
   function leavePage() {
+    // A new page is a new round: the first player starts.
+    if (turns) turns = freshTurns(turns);
     // An experiment's measurements belong to the experiment.
     if (!session && (page === 'lab' || page === 'tour')) {
       measure = noMeasure();
@@ -1185,7 +1204,7 @@ export function startApp(root: HTMLElement) {
 
   const screens = buildScreens(
     ui.screen,
-    () => ({ progress, prefs, levels: LEVELS, storageAvailable: storage.available, systemReducedMotion, canSpeak: narrator.supported }),
+    () => ({ progress, prefs, levels: LEVELS, storageAvailable: storage.available, systemReducedMotion, canSpeak: narrator.supported, players: listPlayers(storage), player: currentPlayer(storage), turns }),
     {
       setSound(on) {
         prefs = { ...prefs, sound: on };
@@ -1203,6 +1222,29 @@ export function startApp(root: HTMLElement) {
         prefs = { ...prefs, ...change };
         storage.set('prefs', JSON.stringify(prefs));
         applyPrefs();
+      },
+      addPlayer: (name) => addPlayer(storage, name) !== null,
+      renamePlayer: (id, name) => renamePlayer(storage, id, name),
+      removePlayer: (id) => removePlayer(storage, id),
+      switchPlayer(id) {
+        if (!listPlayers(storage).some((p) => p.id === id) || !storage.choosePlayer(id)) return;
+        // Everything on the page belongs to the player who is leaving: save it, then start again as the other.
+        saveNow();
+        location.hash = '#/';
+        location.reload();
+      },
+      setTurns(ids) {
+        if (ids === null) {
+          turns = null;
+          refresh();
+          return true;
+        }
+        const all = listPlayers(storage);
+        const next = startTurns(ids.map((id) => all.find((p) => p.id === id)).filter((p): p is Player => !!p).map((p) => ({ name: p.name, colour: p.colour })));
+        if (!next) return false;
+        turns = next;
+        refresh();
+        return true;
       },
       openTemplate(id) {
         pendingBlueprint = id;

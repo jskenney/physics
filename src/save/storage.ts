@@ -1,8 +1,12 @@
 import { parseScene, serializeScene, type SceneDoc } from '../scene/schema';
 
 const PREFIX = 'physics-workshop:v1:';
-const AUTOSAVE = `${PREFIX}autosave`;
-const SCENES = `${PREFIX}scenes`;
+/** Where the list of players and the choice of player are kept: outside any one player's own things. */
+const PLAYERS = `${PREFIX}players`;
+const PLAYER = `${PREFIX}player`;
+/** The first player's things are kept under the plain names they always had; every other player's under a name of their own. */
+export const FIRST_PLAYER = 'first';
+const spaceOf = (player: string): string => (player === FIRST_PLAYER ? PREFIX : `${PREFIX}p:${player}:`);
 
 export interface SavedScene {
   name: string;
@@ -18,8 +22,45 @@ export interface SavedScene {
 export class Storage {
   readonly available: boolean;
 
+  /** The player whose things these are. */
+  readonly player: string;
+  private space: string;
+
   constructor(private backend: globalThis.Storage | null = safeLocalStorage()) {
     this.available = backend !== null;
+    const chosen = this.read(PLAYER);
+    this.player = chosen && /^[a-z0-9]{1,12}$/.test(chosen) ? chosen : FIRST_PLAYER;
+    this.space = spaceOf(this.player);
+  }
+
+  /** The list of players, as saved text; shared by everyone on this browser. */
+  getPlayers(): string | null {
+    return this.read(PLAYERS);
+  }
+
+  setPlayers(value: string): boolean {
+    return this.write(PLAYERS, value);
+  }
+
+  /** Choose whose things are used from the next time the page loads. */
+  choosePlayer(player: string): boolean {
+    return this.write(PLAYER, player);
+  }
+
+  /** Throw away everything a player has saved. Never the first player's: theirs are under the plain names. */
+  forgetPlayer(player: string): void {
+    if (player === FIRST_PLAYER || !this.backend) return;
+    const space = spaceOf(player);
+    try {
+      const doomed: string[] = [];
+      for (let i = 0; i < this.backend.length; i++) {
+        const key = this.backend.key(i);
+        if (key?.startsWith(space)) doomed.push(key);
+      }
+      for (const key of doomed) this.backend.removeItem(key);
+    } catch {
+      /* storage refused: nothing more to do */
+    }
   }
 
   private read(key: string): string | null {
@@ -41,20 +82,20 @@ export class Storage {
 
   /** Small pieces of saved state (progress, preferences, level attempts) by name. */
   get(name: string): string | null {
-    return this.read(PREFIX + name);
+    return this.read(this.space + name);
   }
 
   set(name: string, value: string): boolean {
-    return this.write(PREFIX + name, value);
+    return this.write(this.space + name, value);
   }
 
   saveAuto(doc: SceneDoc): boolean {
-    return this.write(AUTOSAVE, serializeScene(doc));
+    return this.write(this.space + 'autosave', serializeScene(doc));
   }
 
   /** The scene from last time, or null if there is none or it is unreadable. */
   loadAuto(): SceneDoc | null {
-    const json = this.read(AUTOSAVE);
+    const json = this.read(this.space + 'autosave');
     if (!json) return null;
     try {
       return parseScene(json);
@@ -64,7 +105,7 @@ export class Storage {
   }
 
   list(): SavedScene[] {
-    const raw = this.read(SCENES);
+    const raw = this.read(this.space + 'scenes');
     if (!raw) return [];
     try {
       const all = JSON.parse(raw) as SavedScene[];
@@ -78,7 +119,7 @@ export class Storage {
     const clean = name.trim().slice(0, 40);
     if (!clean) return false;
     const rest = this.list().filter((s) => s.name !== clean);
-    return this.write(SCENES, JSON.stringify([{ name: clean, savedAt: Date.now(), json: serializeScene(doc) }, ...rest]));
+    return this.write(this.space + 'scenes', JSON.stringify([{ name: clean, savedAt: Date.now(), json: serializeScene(doc) }, ...rest]));
   }
 
   open(name: string): SceneDoc | null {
@@ -92,7 +133,7 @@ export class Storage {
   }
 
   remove(name: string): void {
-    this.write(SCENES, JSON.stringify(this.list().filter((s) => s.name !== name)));
+    this.write(this.space + 'scenes', JSON.stringify(this.list().filter((s) => s.name !== name)));
   }
 }
 

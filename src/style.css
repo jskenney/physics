@@ -604,6 +604,14 @@ button.bp:hover, .bp-add:hover canvas { outline: 2px solid var(--accent); }
 .stage.touring .rail.left { display: none; }
 /* The Start / Continue button stands clear of the grade choices above it and the lessons below. */
 .sheet.tour .row { margin: 18px 0 8px; }
+.player-list { display: grid; gap: 8px; margin: 10px 0; }
+.player-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border: 1.5px solid var(--edge); border-radius: 12px; background: var(--tab); }
+.player-row input, #player-add input { flex: 1 1 140px; min-height: 40px; padding: 0 10px; border: 1.5px solid var(--edge); border-radius: 10px; font: inherit; background: #fff; color: #2f2a25; }
+.player-row .swatch { width: 18px; height: 18px; border-radius: 50%; }
+.sheet.players .row { margin: 10px 0; }
+.chip.turn { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.chip.turn .swatch { width: 12px; height: 12px; border-radius: 50%; }
+.chip.turn .btn.small { height: 26px; min-height: 0; padding: 0 8px; font-weight: 400; }
 .tour-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 8px; }
 .tour-list .node { min-height: 86px; padding: 10px 8px; }
 /* The explanation takes the place of the properties panel while it is open. */

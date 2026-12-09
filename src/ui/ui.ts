@@ -75,6 +75,8 @@ export interface UiActions {
   toggleMeasure(which: keyof Measure): void;
   /** Explanations of what is happening to one object. */
   toggleExplain(): void;
+  /** Taking turns: let the next player go. */
+  passTurn(): void;
   /** Physics Tour: who the lessons are written for. */
   setGrade(grade: Grade): void;
   setExplainLevel(level: Level): void;
@@ -135,6 +137,8 @@ export interface UiState {
   rules: AutoRule[];
   measure: Measure;
   explain: { on: boolean; level: Level };
+  /** Taking turns: whose turn it is. */
+  turn: { name: string; colour: string } | null;
   /** What the trail and graph are about, in words; null when there is nothing to follow. */
   following: string | null;
   world: { gravity: number; wind: number; temperature: number };
@@ -163,6 +167,8 @@ export interface WinView {
   /** Where the "next" button goes and what it says, or null after the last one. */
   next: { href: string; label: string } | null;
   home: { href: string; label: string };
+  /** Taking turns: who placed how many pieces. */
+  together?: string;
 }
 
 const TOOLS: { id: ToolId; label: string; key: string }[] = [
@@ -228,6 +234,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
       <button type="button" class="btn" data-act="scenes" title="Open, save and example scenes">${icon('scenes', 20)}<span>Scenes</span></button>
       <button type="button" class="btn" data-act="machines" title="Add a ready-made machine to take apart" hidden>${icon('scenes', 20)}<span>Machines</span></button>
       <span class="chip" id="mode" role="status">Building</span>
+      <span class="chip turn" id="turn" role="status" hidden><i class="swatch" id="turn-colour"></i><span id="turn-name"></span><button type="button" class="btn small" data-act="passTurn" title="Let the next player go without adding anything">Pass</button></span>
       <span class="goal" id="goal" hidden></span>
       <span class="spacer"></span>
       <span class="note" id="tip"></span>
@@ -627,7 +634,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     $('#hint').hidden = true;
   }
   function showWin(w: WinView) {
-    $('#win-stats').textContent = `${w.title}: ${w.pieces} piece${w.pieces === 1 ? '' : 's'}, ${w.time.toFixed(1)} seconds.`;
+    $('#win-stats').textContent = `${w.title}: ${w.pieces} piece${w.pieces === 1 ? '' : 's'}, ${w.time.toFixed(1)} seconds.${w.together ? ` Built together: ${w.together}.` : ''}`;
     const fresh = $('#win-fresh');
     fresh.hidden = w.fresh.length === 0;
     fresh.textContent = w.fresh.length ? `New in your notebook: ${w.fresh.join(', ')}` : '';
@@ -779,6 +786,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     failClose: () => hideFail(),
     failReset: act.reset,
     explain: act.toggleExplain,
+    passTurn: act.passTurn,
     rules: () => {
       renderRules(shownRules);
       rulesDialog.showModal();
@@ -1137,6 +1145,11 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     }
     $('#world-only').hidden = !page.world;
     press('[data-measure]', (el) => s.measure[el.dataset.measure as keyof Measure]);
+    $('#turn').hidden = !s.turn;
+    if (s.turn) {
+      $('#turn-name').textContent = `${s.turn.name}’s turn`;
+      $('#turn-colour').style.background = $('#turn-colour').style.borderColor = s.turn.colour;
+    }
     $('#explain').hidden = !s.explain.on;
     root.querySelector('.stage')!.classList.toggle('explaining', s.explain.on);
     $('#explain-button').setAttribute('aria-pressed', String(s.explain.on));

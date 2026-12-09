@@ -201,9 +201,19 @@ Progress and settings are kept in this browser.
 in the Sandbox (draw, press Play, Reset and try again). Each is put away by
 doing what it says, and the guide can be skipped or asked for again.
 
-Next is the second half of Milestone 6: performance, separate local player
-profiles, and taking turns. Installing the game for offline use has been
-dropped from the plan
+**Players.** The Players button on the main menu keeps a list of up to eight
+people who share the computer. Each has their own progress, achievements,
+saved scenes and machines, unfinished levels and settings; switching player
+brings theirs back. There are no accounts or passwords, and nothing leaves the
+browser. Players can be renamed, and removed along with what they saved.
+
+**Taking turns.** On the same screen, two to four players can take turns at
+one computer: each adds one piece and the turn passes on. Whose turn it is
+shows at the top of the page with a Pass button, and a solved puzzle says who
+placed how many pieces.
+
+Milestone 6 is finished apart from measuring speed on a real machine.
+Installing the game for offline use was dropped from the plan
 (see [DESIGN.md](DESIGN.md) §12).
 
 ## Publishing

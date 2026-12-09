@@ -1423,6 +1423,25 @@ Also checked, and fine as they are:
 
 Not yet done: measuring on a real machine with a graphics card.
 
+### Players and taking turns
+
+- **Players** are a list kept in the browser (`src/save/players.ts`), at most eight. The
+  storage wrapper gives each player a space of their own: the first player's things stay
+  under the names they always had, so nothing saved before there were players is lost, and
+  every other player's are under `p:<id>:`. Everything the game saves goes through that
+  wrapper, so progress, achievements, settings, saved scenes and machines, the sandbox, the
+  lab, the marble run, the level in the making and every puzzle attempt are all per player.
+- **Switching** records the choice and loads the page again, so nothing of one player's is
+  left in memory for the next. Removing a player deletes their space; the first player and
+  whoever is playing cannot be removed. There are no passwords: this keeps players out of
+  each other's way, it does not keep anyone out.
+- **Taking turns** is separate from whose progress is saved. Two to four of the listed
+  players are named; the turn passes when a piece is placed or Pass is pressed, a count is
+  kept of who placed what, and each new page starts a new round. It is not kept when the
+  page is loaded again, and nobody takes turns in a tour lesson.
+- **Not done:** an import or export of one player's things; turn-taking that enforces whose
+  turn it is beyond showing it; scores or competition between players.
+
 ## 13. Risks
 
 | Risk | Mitigation |
