@@ -152,16 +152,25 @@ describe('water and fire', () => {
     // Whatever is left of it is in the pool, and no longer burning.
     if (out.sim.state('b')) expect(out.sim.burning()).toEqual([]);
   });
-  it('standing in a puddle keeps a thing from catching', () => {
-    // Ice above melts into a puddle round the foot of a cardboard block next to a heater.
-    const ice = box('ice', 'ice', 2.4, 4, 0.5, 0.5, { kind: 'fixed' });
-    const timer = box('t', 'steel', -8, 5, 0.2, 0.2, { kind: 'fixed', props: { role: 'timer', signal: 0, seconds: 8 } });
-    const late = heater(0, { props: { role: 'heater', signal: 0 } });
-    const dry = run(scene([ground, timer, late, beside('cardboard', 0.6)]), 14);
-    const damp = run(scene([ground, timer, late, beside('cardboard', 0.6), ice], [], { temperature: 120 }), 14);
+  it('water poured over a thing keeps it from catching, and puts out one that is burning', () => {
+    const tap = (signal?: number) => box('tap', 'steel', 1.2, 2.2, 0.25, 0.2, { kind: 'fixed', props: { role: 'tap', dir: 3, ...(signal === undefined ? {} : { signal }) } });
+    // A cardboard block beside a heater, with a tap over it.
+    const dry = run(scene([ground, heater(0), beside('cardboard', 0.6)]), 6);
     expect(dry.sim.melted.has('b')).toBe(true);
-    expect(damp.sim.puddles().length).toBe(1);
-    expect(damp.sim.melted.has('b')).toBe(false);
+    const wet = run(scene([ground, heater(0), beside('cardboard', 0.6), tap()]), 6);
+    expect(wet.sim.burning()).toEqual([]);
+    expect(wet.sim.melted.has('b')).toBe(false);
+    // The tap comes on after four seconds, when a wooden block is well alight: the fire goes out and what is left stays.
+    const timer = box('t', 'steel', -8, 5, 0.2, 0.2, { kind: 'fixed', props: { role: 'timer', signal: 0, seconds: 4 } });
+    const lit = new Set<string>();
+    let burningAtEnd = true;
+    const late = run(scene([ground, timer, heater(0), box('b', 'wood', 0.95, 0.3, 0.3, 0.3), { ...tap(0), pose: { x: 0.95, y: 2.2, angle: 0 } }]), 9, (s) => {
+      s.burning().forEach((id) => lit.add(id));
+      burningAtEnd = s.burning().length > 0;
+    });
+    expect(lit.has('b')).toBe(true);
+    expect(burningAtEnd).toBe(false);
+    expect(late.sim.state('b')).toBeDefined();
   });
 });
 

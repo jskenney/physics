@@ -1080,7 +1080,7 @@ Profiles, turn-taking, install / offline and performance are the second.
   or a hand's breadth away, and not across a real gap. It also melts ice
   near it.
 - **Water:** anything a third or more under water cannot catch and goes out
-  if it was burning; standing in a puddle keeps a thing from catching.
+  if it was burning; so does anything with loose water on it.
   A fire that has gone out can catch again.
 - **In puzzles:** the attempt fails, with its own message, if the thing a
   goal is about touches something that is on fire. Catching fire counts as a
@@ -1093,6 +1093,58 @@ Profiles, turn-taking, install / offline and performance are the second.
 - **A thirteenth Science Lab experiment, What burns?**
 - **Not modelled:** fire needing air, smoke doing anything, heat rising, or
   anything exploding.
+
+**Real fluid (asked for after fire, in place of puddles that flow by rule)**
+
+- **Loose water is drops, not a shape.** Up to 900 small drops, each standing
+  for about 0.0125 m² of water, simulated with double density relaxation
+  (Clavet, Beaudoin and Poulin, 2005): each drop is nudged away from crowded
+  neighbours and towards sparse ones until the water is equally dense
+  everywhere. That is what makes it pour, slosh, run downhill and come to
+  rest level. The engine has no fluid of its own, so this is new code beside
+  it (`src/physics/fluid.ts`), stepped three times for every physics step.
+- **The static puddles of the step before are gone.** Meltwater is now real
+  drops, the same amount as the ice that made it, let go from the sides of
+  the ice. A wet floor is slippery wherever drops are, and a thing with
+  water on it does not catch fire and goes out if it was burning.
+- **Three ways to get water:** melting ice; a Tap behaviour (40 drops a
+  second along its arrow, optionally only while a signal is on); and a
+  "Loose water" behaviour, a drawing that is filled with drops when Play is
+  pressed. The earlier pool is renamed "Still water" and kept exactly as it
+  was, because World 5 and the floating experiment are built on it; loose
+  water that reaches a still pool is swallowed by it.
+- **How water acts on things, and a flaw found on the way.** At first
+  things were held up purely by drops pressing on them. Wood floated and
+  steel sank, but a block that plunged to the bottom of a tank stayed there,
+  because no drops could get underneath to lift it. So the two effects are
+  now separate. Moving water pushes by its motion: a wave carries a ball, a
+  falling stream turns a wheel. Still water lifts by Archimedes' rule, from
+  the water level read off the drops round the thing, which is exact (wood
+  floats 60% under) and cannot get stuck. Water never changes a thing's
+  speed by more than a set amount in one step, so the last sliver of a
+  melting block is not flung away.
+- **Drops collide with every solid shape,** fixed or moving, including
+  freehand ones, and pass through sensors, ropes and still pools. They feel
+  the page's gravity and any planet. They take no notice of wind, fans,
+  magnets, conveyors or one-way gates.
+- **Cost.** A full page of water in a tank takes about 3 ms a step on the
+  machine it was written on; a test fails if it takes more than 12.
+- **Limits, plainly.**
+  - The 900-drop limit means about 11 m² of water on a page. A tap stops
+    when it is reached.
+  - Water is slightly springy: a deep tank stands a few percent lower than
+    its drops' area says, and a splash can take ten seconds to go quiet.
+  - A gap narrower than about 0.4 m lets water through slowly and the two
+    sides do not quite level. Thin films cling instead of running freely.
+  - Water does not freeze, boil or evaporate, and temperature does nothing
+    to it. A heater does not dry a wet thing.
+  - Floating is only worked out where down is straight down the page: not
+    with sideways gravity, none, or round a planet.
+  - While looking back over a run, the water is not shown.
+- **A fourteenth Science Lab experiment, Flowing water.**
+- **Also changed:** the friction experiment puts the ice on the last ramp
+  and the melting experiment has a stop behind its heated block, because ice
+  now skates away on its own meltwater.
 
 ## 13. Risks
 

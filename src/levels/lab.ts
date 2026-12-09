@@ -111,7 +111,8 @@ export const EXPERIMENTS: Experiment[] = [
     why: 'Friction is the grip between two surfaces. Ice has almost none, so it slides away. Wood on wood grips a little, so it creeps. Rubber grips so well that this slope is not steep enough to move it.',
     measure: { velocity: true },
     follow: 'x-ice',
-    build: () => page([...onRamp('x-ice', 'ice', -9), ...onRamp('x-wood', 'wood', -3), ...onRamp('x-rubber', 'rubber', 3)]),
+    // The ice is on the last ramp, so that it and its meltwater run off away from the other two.
+    build: () => page([...onRamp('x-rubber', 'rubber', -9), ...onRamp('x-wood', 'wood', -3), ...onRamp('x-ice', 'ice', 3)]),
   },
   {
     id: 'bounce',
@@ -261,6 +262,8 @@ export const EXPERIMENTS: Experiment[] = [
       page([
         block('x-alone', 'ice', -8, 0.4, 0.4, 0.4),
         block('x-heated', 'ice', -2, 0.4, 0.4, 0.4),
+        // A stop, or the block would skate away from the heater on its own meltwater.
+        wall('x-stop', 'stone', -2.6, 0.2, 0.15, 0.2),
         wall('x-heater', 'steel', -1.1, 0.5, 0.3, 0.5, { color: '#d2553f', props: { role: 'heater' } }),
         wall('x-left', 'stone', 4.3, 1, 0.2, 1),
         wall('x-right', 'stone', 9.7, 1, 0.2, 1),
@@ -280,6 +283,22 @@ export const EXPERIMENTS: Experiment[] = [
         wall('x-heater', 'steel', 0, 0.15, 5, 0.15, { color: '#d2553f', props: { role: 'heater' } }),
         wall('x-shelf', 'steel', 0, 0.8, 5, 0.05),
         ...(['foam', 'cardboard', 'wood', 'stone', 'rubber', 'steel'] as const).map((m, i) => block(`x-${m}`, m, -4 + i * 1.6, 1.15, 0.3, 0.3)),
+      ]),
+  },
+  {
+    id: 'flow',
+    name: 'Flowing water',
+    question: 'All the water starts on the left of the wall, and there is a gap under it. Where will the water be when it stops moving?',
+    tries: ['Drop a stone block into one side. What happens to the level on the other?', 'Draw a tap (Special list) over the right-hand side and watch both sides.', 'Float a wooden block on it, then change it to steel.'],
+    why: 'Water runs downhill until there is no downhill left: until its surface is level. The two sides are joined under the wall, so deeper water on one side pushes through until both are the same depth. That is why the sea is level, and why water in a bent tube stands equally high in both arms.',
+    measure: {},
+    build: () =>
+      page([
+        wall('x-left', 'stone', -3.2, 1.5, 0.2, 1.5),
+        wall('x-right', 'stone', 3.2, 1.5, 0.2, 1.5),
+        wall('x-wall', 'stone', 0, 1.95, 0.15, 1.5),
+        wall('x-water', 'ice', -1.6, 1.2, 1.3, 1, { props: { role: 'liquid' } }),
+        block('x-boat', 'wood', -1.6, 2.6, 0.4, 0.2),
       ]),
   },
 ];

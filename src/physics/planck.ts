@@ -1,11 +1,13 @@
 import { AABB, Box, Chain, Circle, DistanceJoint, GearJoint, Polygon, PrismaticJoint, PulleyJoint, RevoluteJoint, RopeJoint, Vec2, WeldJoint, World, type Body, type Contact, type Shape } from 'planck';
 import { isSolidPiece } from '../geometry/decompose';
+import { bodyContains } from '../scene/edit';
 import { getMaterial } from '../materials/registry';
 import { bodyBounds } from '../scene/edit';
 import { SIGNALS, type AutoRule, type AutoTrigger, type BodyDef, type SceneDoc, type ShapeDef } from '../scene/schema';
 import type { BodyState, PartEvent, PhysicsWorld } from './adapter';
 import { polylineOutline } from './outline';
-import { burnable, flameWarmth, heaterWarmth, IGNITE_SECONDS, MELT_IN_WATER, MELT_RATE, meltedShape, melts, meltSpeed, PUDDLE_DEPTH, PUDDLE_MAX, ROOM, WET_FRICTION } from './melt';
+import { DROP_AREA, DROP_SPACING, Fluid } from './fluid';
+import { burnable, flameWarmth, heaterWarmth, IGNITE_SECONDS, MELT_IN_WATER, MELT_RATE, meltedShape, melts, meltSpeed, ROOM, WET_FRICTION } from './melt';
 import { shatter } from './shatter';
 
 /** Most loose pieces from broken things at once; past this, things stop breaking. */
@@ -114,12 +116,11 @@ export function clipToBox(points: [number, number][], box: { minX: number; minY:
   return { area: Math.abs(twice) / 2, cx: cx / (3 * twice), cy: cy / (3 * twice) };
 }
 
-/** Meltwater lying on something: where on it, and how much. */
-interface Puddle {
-  host: Body;
-  at: Vec2;
-  area: number;
-}
+/** How many drops a tap pours each second, and how fast they leave it (m/s). */
+export const TAP_RATE = 40;
+export const TAP_SPEED = 2.5;
+/** A thing counts as wet for this long after water last touched it (s). */
+const STAYS_WET = 0.5;
 
 interface Box2 {
   minX: number;
@@ -208,8 +209,13 @@ class PlanckWorld implements PhysicsWorld {
   private touches = new Map<string, number>();
   private gears = new Set<Body>();
   /** Ice that is melting: what it was to begin with, and how far its surface has melted back. */
-  private ice: { id: string; body: Body; whole: BodyDef; lost: number; shown: number; area: number; puddle: Puddle | null }[] = [];
-  private pools: Puddle[] = [];
+  private ice: { id: string; body: Body; whole: BodyDef; lost: number; shown: number; area: number; water: number }[] = [];
+  /** Loose water. */
+  private fluid = new Fluid();
+  private taps: { body: Body; def: BodyDef; at: Vec2; owed: number; poured: boolean }[] = [];
+  /** When water last touched each thing. */
+  private damp = new Map<Body, number>();
+  private seed = 12345;
   /** Things that can catch fire, and how long each has been hot enough to. */
   private tinder: { id: string; body: Body; hot: number }[] = [];
   /** Things on fire: what each was when it caught, and how far it has burnt back. */
@@ -274,7 +280,7 @@ class PlanckWorld implements PhysicsWorld {
       if (ra && (ra.a === fb.getBody() || ra.b === fb.getBody())) c.setEnabled(false);
       if (rb && (rb.a === fa.getBody() || rb.b === fa.getBody())) c.setEnabled(false);
       if (ra || rb) return;
-      if (this.pools.length) this.wetFloor(c);
+      if (this.fluid.count) this.wetFloor(c);
       // Meshed gears are held together by their teeth, not by rubbing rims.
       if (this.gears.has(fa.getBody()) && this.gears.has(fb.getBody())) return c.setEnabled(false);
       this.special(c, fa.getBody(), fb.getBody(), 1);
@@ -662,15 +668,6 @@ class PlanckWorld implements PhysicsWorld {
     return Math.hypot(Math.max(0, a.minX - b.maxX, b.minX - a.maxX), Math.max(0, a.minY - b.maxY, b.minY - a.maxY));
   }
 
-  /** Whether a body is standing in a puddle. */
-  private inPuddle(box: Box2): boolean {
-    return this.pools.some((p) => {
-      const at = p.host.getWorldPoint(p.at);
-      const half = Math.min(PUDDLE_MAX, p.area / PUDDLE_DEPTH) / 2;
-      return half > 0.1 && box.maxX > at.x - half && box.minX < at.x + half && Math.abs(box.minY - at.y) < 0.15;
-    });
-  }
-
   /**
    * Fire. Anything that burns catches once it has been hot enough for a moment, from a heater or from
    * something already burning beside it. What is burning shrinks until nothing is left, warms what is
@@ -693,7 +690,7 @@ class PlanckWorld implements PhysicsWorld {
         // Heat is felt at the nearest point of the thing, so a long plank catches at the end by the heater.
         for (const s of sources) warm += heaterWarmth(this.gap(box, s));
         for (const f of flames) warm += flameWarmth(this.gap(box, f));
-        const damp = (this.under.get(t.body) ?? 0) > 0.3 || this.inPuddle(box);
+        const damp = (this.under.get(t.body) ?? 0) > 0.3 || this.isDamp(t.body);
         t.hot = damp ? 0 : warm >= need ? t.hot + 6 * dt : Math.max(0, t.hot - 6 * dt);
         if (t.hot >= IGNITE_SECONDS) caught.push(t);
       }
@@ -707,7 +704,7 @@ class PlanckWorld implements PhysicsWorld {
     const gone: typeof this.fires = [];
     for (const f of this.fires) {
       // Water puts it out; what is left can catch again later.
-      if ((this.under.get(f.body) ?? 0) > 0.3) {
+      if ((this.under.get(f.body) ?? 0) > 0.3 || this.isDamp(f.body)) {
         this.fires = this.fires.filter((x) => x !== f);
         this.tinder.push({ id: f.id, body: f.body, hot: 0 });
         continue;
@@ -779,7 +776,10 @@ class PlanckWorld implements PhysicsWorld {
     const gone: string[] = [];
     for (const m of this.ice) {
       const c = m.body.getWorldCenter();
-      const wet = this.under.get(m.body) ?? 0;
+      // Standing water melts it fastest; being splashed by loose water, somewhat faster.
+      const pool = this.under.get(m.body) ?? 0;
+      // (Its own trickle of meltwater does not count: it takes a good many drops at once to be "in water".)
+      const wet = Math.max(pool, Math.min(1, Math.max(0, ((this.fluid.touched.get(m.body) ?? 0) - 8) / 16)));
       m.lost += MELT_RATE * dt * meltSpeed(this.warmth(c.x, c.y)) * (1 + (MELT_IN_WATER - 1) * wet);
       if (m.lost - m.shown < 0.0015) continue;
       m.shown = m.lost;
@@ -787,7 +787,7 @@ class PlanckWorld implements PhysicsWorld {
       const left = meltedShape(m.whole, m.lost);
       if (!left) {
         // The last sliver turns to water too.
-        if (wet < 0.3) this.drip(m, before);
+        if (pool < 0.3) this.spill(m, before);
         gone.push(m.id);
         continue;
       }
@@ -800,8 +800,8 @@ class PlanckWorld implements PhysicsWorld {
       m.body.setAwake(true);
       this.defs.set(m.id, now);
       this.melted.push({ id: m.id, now });
-      // Meltwater from ice that is itself in water just joins the water.
-      if (wet < 0.3) this.drip(m, Math.max(0, before - after));
+      // Meltwater from ice that is in a pool just joins the pool.
+      if (pool < 0.3) this.spill(m, Math.max(0, before - after));
     }
     for (const id of gone) {
       this.remove(id);
@@ -810,67 +810,135 @@ class PlanckWorld implements PhysicsWorld {
     }
   }
 
-  /** Meltwater falls from a piece of ice and gathers in a puddle on the first level thing below it. On a slope, or with nothing below, it runs away. */
-  private drip(m: { body: Body; puddle: Puddle | null }, water: number): void {
-    if (water <= 0 || this.gravity.length() === 0) return;
-    if (!m.puddle) {
-      const from = m.body.getWorldCenter();
-      const down = new Vec2(this.gravity.x / this.gravity.length(), this.gravity.y / this.gravity.length());
-      let best: { host: Body; point: Vec2; normal: Vec2; fraction: number } | null = null;
-      this.world.rayCast(from, new Vec2(from.x + down.x * 40, from.y + down.y * 40), (fixture, point, normal, fraction) => {
-        const host = fixture.getBody();
-        // Through the ice itself, ropes, sensors, and other ice (their water falls with this).
-        const what = this.info.get(host);
-        // Water it falls into takes it: no puddle. Otherwise through the ice itself, ropes, sensors, and other ice (their water falls with this).
-        if (what?.props?.role !== 'water' && (host === m.body || fixture.isSensor() || fixture.getUserData() || what?.material === 'ice')) return -1;
-        best = { host, point: point.clone(), normal: normal.clone(), fraction };
-        return fraction;
-      });
-      const hit = best as { host: Body; point: Vec2; normal: Vec2 } | null;
-      // Water only lies on what is nearly level.
-      if (!hit || this.info.get(hit.host)?.props?.role === 'water' || -(hit.normal.x * down.x + hit.normal.y * down.y) < 0.94) return;
-      // Join a puddle that is already there, if this one would lie in it.
-      const near = this.pools.find((p) => p.host === hit.host && Vec2.distance(p.host.getWorldPoint(p.at), hit.point) < Math.max(0.4, p.area / PUDDLE_DEPTH / 2));
-      m.puddle = near ?? { host: hit.host, at: hit.host.getLocalPoint(hit.point), area: 0 };
-      if (!near) this.pools.push(m.puddle);
-    }
-    m.puddle.area += water;
-    // Puddles that have spread into each other are one puddle.
-    const mine = m.puddle;
-    const half = (p: Puddle) => Math.min(PUDDLE_MAX, p.area / PUDDLE_DEPTH) / 2;
-    for (const other of this.pools) {
-      if (other === mine || other.host !== mine.host || Math.abs(other.at.y - mine.at.y) > 0.1 || Math.abs(other.at.x - mine.at.x) > half(other) + half(mine)) continue;
-      // The middle of the two, weighted by how much water each had.
-      mine.at = new Vec2((mine.at.x * mine.area + other.at.x * other.area) / (mine.area + other.area), mine.at.y);
-      mine.area += other.area;
-      for (const ice of this.ice) if (ice.puddle === other) ice.puddle = mine;
-      this.pools = this.pools.filter((p) => p !== other);
-      break;
+  private random(): number {
+    this.seed = (this.seed * 16807) % 2147483647;
+    return this.seed / 2147483647;
+  }
+
+  /** Ice turns into the same amount of loose water, let go from under it a drop at a time. */
+  private spill(m: { body: Body; water: number }, area: number): void {
+    m.water += area;
+    if (m.water < DROP_AREA) return;
+    const box = this.boxOf(m.body);
+    const still = this.gravity.length() === 0;
+    const down = still ? new Vec2(0, 0) : new Vec2(this.gravity.x / this.gravity.length(), this.gravity.y / this.gravity.length());
+    const v = m.body.getLinearVelocity();
+    while (m.water >= DROP_AREA) {
+      m.water -= DROP_AREA;
+      // It runs off the sides, low down (anywhere down the sides with no gravity): never from inside or underneath,
+      // where the new drop would have to shove the ice aside to make room for itself.
+      const t = this.random();
+      const x = this.random() < 0.5 ? box.minX - 0.07 : box.maxX + 0.07;
+      const y = still ? box.minY + (box.maxY - box.minY) * t : down.y <= 0 ? box.minY + 0.06 + t * 0.1 : box.maxY - 0.06 - t * 0.1;
+      this.fluid.add(x, y, v.x, v.y);
     }
   }
 
-  puddles(): { x: number; y: number; width: number; angle: number }[] {
-    return this.pools.map((p) => {
-      const at = p.host.getWorldPoint(p.at);
-      return { x: at.x, y: at.y, width: Math.min(PUDDLE_MAX, p.area / PUDDLE_DEPTH), angle: p.host.getAngle() };
-    });
-  }
-
-  /** A wet floor is slippery: where a thing touches a puddle's floor inside the puddle, there is hardly any grip. */
-  private wetFloor(c: Contact): void {
-    const a = c.getFixtureA();
-    const b = c.getFixtureB();
-    const fa = a.getFriction();
-    const fb = b.getFriction();
-    let grip = Math.min(fa, fb) < SLIPPERY ? Math.min(fa, fb) : Math.sqrt(fa * fb);
-    const point = c.getWorldManifold(null)?.points[0];
-    if (point) {
-      for (const p of this.pools) {
-        if (p.host !== a.getBody() && p.host !== b.getBody()) continue;
-        const local = p.host.getLocalPoint(point);
-        if (Math.abs(local.x - p.at.x) <= Math.min(PUDDLE_MAX, p.area / PUDDLE_DEPTH) / 2 && Math.abs(local.y - p.at.y) < 0.12) grip = Math.min(grip, WET_FRICTION);
+  /** Fill a drawing with drops of loose water. */
+  private pour(def: BodyDef): void {
+    const pose = def.pose;
+    const bb = bodyBounds(def, pose);
+    let row = 0;
+    let any = false;
+    for (let y = bb.minY + DROP_SPACING / 2; y < bb.maxY; y += DROP_SPACING * 0.866, row++) {
+      for (let x = bb.minX + DROP_SPACING / 2 + (row % 2 ? DROP_SPACING / 2 : 0); x < bb.maxX; x += DROP_SPACING) {
+        if (bodyContains(def, pose, [x, y]) && this.fluid.add(x, y)) any = true;
       }
     }
+    if (any) this.events.push({ kind: 'pour', body: def.id });
+  }
+
+  /** Taps pour while they are on. */
+  private runTaps(dt: number): void {
+    for (const t of this.taps) {
+      const signal = t.def.props?.signal;
+      if (signal !== undefined && !this.on[signal]) continue;
+      t.owed += TAP_RATE * dt;
+      const d = this.arrow(t.body, t.def);
+      const bb = bodyBounds(t.def);
+      const level = (t.def.props?.dir ?? 0) % 2 === 0;
+      const along = (level ? bb.maxX - bb.minX : bb.maxY - bb.minY) / 2;
+      const across = (level ? bb.maxY - bb.minY : bb.maxX - bb.minX) / 2;
+      const from = t.body.getWorldPoint(t.at);
+      const v = t.body.getLinearVelocity();
+      while (t.owed >= 1) {
+        t.owed -= 1;
+        const side = (this.random() - 0.5) * Math.max(0.06, across * 1.2);
+        const out = along + 0.07 + this.random() * 0.05;
+        if (!this.fluid.add(from.x + d.x * out - d.y * side, from.y + d.y * out + d.x * side, v.x + d.x * TAP_SPEED, v.y + d.y * TAP_SPEED)) break;
+        if (!t.poured) this.events.push({ kind: 'pour', body: t.def.id });
+        t.poured = true;
+      }
+    }
+  }
+
+  private isDamp(body: Body): boolean {
+    return this.time - (this.damp.get(body) ?? -9) < STAYS_WET;
+  }
+
+  /** Move the loose water on, and see what it wet, what pool took it and what fell out of the world. */
+  private runWater(dt: number): void {
+    this.runTaps(dt);
+    if (this.fluid.count === 0) return;
+    const pulls = this.planets.map((pl) => {
+      const from = pl.body.getWorldPoint(pl.at);
+      return { x: from.x, y: from.y, mu: pl.mu, near: 0.6 * Math.sqrt(pl.mu / PLANET_PULL / Math.PI), reach: Math.sqrt(pl.mu / PLANET_FAINT) };
+    });
+    // Water goes through sensors and ropes, and through pools, which swallow it below.
+    this.fluid.step(dt, this.world, this.gravity.x, this.gravity.y, pulls, (f) => !f.isSensor() && !f.getUserData());
+    for (const [body, n] of this.fluid.touched) {
+      if (n >= 2) this.damp.set(body, this.time);
+      if (n >= 3 && body.isDynamic()) this.floatLoose(body);
+    }
+    const pools = this.waters.map((w) => w.box);
+    const floor = this.floor;
+    this.fluid.removeWhere((x, y) => y < floor || pools.some((b) => x > b.minX && x < b.maxX && y > b.minY && y < b.maxY));
+  }
+
+  /**
+   * Loose water holds a thing up as a pool does: by the weight of the water it pushes aside. The
+   * water's level is read from the drops round the thing, and the part of it below that level is lifted.
+   * This is only done where "down" is straight down the page.
+   */
+  private floatLoose(body: Body): void {
+    if (Math.abs(this.gravity.x) > 0.01 || this.gravity.y >= 0) return;
+    const box = this.boxOf(body);
+    // Water beside the thing shows the level best; failing that, water over and under it.
+    const reach = 0.45;
+    const level = this.fluid.levelIn(box.minX - reach, box.maxX + reach, box.minY - 0.3, box.maxY + 3, 5);
+    if (level === null || level <= box.minY) return;
+    const under = { minX: -Infinity, maxX: Infinity, minY: -Infinity, maxY: level };
+    let wet = 0;
+    let total = 0;
+    const md = { mass: 0, center: new Vec2(), I: 0 };
+    for (let f = body.getFixtureList(); f; f = f.getNext()) {
+      const shape = f.getShape();
+      shape.computeMass(md, 1);
+      total += md.mass;
+      const part = clipToBox(this.outline(body, shape), under);
+      if (part.area <= 1e-6) continue;
+      wet += part.area;
+      body.applyForce(new Vec2(0, -this.gravity.y * WATER_DENSITY * part.area), new Vec2(part.cx, part.cy), true);
+    }
+    if (wet <= 0) return;
+    const share = Math.min(1, wet / Math.max(total, 1e-6));
+    const v = body.getLinearVelocity();
+    const drag = WATER_DRAG * share;
+    body.applyForceToCenter(new Vec2(-v.x * drag * body.getMass() * 0.3, -v.y * drag * body.getMass()), true);
+    body.applyTorque(-body.getAngularVelocity() * drag * body.getInertia(), true);
+  }
+
+  drops(): { count: number; x: Float32Array; y: Float32Array } {
+    return { count: this.fluid.count, x: this.fluid.x, y: this.fluid.y };
+  }
+
+  /** A wet floor is slippery: where two things touch with water round the place, there is hardly any grip. */
+  private wetFloor(c: Contact): void {
+    const fa = c.getFixtureA().getFriction();
+    const fb = c.getFixtureB().getFriction();
+    let grip = Math.min(fa, fb) < SLIPPERY ? Math.min(fa, fb) : Math.sqrt(fa * fb);
+    const point = c.getWorldManifold(null)?.points[0];
+    if (point && this.fluid.near(point.x, point.y, 0.2) >= 2) grip = Math.min(grip, WET_FRICTION);
     c.setFriction(grip);
   }
 
@@ -896,10 +964,10 @@ class PlanckWorld implements PhysicsWorld {
     });
     const area = this.shape(body, def);
     if (burnable(def, getMaterial(def.material).ignites)) this.tinder.push({ id: def.id, body, hot: 0 });
-    if (melts(def)) this.ice.push({ id: def.id, body, whole: def, lost: 0, shown: 0, area, puddle: null });
+    if (melts(def)) this.ice.push({ id: def.id, body, whole: def, lost: 0, shown: 0, area, water: 0 });
     if (def.shapes.every((sh) => sh.type === 'circle')) this.round.add(body);
     if (role === 'gear' && def.shapes[0]?.type === 'circle') this.gears.add(body);
-    if (role === 'fan' || role === 'magnet' || role === 'water' || role === 'planet' || role === 'heater') {
+    if (role === 'fan' || role === 'magnet' || role === 'water' || role === 'planet' || role === 'heater' || role === 'tap') {
       const bb = bodyBounds(def);
       const at = new Vec2((bb.minX + bb.maxX) / 2, (bb.minY + bb.maxY) / 2);
       // A fan's stream is as wide as the fan is across its arrow.
@@ -907,6 +975,7 @@ class PlanckWorld implements PhysicsWorld {
       if (role === 'fan') this.fans.push({ body, def, at, half: Math.max(0.4, across / 2) });
       else if (role === 'magnet') this.magnets.push({ body, at });
       else if (role === 'heater') this.heaters.push({ body, def, at });
+      else if (role === 'tap') this.taps.push({ body, def, at, owed: 0, poured: false });
       else if (role === 'planet') this.planets.push({ body, at, mu: PLANET_PULL * Math.max(area, 0.01) });
       else {
         const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
@@ -932,6 +1001,11 @@ class PlanckWorld implements PhysicsWorld {
   add(def: BodyDef): void {
     // Decoration is not part of the physics, except as a sensor, which only watches.
     const watches = def.props?.role === 'sensor' || def.props?.role === 'water';
+    if (def.props?.role === 'liquid') {
+      // Loose water is not a body: the drawing is filled with drops, which are then on their own.
+      this.pour(def);
+      return;
+    }
     if (def.kind === 'decor' && def.props?.role === 'timer') {
       // A timer that is only a picture still keeps time.
       if (!this.timers.some((t) => t.id === def.id)) this.timers.push({ id: def.id, at: this.time + (def.props.seconds ?? 2), signal: def.props.signal ?? 0 });
@@ -961,12 +1035,11 @@ class PlanckWorld implements PhysicsWorld {
     this.round.delete(b);
     this.ice = this.ice.filter((m) => m.body !== b);
     this.heaters = this.heaters.filter((h) => h.body !== b);
+    this.taps = this.taps.filter((t) => t.body !== b);
+    this.damp.delete(b);
     this.tinder = this.tinder.filter((t) => t.body !== b);
     this.fires = this.fires.filter((f) => f.body !== b);
     this.marks = this.marks.filter((k) => k.host !== b);
-    // A puddle goes with the thing it was lying on.
-    this.pools = this.pools.filter((p) => p.host !== b);
-    for (const m of this.ice) if (m.puddle?.host === b) m.puddle = null;
     this.gears.delete(b);
     this.wet.delete(b);
     this.under.delete(b);
@@ -1002,6 +1075,7 @@ class PlanckWorld implements PhysicsWorld {
     this.knocks.clear();
     this.runPistons();
     this.applyForces();
+    this.runWater(dt);
     this.world.step(dt, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
     this.afterStep(dt);
     this.melt(dt);

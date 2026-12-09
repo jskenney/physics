@@ -292,7 +292,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
           </div>
           <p class="note" id="values" hidden></p>
           <p class="note" id="fire-note" hidden></p>
-          <p class="note" id="ice-note" hidden>Ice melts once you press Play: a thin line in a few seconds, a thick block in a minute or so. It goes faster in water, near a heater and on a warmer page, and leaves a slippery puddle. Reset brings it back.</p>
+          <p class="note" id="ice-note" hidden>Ice melts once you press Play: a thin line in a few seconds, a thick block in a minute or so. It goes faster in water, near a heater and on a warmer page, and turns into real water that runs away. Reset brings it back.</p>
           <h3>Colour</h3>
           <div class="group colors" role="group" aria-label="Colour">
             <button type="button" class="dot auto" data-color="" title="Use the material's colour" aria-pressed="false">A</button>

@@ -17,6 +17,7 @@ export const HAPPENINGS = {
   rule: 'an automation rule acted',
   melt: 'some ice melted away',
   burn: 'something caught fire',
+  pour: 'water poured',
 } as const;
 export type Happening = keyof typeof HAPPENINGS;
 

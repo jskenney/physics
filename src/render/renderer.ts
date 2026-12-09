@@ -7,7 +7,8 @@ import type { Camera } from '../input/camera';
 import { getMaterial } from '../materials/registry';
 import { HEATER_REACH } from '../physics/melt';
 import { FAN_RANGE } from '../physics/planck';
-import { jointEnds, selectionBounds, toLocal, toWorld } from '../scene/edit';
+import { bodyContains, jointEnds, selectionBounds, toLocal, toWorld } from '../scene/edit';
+import { DROP_SPACING } from '../physics/fluid';
 import type { BodyDef, GoalDef, Pose, SceneDoc, ShapeDef, Vec } from '../scene/schema';
 import { selectionHandles, type Overlay } from '../tools/tools';
 import { paintSprite, type Sprite } from './crayon';
@@ -48,8 +49,8 @@ export interface Frame {
   area?: { minX: number; minY: number; maxX: number; maxY: number } | null;
   /** Measurements to draw over the page. */
   measure?: MeasureView | null;
-  /** Puddles of meltwater. */
-  puddles?: { x: number; y: number; width: number; angle: number }[];
+  /** Loose water: the first `count` entries of each list are drops. */
+  drops?: { count: number; x: Float32Array; y: Float32Array } | null;
   /** Ice that has begun to melt in this run (null once it has melted away), for the drips under it. */
   melting?: Map<string, BodyDef | null> | null;
   /** What is on fire. */
@@ -115,6 +116,10 @@ export class Renderer {
   /** High contrast: heavier lines for parts and goals. */
   private bold = 1;
   private sprites = new WeakMap<ShapeDef[], Map<string, Sprite>>();
+  /** A second sheet that loose water is painted on, so that drops run together into one body of water. */
+  private wetSheet: HTMLCanvasElement | null = null;
+  /** Where the drops of a drawing of loose water will start, in its own frame, worked out once per drawing. */
+  private fills = new WeakMap<ShapeDef[], Vec[]>();
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -190,6 +195,8 @@ export class Renderer {
         this.drawWater(body, pose, f);
         continue;
       }
+      // Loose water is drawn as the drops it will be; once running, it is the drops themselves.
+      if (body.props?.role === 'liquid') continue;
       const sprite = this.spriteFor(body, budget);
       const b = sprite.box;
       const reach = Math.hypot(Math.max(-b.minX, b.maxX), Math.max(-b.minY, b.maxY));
@@ -263,6 +270,7 @@ export class Renderer {
     }
 
     this.drawWet(f);
+    this.drawDrops(f);
     this.drawJoints(f);
     this.drawGoals(f);
     this.drawFire(f);
@@ -300,26 +308,10 @@ export class Renderer {
     ctx.restore();
   }
 
-  /** Puddles of meltwater, the drips falling from ice that is melting, and the glow of each heater that is on. */
+  /** Scorch marks, the drips falling from ice that is melting, and the glow of each heater that is on. */
   private drawWet(f: Frame): void {
     const { ctx } = this;
     const px = 1 / this.camera.zoom;
-    for (const p of f.puddles ?? []) {
-      if (p.width < 0.05) continue;
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.angle);
-      // A low dome of water with a bright edge, so it reads as wet by shape as well as colour.
-      ctx.beginPath();
-      ctx.ellipse(0, 0, p.width / 2, Math.min(0.09, 0.03 + p.width * 0.02), 0, Math.PI, 0, true);
-      ctx.closePath();
-      ctx.fillStyle = `rgba(${WATER}, 0.5)`;
-      ctx.fill();
-      ctx.strokeStyle = `rgba(${WATER}, 0.95)`;
-      ctx.lineWidth = 2 * px * this.bold;
-      ctx.stroke();
-      ctx.restore();
-    }
     for (const k of f.scorches ?? []) {
       // What a fire leaves: a dark smudge and a few flecks of ash.
       ctx.save();
@@ -375,6 +367,68 @@ export class Renderer {
       }
       ctx.restore();
     }
+  }
+
+  /**
+   * Loose water. Every drop is painted as a solid disc on a sheet of its own, and the sheet is then
+   * laid over the page a little see-through: where drops touch they read as one piece of water.
+   */
+  private drawDrops(f: Frame): void {
+    const { ctx, camera: cam } = this;
+    const live = f.drops && f.drops.count > 0;
+    const still = !f.signals ? f.doc.bodies.filter((b) => b.props?.role === 'liquid') : [];
+    if (!live && still.length === 0) return;
+    const sheet = (this.wetSheet ??= document.createElement('canvas'));
+    if (sheet.width !== this.canvas.width || sheet.height !== this.canvas.height) {
+      sheet.width = this.canvas.width;
+      sheet.height = this.canvas.height;
+    }
+    const g = sheet.getContext('2d')!;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, sheet.width, sheet.height);
+    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    g.translate(cam.width / 2, cam.height / 2);
+    g.scale(cam.zoom, -cam.zoom);
+    g.translate(-cam.x, -cam.y);
+    g.fillStyle = `rgb(${WATER})`;
+    const r = DROP_SPACING * 0.78;
+    g.beginPath();
+    if (live) {
+      const d = f.drops!;
+      for (let i = 0; i < d.count; i++) {
+        g.moveTo(d.x[i]! + r, d.y[i]!);
+        g.arc(d.x[i]!, d.y[i]!, r, 0, Math.PI * 2);
+      }
+    }
+    for (const body of still) {
+      let spots = this.fills.get(body.shapes);
+      if (!spots) {
+        // The same honeycomb the physics fills it with.
+        spots = [];
+        const zero = { x: 0, y: 0, angle: 0 };
+        const bb = bodyBounds(body);
+        let row = 0;
+        for (let y = bb.minY + DROP_SPACING / 2; y < bb.maxY && spots.length < 900; y += DROP_SPACING * 0.866, row++) {
+          for (let x = bb.minX + DROP_SPACING / 2 + (row % 2 ? DROP_SPACING / 2 : 0); x < bb.maxX; x += DROP_SPACING) if (bodyContains(body, zero, [x, y])) spots.push([x, y]);
+        }
+        this.fills.set(body.shapes, spots);
+      }
+      const pose = body.pose;
+      const c = Math.cos(pose.angle);
+      const sn = Math.sin(pose.angle);
+      for (const [lx, ly] of spots) {
+        const x = pose.x + lx * c - ly * sn;
+        const y = pose.y + lx * sn + ly * c;
+        g.moveTo(x + r, y);
+        g.arc(x, y, r, 0, Math.PI * 2);
+      }
+    }
+    g.fill();
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 0.6;
+    ctx.drawImage(sheet, 0, 0);
+    ctx.restore();
   }
 
   /** Cartoon flames on whatever is burning, with a little smoke. Drawn over the objects. */
@@ -641,7 +695,7 @@ export class Renderer {
       const role = body.props?.role;
       if (!role) continue;
       const info = roleInfo(role);
-      if ((role === 'water' && f.signals) || role === 'gear') continue;
+      if (((role === 'water' || role === 'liquid') && f.signals) || role === 'gear') continue;
       if (role === 'planet') {
         // Faint rings round a planet: where its pull is half, and a tenth, of Earth's.
         const mu = (9.8 / Math.PI) * Math.max(0.01, (bodyBounds(body).maxX - bodyBounds(body).minX) * (bodyBounds(body).maxY - bodyBounds(body).minY) * (body.shapes[0]?.type === 'circle' ? Math.PI / 4 : 1));
@@ -706,7 +760,7 @@ export class Renderer {
         ctx.font = '700 12px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(info.signal ? SIGNAL_NAMES[signal]! : role === 'hazard' ? '!' : role === 'magnet' ? 'N' : role === 'water' ? '~' : role === 'planet' ? '●' : role === 'heater' ? '♨' : '≈', 0, 1);
+        ctx.fillText(info.signal ? SIGNAL_NAMES[signal]! : role === 'hazard' ? '!' : role === 'magnet' ? 'N' : role === 'water' || role === 'liquid' ? '~' : role === 'planet' ? '●' : role === 'heater' ? '♨' : '≈', 0, 1);
       }
       ctx.restore();
       if (f.signals) continue;

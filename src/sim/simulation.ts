@@ -144,9 +144,9 @@ export class Simulation {
     return this.live ? this.world.scorches() : [];
   }
 
-  /** Puddles of meltwater, where they lie now. */
-  puddles() {
-    return this.live ? this.world.puddles() : [];
+  /** Loose water, drop by drop. None is shown until the simulation has started. */
+  drops(): { count: number; x: Float32Array; y: Float32Array } | null {
+    return this.live ? this.world.drops() : null;
   }
 
   /** How warm it is at a point (degrees Fahrenheit). */

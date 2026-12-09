@@ -135,7 +135,7 @@ const allOf = (p: Progress, order: string[], world: string) => {
 const solvedCount = (p: Progress, order: string[]) => order.filter((id) => p.levels[id]).length;
 
 /** How many challenges each stand-alone set has, by the first part of their ids. */
-export const CHALLENGES = { 'inv-': 3, 'eng-': 4, 'res-': 3, 'chain-': 3, 'lab-': 13 } as const;
+export const CHALLENGES = { 'inv-': 3, 'eng-': 4, 'res-': 3, 'chain-': 3, 'lab-': 14 } as const;
 /** How many Inventor Workshop challenges there are. */
 export const INVENTIONS = CHALLENGES['inv-'];
 const finished = (p: Progress, prefix: keyof typeof CHALLENGES) => p.inventions.filter((id) => id.startsWith(prefix)).length >= CHALLENGES[prefix];

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EXPERIMENTS, experiment, PENDULUM_LENGTHS } from '../src/levels/lab';
+import { DROP_AREA } from '../src/physics/fluid';
 import { createPlanckWorld } from '../src/physics/planck';
 import { updateBodies } from '../src/scene/edit';
 import { parseScene, serializeScene, validateScene, type SceneDoc } from '../src/scene/schema';
@@ -19,7 +20,7 @@ const setMaterial = (doc: SceneDoc, id: string, material: string) => updateBodie
 
 describe('every experiment', () => {
   it('is a valid scene that survives saving, with a question, things to try and an explanation', () => {
-    expect(EXPERIMENTS.length).toBe(13);
+    expect(EXPERIMENTS.length).toBe(14);
     expect(new Set(EXPERIMENTS.map((e) => e.id)).size).toBe(EXPERIMENTS.length);
     for (const e of EXPERIMENTS) {
       const doc = e.build();
@@ -190,12 +191,25 @@ describe('what each experiment shows', () => {
     expect(gone['x-heated']).toBeLessThan(gone['x-wet']! - 3);
     expect(gone['x-wet']).toBeLessThan(gone['x-alone']! - 20);
     expect(gone['x-alone']).toBeGreaterThan(55);
-    // The two on dry ground left puddles; the one in the water did not.
-    expect(sim.puddles().length).toBe(2);
+    // The two on dry ground turned into loose water, 0.64 m² of it each; the one in the pool just joined the pool.
+    const drops = sim.drops()!.count;
+    expect(drops).toBeGreaterThan((2 * 0.64) / DROP_AREA - 6);
+    expect(drops).toBeLessThan((2 * 0.64) / DROP_AREA + 6);
     const cold = run(withWorld(build('melt'), { temperature: 20 }), 40);
     expect(cold.melted.has('x-alone')).toBe(false);
     expect(cold.melted.has('x-wet')).toBe(false);
     expect(cold.melted.get('x-heated')).toBeNull();
+  });
+  it('flow: the water ends up the same depth on both sides of the wall, with the boat afloat on it', { timeout: 30000 }, () => {
+    const sim = run(build('flow'), 25);
+    const d = sim.drops()!;
+    let left = 0;
+    for (let i = 0; i < d.count; i++) if (d.x[i]! < 0) left++;
+    expect(d.count).toBeGreaterThan(350);
+    expect(Math.abs(left - (d.count - left))).toBeLessThan(d.count * 0.12);
+    // About 5.2 m² of water in a tank 6 m wide: the boat rides near 0.9 m up, not on the floor.
+    expect(sim.state('x-boat')!.y).toBeGreaterThan(0.6);
+    expect(sim.state('x-boat')!.y).toBeLessThan(1.3);
   });
   it('moon: weaker gravity means a higher and longer throw; with none the ball never comes back', () => {
     const top = (g: number) => {

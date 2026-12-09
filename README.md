@@ -59,16 +59,25 @@ whatever stood on it comes down. How fast depends on how warm it is. Every
 free page has a temperature (66 °F unless changed; Freezing, Cold, Room, Warm
 or Hot), and nothing melts at or below freezing. A heater, in the Special
 list, warms what is near it and melts ice even on a freezing page. Ice also
-melts faster in water. The meltwater gathers in a puddle under the ice, and a
-wet floor is slippery. Reset brings the ice back. Ice that is part of a
-puzzle's own scenery stays frozen.
+melts faster in water. The ice turns into the same amount of real water,
+which runs away. Reset brings the ice back. Ice that is part of a puzzle's
+own scenery stays frozen.
+
+**Flowing water.** Loose water is made of drops that pour, slosh, run
+downhill, fall off edges, gather in dips and find their own level. It comes
+from melting ice, from a Tap (Special list), or from a drawing marked "Loose
+water", which turns into water when Play is pressed. Wood floats in it and
+stone sinks, a wave carries things along, falling water turns a wheel, a wet
+floor is slippery, and water puts out fire. A page holds up to 900 drops,
+about 11 square metres of water. "Still water", the calm pool from before, is
+still there, and swallows loose water that reaches it.
 
 **Fire.** Wood, rubber, foam and cardboard that you draw can catch fire.
 Each catches when it has been hot enough for a moment (foam and cardboard
 easily, wood less so, rubber least), which only a heater or another fire can
 do. A burning thing shrinks to nothing, leaves a scorch mark, lets go of
 whatever was joined to it, and lights what is touching or very near it.
-Water puts fire out, and standing in a puddle keeps a thing from catching.
+Water puts fire out, and a thing that is wet does not catch.
 In a puzzle, the attempt fails if the thing that must reach the goal touches
 fire. A puzzle's own scenery never burns.
 
@@ -84,9 +93,10 @@ from the bottom of the properties panel. When a run is paused, a slider winds
 the picture back over its last 30 seconds. This is for looking only: Play
 always carries on from where the run had got to.
 
-**Science Lab.** Thirteen prepared experiments, each with a question, things
+**Science Lab.** Fourteen prepared experiments, each with a question, things
 to try and an explanation: falling, friction, bouncing, pendulums, balance,
-floating, magnets, wind, thrust, gravity, orbits, melting and burning. Everything in them can be
+floating, magnets, wind, thrust, gravity, orbits, melting, burning and
+flowing water. Everything in them can be
 changed and run again.
 
 **Adventure.** 51 puzzles in eight worlds: Doodle Meadows (drawing, gravity

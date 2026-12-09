@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { heaterWarmth, HEATER_REACH, MELT_IN_WATER, MELT_RATE, meltedShape, melts, meltSpeed, PUDDLE_DEPTH, PUDDLE_MAX } from '../src/physics/melt';
+import { DROP_AREA } from '../src/physics/fluid';
+import { heaterWarmth, HEATER_REACH, MELT_IN_WATER, MELT_RATE, meltedShape, melts, meltSpeed } from '../src/physics/melt';
 import { createPlanckWorld } from '../src/physics/planck';
 import { emptyScene, parseScene, serializeScene, validateScene, type BodyDef, type SceneDoc } from '../src/scene/schema';
 import { Simulation, STEP } from '../src/sim/simulation';
@@ -158,6 +159,7 @@ describe('temperature', () => {
 
 describe('heater', () => {
   const heater = (x: number, rest: Partial<BodyDef> = {}) => box('heater', x, 0.5, 0.3, 0.5, { kind: 'fixed', material: 'steel', props: { role: 'heater' }, ...rest });
+  const stop = box('stop', 1.5, 0.2, 0.15, 0.2, { kind: 'fixed', material: 'stone' });
   it('warms what is near, most right beside it and not at all beyond its reach', () => {
     expect(heaterWarmth(0)).toBe(150);
     expect(heaterWarmth(HEATER_REACH / 2)).toBeCloseTo(37.5, 6);
@@ -174,13 +176,14 @@ describe('heater', () => {
     expect(sim.state('far')).toBeDefined();
   });
   it('melts ice on a freezing page, where nothing else would', () => {
-    const sim = run(scene([ground, heater(0), box('near', 1, 0.3, 0.3, 0.3), box('far', 9, 0.3, 0.3, 0.3)], { temperature: 20 }), 30);
+    // (A stop behind the near block: ice skates off on its own meltwater otherwise.)
+    const sim = run(scene([ground, heater(0), stop, box('near', 1, 0.3, 0.3, 0.3), box('far', 9, 0.3, 0.3, 0.3)], { temperature: 20 }), 30);
     expect(sim.melted.get('near')).toBeNull();
     expect(sim.melted.has('far')).toBe(false);
   });
   it('told to work on a signal, it warms nothing until the signal is on', () => {
     const timer = box('t', -9, 6, 0.2, 0.2, { kind: 'fixed', material: 'wood', props: { role: 'timer', signal: 1, seconds: 5 } });
-    const doc = scene([ground, timer, heater(0, { props: { role: 'heater', signal: 1 } }), box('ice', 1, 0.3, 0.3, 0.3)], { temperature: 20 });
+    const doc = scene([ground, timer, stop, heater(0, { props: { role: 'heater', signal: 1 } }), box('ice', 1, 0.3, 0.3, 0.3)], { temperature: 20 });
     expect(run(doc, 4.5).melted.size).toBe(0);
     expect(run(doc, 30).melted.get('ice')).toBeNull();
   });
@@ -190,60 +193,66 @@ describe('heater', () => {
   });
 });
 
-describe('puddles', () => {
-  it('all the water that melts lies in a puddle under the ice, and stays when the ice has gone', () => {
+describe('meltwater', () => {
+  const water = (sim: Simulation) => {
+    const d = sim.drops()!;
+    const xs = [...d.x.subarray(0, d.count)];
+    const ys = [...d.y.subarray(0, d.count)];
+    return { count: d.count, xs, ys, minX: Math.min(...xs), maxX: Math.max(...xs), top: Math.max(...ys), bottom: Math.min(...ys) };
+  };
+  it('ice turns into the same amount of water, which stays when the ice has gone', () => {
     const sim = run(scene([ground, box('ice', 2, 0.3, 0.3, 0.3)]), 60);
     expect(sim.state('ice')).toBeUndefined();
-    const pools = sim.puddles();
-    expect(pools).toHaveLength(1);
-    expect(pools[0]!.x).toBeCloseTo(2, 1);
-    expect(pools[0]!.y).toBeCloseTo(0, 2);
-    // 0.36 m² of ice, lying 3 cm deep, would be 12 m wide: a puddle stops at its widest.
-    expect(pools[0]!.width).toBe(PUDDLE_MAX);
-    const small = run(scene([ground, ball('ice', -3, 0.15, 0.15)]), 40).puddles();
-    expect(small[0]!.width).toBeCloseTo((Math.PI * 0.15 * 0.15) / PUDDLE_DEPTH, 0);
+    const w = water(sim);
+    // 0.36 m² of ice, a drop for every DROP_AREA of it.
+    expect(w.count).toBeGreaterThanOrEqual(Math.floor(0.36 / DROP_AREA) - 1);
+    expect(w.count).toBeLessThanOrEqual(Math.ceil(0.36 / DROP_AREA));
+    // It has run out flat along the ground, either side of where the ice stood.
+    expect(w.top).toBeLessThan(0.3);
+    expect(w.bottom).toBeGreaterThan(0);
+    expect(w.minX).toBeLessThan(1.6);
+    expect(w.maxX).toBeGreaterThan(2.4);
   });
-  it('grows as the ice shrinks', () => {
-    const widths: number[] = [];
-    run(scene([ground, ball('ice', 0, 0.15, 0.15)]), 15, (sim) => sim.steps % 180 === 0 && widths.push(sim.puddles()[0]?.width ?? 0));
-    expect(widths[0]).toBeGreaterThan(0.2);
-    expect(widths.length).toBe(5);
-    for (let i = 1; i < widths.length; i++) expect(widths[i]).toBeGreaterThan(widths[i - 1]!);
+  it('comes a little at a time as the ice shrinks', () => {
+    const counts: number[] = [];
+    run(scene([ground, box('ice', 0, 0.4, 0.4, 0.4)]), 16, (sim) => sim.steps % 240 === 0 && counts.push(sim.drops()!.count));
+    expect(counts[0]).toBeGreaterThan(2);
+    for (let i = 1; i < counts.length; i++) expect(counts[i]).toBeGreaterThan(counts[i - 1]!);
   });
-  it('forms on a shelf the ice stands on, on the ground under ice held in the air, and moves with what it lies on', () => {
-    const shelf = box('shelf', 0, 3, 2, 0.1, { kind: 'fixed', material: 'wood' });
-    const on = run(scene([ground, shelf, box('ice', 0, 3.4, 0.3, 0.3)]), 10).puddles();
-    expect(on[0]!.y).toBeCloseTo(3.1, 2);
-    const hung = run(scene([ground, box('ice', 5, 4, 0.3, 0.3, { kind: 'fixed' })]), 10).puddles();
-    expect(hung[0]).toMatchObject({ x: 5 });
-    expect(hung[0]!.y).toBeCloseTo(0, 2);
-    // A puddle on a raft goes where the raft goes.
-    const tray = box('tray', 0, 0.1, 1.5, 0.1, { material: 'wood', props: { role: 'thruster', dir: 0 } });
-    const moved = run(scene([{ ...ground, material: 'ice', locked: true }, tray, box('ice', 0, 0.45, 0.25, 0.25)]), 6);
-    expect(moved.state('tray')!.x).toBeGreaterThan(3);
-    expect(Math.abs(moved.puddles()[0]!.x - moved.state('tray')!.x)).toBeLessThan(1.2);
+  it('runs off a shelf and falls to the ground below, and runs down a slope', () => {
+    const shelf = box('shelf', 0, 3, 0.12, 0.1, { kind: 'fixed', material: 'wood' });
+    const off = water(run(scene([ground, shelf, box('ice', 0, 3.4, 0.3, 0.3)]), 40));
+    expect(off.ys.filter((y) => y < 0.5).length).toBeGreaterThan(off.count * 0.6);
+    const slope = box('slope', 0, 2, 5, 0.1, { kind: 'fixed', material: 'wood', pose: { x: 0, y: 2, angle: -0.3 } });
+    const down = water(run(scene([ground, slope, box('ice', -3, 4.4, 0.3, 0.3, { kind: 'fixed' })]), 30));
+    // The slope runs down to the right: the water has followed it, well away from under the ice.
+    expect(down.xs.filter((x) => x > 0).length).toBeGreaterThan(down.count * 0.7);
   });
-  it('does not form on a slope, in water, where nothing falls, or on a freezing page', () => {
-    const slope = box('slope', 0, 2, 4, 0.1, { kind: 'fixed', material: 'rubber', pose: { x: 0, y: 2, angle: 0.5 } });
-    expect(run(scene([slope, box('ice', 0, 2.45, 0.3, 0.3, { kind: 'fixed', pose: { x: 0, y: 2.45, angle: 0.5 } })]), 10).puddles()).toEqual([]);
+  it('gathers in a dip, level', () => {
+    const left = box('l', -1.5, 0.5, 0.2, 0.5, { kind: 'fixed', material: 'stone' });
+    const right = box('r', 1.5, 0.5, 0.2, 0.5, { kind: 'fixed', material: 'stone' });
+    const w = water(run(scene([ground, left, right, box('ice', -0.8, 2.5, 0.4, 0.4, { kind: 'fixed' })], { temperature: 120 }), 45));
+    expect(w.minX).toBeGreaterThan(-1.3);
+    expect(w.maxX).toBeLessThan(1.3);
+    // 0.64 m² in a trough 2.6 m wide: about a quarter of a metre deep, and the same at both ends.
+    const depth = (from: number, to: number) => Math.max(...w.ys.filter((_y, i) => w.xs[i]! > from && w.xs[i]! < to));
+    expect(depth(-1.3, -0.6)).toBeCloseTo(depth(0.6, 1.3), 1);
+    expect(w.top).toBeGreaterThan(0.15);
+    expect(w.top).toBeLessThan(0.45);
+  });
+  it('none is made in a pool, where it joins the pool, or on a freezing page', () => {
     const pool = box('pool', 0, 1, 4, 1, { kind: 'fixed', material: 'wood', props: { role: 'water' } });
-    expect(run(scene([ground, pool, box('ice', 0, 2, 0.3, 0.3)]), 15).puddles()).toEqual([]);
-    expect(run(scene([ground, box('ice', 0, 3, 0.3, 0.3)], { gravity: [0, 0] }), 10).puddles()).toEqual([]);
-    expect(run(scene([ground, box('ice', 0, 0.3, 0.3, 0.3)], { temperature: 20 }), 10).puddles()).toEqual([]);
+    expect(run(scene([ground, pool, box('ice', 0, 2, 0.3, 0.3)]), 20).drops()!.count).toBeLessThan(4);
+    expect(run(scene([ground, box('ice', 0, 0.3, 0.3, 0.3)], { temperature: 20 }), 10).drops()!.count).toBe(0);
   });
-  it('two pieces melting side by side make one puddle', () => {
-    const sim = run(scene([ground, box('a', 0, 0.2, 0.2, 0.2), box('b', 0.45, 0.2, 0.2, 0.2)]), 20);
-    expect(sim.puddles()).toHaveLength(1);
-  });
-  it('makes the floor slippery: a rubber block that grips a gentle slope slides down it once meltwater spreads under it', () => {
-    // The floor tilts 14°: level enough for water to lie on, and not steep enough to move rubber on wood.
+  it('makes the floor slippery: a rubber block that grips a gentle slope slides down it once meltwater runs under it', () => {
     const tilt = -0.25;
     const on = (along: number, up: number): [number, number] => [along * Math.cos(tilt) - up * Math.sin(tilt), 3 + along * Math.sin(tilt) + up * Math.cos(tilt)];
     const floor = box('floor', 0, 3, 8, 0.1, { kind: 'fixed', material: 'wood', pose: { x: 0, y: 3, angle: tilt } });
     const [bx, by] = on(0, 0.32);
     const block = box('b', bx, by, 0.3, 0.2, { material: 'rubber', pose: { x: bx, y: by, angle: tilt } });
-    const [ix, iy] = on(-0.9, 1.5);
-    const ice = box('ice', ix, iy, 0.3, 0.3, { kind: 'fixed' });
+    const [ix, iy] = on(-1.5, 1.5);
+    const ice = box('ice', ix, iy, 0.4, 0.4, { kind: 'fixed' });
     const moved = (wet: boolean) => {
       const sim = run(scene([floor, block, ...(wet ? [ice] : [])], { temperature: 120 }), 12);
       return Math.hypot(sim.state('b')!.x - bx, sim.state('b')!.y - by);
@@ -253,8 +262,10 @@ describe('puddles', () => {
   });
   it('is cleared by Reset', () => {
     const sim = run(scene([ground, box('ice', 0, 0.3, 0.3, 0.3)]), 10);
-    expect(sim.puddles()).toHaveLength(1);
+    expect(sim.drops()!.count).toBeGreaterThan(3);
     sim.reset();
-    expect(sim.puddles()).toEqual([]);
+    expect(sim.drops()).toBeNull();
+    sim.stepOnce();
+    expect(sim.drops()!.count).toBe(0);
   });
 });

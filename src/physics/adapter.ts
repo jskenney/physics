@@ -16,7 +16,7 @@ export interface BodyState extends Pose {
 
 /** Something a special part did, or had done to it, during a step. */
 export interface PartEvent {
-  kind: 'switch' | 'sensor' | 'timer' | 'trapdoor' | 'launch' | 'bounce' | 'conveyor' | 'gate' | 'hazard' | 'splash' | 'rule' | 'melt' | 'burn' | 'fire';
+  kind: 'switch' | 'sensor' | 'timer' | 'trapdoor' | 'launch' | 'bounce' | 'conveyor' | 'gate' | 'hazard' | 'splash' | 'rule' | 'melt' | 'burn' | 'fire' | 'pour';
   /** The special part. */
   body: string;
   /** What touched it, if anything did. */
@@ -45,8 +45,8 @@ export interface PhysicsWorld {
   burning(): string[];
   /** Where things have burnt away, leaving a scorch mark. */
   scorches(): { x: number; y: number; angle: number }[];
-  /** Puddles of meltwater: where the middle of each lies, how wide it is and how its floor is tilted. */
-  puddles(): { x: number; y: number; width: number; angle: number }[];
+  /** Loose water: how many drops there are, and where each is (only the first `count` of each list are drops). */
+  drops(): { count: number; x: Float32Array; y: Float32Array };
   /** How warm it is at a point, in degrees Fahrenheit: the page's temperature and any heaters near. */
   warmth(x: number, y: number): number;
   /** What the special parts did since this was last asked; asking clears it. */

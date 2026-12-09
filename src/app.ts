@@ -1226,7 +1226,7 @@ export function startApp(root: HTMLElement) {
       goals: store.doc.goals.map((goal) => ({ goal, done: judge.progress.get(goal.id)?.done ?? false, fraction: judge.progress.get(goal.id)?.fraction ?? 0 })),
       ghost: session?.ghost ?? [],
       signals: sim.live ? sim.signals() : null,
-      puddles: back === null ? sim.puddles() : [],
+      drops: back === null ? sim.drops() : null,
       melting: sim.live && back === null ? sim.melted : null,
       burning: back === null ? sim.burning() : [],
       scorches: back === null ? sim.scorches() : [],

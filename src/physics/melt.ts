@@ -9,9 +9,6 @@ export const FREEZING = 32;
 /** How far a heater's warmth reaches (m), and how many degrees it adds right beside it; it fades to nothing at its reach. */
 export const HEATER_REACH = 4;
 export const HEATER_WARMTH = 150;
-/** Meltwater lies this deep (m), and a puddle is never wider than this. */
-export const PUDDLE_DEPTH = 0.03;
-export const PUDDLE_MAX = 4;
 /** How slippery a wet floor is. */
 export const WET_FRICTION = 0.05;
 

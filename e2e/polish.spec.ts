@@ -220,7 +220,7 @@ test.describe('temperature, heaters and puddles', () => {
     await expect(page.locator('[data-temp]')).toHaveCount(5);
     await expect(page.locator('[data-temp="66"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('[data-temp="20"]')).toHaveAttribute('title', /Freezing: 20 °F \(-7 °C\)/);
-    type G = { store: { doc: { world: { temperature?: number }; bodies: { id: string; locked?: boolean; props?: { role?: string } }[] } }; sim: { stepOnce(): void; melted: Map<string, unknown>; puddles(): { x: number; width: number }[]; warmth(x: number, y: number): number } };
+    type G = { store: { doc: { world: { temperature?: number }; bodies: { id: string; locked?: boolean; props?: { role?: string } }[] } }; sim: { stepOnce(): void; melted: Map<string, unknown>; drops(): { count: number; x: Float32Array } | null; warmth(x: number, y: number): number } };
     const g = await page.evaluateHandle(() => (window as unknown as { __workshop: G }).__workshop);
     await page.locator('[data-material="ice"]').click();
     await page.locator('[data-tool="rect"]').click();
@@ -237,25 +237,25 @@ test.describe('temperature, heaters and puddles', () => {
     const run = async (seconds: number) => {
       await page.locator('#play').click();
       await page.locator('#play').click();
-      return g.evaluate((w, [n, id]) => { for (let i = 0; i < (n as number); i++) w.sim.stepOnce(); return { melted: w.sim.melted.has(id as string), gone: w.sim.melted.get(id as string) === null, puddles: w.sim.puddles(), warm: [w.sim.warmth(5.3, 0.5), w.sim.warmth(-2.75, 0.25)] }; }, [seconds * 60, made[0]!.id] as const);
+      return g.evaluate((w, [n, id]) => { for (let i = 0; i < (n as number); i++) w.sim.stepOnce(); return { melted: w.sim.melted.has(id as string), gone: w.sim.melted.get(id as string) === null, water: (() => { const d = w.sim.drops(); return d ? { count: d.count, xs: [...d.x.subarray(0, d.count)] } : { count: 0, xs: [] }; })(), warm: [w.sim.warmth(5.3, 0.5), w.sim.warmth(-2.75, 0.25)] }; }, [seconds * 60, made[0]!.id] as const);
     };
     // Freezing: the ice is too far from the heater to feel it, and does not melt at all.
     await page.locator('[data-temp="20"]').click();
     expect(await g.evaluate((w) => w.store.doc.world.temperature)).toBe(20);
     let out = await run(20);
     expect(out.melted).toBe(false);
-    expect(out.puddles).toEqual([]);
+    expect(out.water.count).toBe(0);
     expect(out.warm[0]).toBeGreaterThan(160);
     expect(out.warm[1]).toBe(20);
     await page.locator('[data-act="step"]').click();
     await page.locator('[data-act="reset"]').click();
-    // Hot: it is gone in well under half a minute, and leaves a puddle where it stood.
+    // Hot: it is gone in well under half a minute, and has turned into water lying on the ground round where it stood.
     await page.locator('[data-temp="120"]').click();
     out = await run(25);
     expect(out.gone).toBe(true);
-    expect(out.puddles).toHaveLength(1);
-    expect(out.puddles[0]!.x).toBeCloseTo(-2.75, 1);
-    expect(out.puddles[0]!.width).toBeGreaterThan(1);
+    expect(out.water.count).toBeGreaterThan(15);
+    const mid = out.water.xs.reduce((a, b) => a + b, 0) / out.water.count;
+    expect(Math.abs(mid - -2.75)).toBeLessThan(1.5);
     await page.locator('[data-act="step"]').click();
     await page.locator('[data-act="reset"]').click();
     // Back to an ordinary room: the page no longer carries a temperature of its own.
@@ -296,6 +296,46 @@ test.describe('fire', () => {
     await page.locator('[data-act="step"]').click();
     await page.locator('[data-act="reset"]').click();
     expect((await after(0)).scorches).toBe(0);
+    expect(await g.evaluate((w) => w.store.doc.bodies.filter((b) => !b.locked).length)).toBe(2);
+  });
+});
+
+test.describe('loose water', () => {
+  test('a drawing of loose water pours when Play is pressed, and a tap pours more; Reset puts the drawing back', async ({ page }) => {
+    desktopOnly();
+    await open(page, '#/sandbox');
+    if (await page.locator('[data-act="clear"]').isEnabled()) await page.locator('[data-act="clear"]').click();
+    await page.locator('[data-kind="fixed"]').click();
+    await page.locator('#role').selectOption('liquid');
+    await expect(page.locator('#role-about')).toContainText('drops of water');
+    await page.locator('[data-tool="rect"]').click();
+    await dragWorld(page, [[-2, 2], [0, 3]]);
+    await page.locator('#role').selectOption('tap');
+    await expect(page.locator('#role-dir')).toBeVisible();
+    await expect(page.locator('#role-power')).toBeVisible();
+    await page.locator('[data-dir="3"]').click();
+    await dragWorld(page, [[3, 4], [3.5, 4.4]]);
+    type G = { store: { doc: { bodies: { id: string; locked?: boolean; props?: { role?: string } }[] } }; sim: { stepOnce(): void; drops(): { count: number; y: Float32Array } | null; state(id: string): unknown } };
+    const g = await page.evaluateHandle(() => (window as unknown as { __workshop: G }).__workshop);
+    const made = await g.evaluate((w) => w.store.doc.bodies.filter((b) => !b.locked).map((b) => ({ id: b.id, role: b.props?.role })));
+    expect(made.map((m) => m.role)).toEqual(['liquid', 'tap']);
+    // Nothing is loose until Play.
+    expect(await g.evaluate((w) => w.sim.drops())).toBeNull();
+    await page.locator('#play').click();
+    await page.locator('#play').click();
+    const after = (steps: number) => g.evaluate((w, n) => { for (let i = 0; i < n; i++) w.sim.stepOnce(); const d = w.sim.drops()!; return { count: d.count, top: Math.max(...d.y.subarray(0, d.count)) }; }, steps);
+    const start = await after(1);
+    // Two square metres of water is about 160 drops.
+    expect(start.count).toBeGreaterThan(140);
+    expect(start.count).toBeLessThan(190);
+    const later = await after(180);
+    // The tap has added to it, and the block of water has fallen and spread out along the ground.
+    expect(later.count).toBeGreaterThan(start.count + 80);
+    expect(await g.evaluate((w, id) => w.sim.state(id), made[0]!.id)).toBeUndefined();
+    await page.locator('[data-act="step"]').click();
+    await expect(page.locator('#chain')).toHaveAttribute('title', /water poured/);
+    await page.locator('[data-act="reset"]').click();
+    expect(await g.evaluate((w) => w.sim.drops())).toBeNull();
     expect(await g.evaluate((w) => w.store.doc.bodies.filter((b) => !b.locked).length)).toBe(2);
   });
 });

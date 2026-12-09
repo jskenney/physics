@@ -49,10 +49,12 @@ export interface StrokeDef {
  * - water: not solid; things in it are buoyed up and slowed. Light materials float, heavy ones sink.
  * - planet: pulls everything towards its middle, harder the closer it is. Bigger ones pull further.
  * - heater: warms what is near it, so ice close by melts faster, even on a freezing page.
+ * - liquid: loose water. Not a body: at Play the drawing is filled with drops that pour, slosh and find their own level.
+ * - tap: pours loose water along its arrow.
  * - gear: a wheel with teeth. Two gears that touch, each turning on its own pin, turn each other.
  */
-export type Role = 'trampoline' | 'conveyor' | 'oneway' | 'launcher' | 'trapdoor' | 'switch' | 'sensor' | 'timer' | 'hazard' | 'fan' | 'thruster' | 'magnet' | 'water' | 'gear' | 'planet' | 'heater';
-export const ROLES: Role[] = ['trampoline', 'conveyor', 'oneway', 'launcher', 'trapdoor', 'switch', 'sensor', 'timer', 'hazard', 'fan', 'thruster', 'magnet', 'water', 'gear', 'planet', 'heater'];
+export type Role = 'trampoline' | 'conveyor' | 'oneway' | 'launcher' | 'trapdoor' | 'switch' | 'sensor' | 'timer' | 'hazard' | 'fan' | 'thruster' | 'magnet' | 'water' | 'gear' | 'planet' | 'heater' | 'liquid' | 'tap';
+export const ROLES: Role[] = ['trampoline', 'conveyor', 'oneway', 'launcher', 'trapdoor', 'switch', 'sensor', 'timer', 'hazard', 'fan', 'thruster', 'magnet', 'water', 'gear', 'planet', 'heater', 'liquid', 'tap'];
 /** How many separate signals there are. A signal, once on, stays on until Reset. */
 export const SIGNALS = 4;
 
