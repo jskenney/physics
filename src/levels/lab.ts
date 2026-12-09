@@ -55,12 +55,12 @@ export interface Experiment {
   follow?: string;
 }
 
-const body = (id: string, kind: BodyDef['kind'], material: string, shape: ShapeDef, x: number, y: number, rest: Partial<BodyDef> = {}): BodyDef => ({ id, kind, material, shapes: [shape], pose: { x, y, angle: 0 }, ...rest });
-const ball = (id: string, material: string, x: number, y: number, r = 0.3): BodyDef => body(id, 'dynamic', material, { type: 'circle', r }, x, y);
-const block = (id: string, material: string, x: number, y: number, hw: number, hh: number, rest: Partial<BodyDef> = {}): BodyDef => body(id, 'dynamic', material, { type: 'box', hw, hh }, x, y, rest);
-const wall = (id: string, material: string, x: number, y: number, hw: number, hh: number, rest: Partial<BodyDef> = {}): BodyDef => block(id, material, x, y, hw, hh, { kind: 'fixed', ...rest });
+export const body = (id: string, kind: BodyDef['kind'], material: string, shape: ShapeDef, x: number, y: number, rest: Partial<BodyDef> = {}): BodyDef => ({ id, kind, material, shapes: [shape], pose: { x, y, angle: 0 }, ...rest });
+export const ball = (id: string, material: string, x: number, y: number, r = 0.3): BodyDef => body(id, 'dynamic', material, { type: 'circle', r }, x, y);
+export const block = (id: string, material: string, x: number, y: number, hw: number, hh: number, rest: Partial<BodyDef> = {}): BodyDef => body(id, 'dynamic', material, { type: 'box', hw, hh }, x, y, rest);
+export const wall = (id: string, material: string, x: number, y: number, hw: number, hh: number, rest: Partial<BodyDef> = {}): BodyDef => block(id, material, x, y, hw, hh, { kind: 'fixed', ...rest });
 
-function page(bodies: BodyDef[], joints: JointDef[] = [], world: Partial<SceneDoc['world']> = {}): SceneDoc {
+export function page(bodies: BodyDef[], joints: JointDef[] = [], world: Partial<SceneDoc['world']> = {}): SceneDoc {
   const doc = emptyScene();
   doc.world = { ...doc.world, ...world };
   doc.bodies = [{ ...ground('ground', -13, 13, 0), locked: true }, ...bodies];

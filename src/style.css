@@ -574,6 +574,36 @@ button.bp:hover, .bp-add:hover canvas { outline: 2px solid var(--accent); }
 .explain .formula math { font-size: 0.95rem; }
 .explain .formula > div { white-space: nowrap; }
 :root[data-dark='on'] .explain .formula { background: rgba(255, 255, 255, 0.1); }
+.lesson-card {
+  position: absolute;
+  left: 0;
+  top: 10px;
+  z-index: 3;
+  background: var(--tab);
+  border: 1.5px solid var(--ink);
+  border-left: 0;
+  border-radius: 0 12px 12px 0;
+  padding: 8px 12px 10px;
+  width: 320px;
+  max-width: calc(100% - 100px);
+  max-height: calc(100% - 240px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: 0.9rem;
+}
+.lesson-card h2 { margin: 0 0 6px; font-size: 1.15rem; }
+.lesson-card h3 { margin: 10px 0 2px; }
+.lesson-card p { margin: 0 0 4px; }
+.lesson-card .opt { flex: 1; justify-content: center; }
+.lesson-card .formula { background: rgba(0, 0, 0, 0.06); border-radius: 6px; padding: 5px 8px; margin: 6px 0; overflow-x: auto; display: grid; gap: 6px; }
+.lesson-card .formula math { font-size: 1rem; }
+.lesson-card .formula > div { white-space: nowrap; }
+:root[data-dark='on'] .lesson-card .formula { background: rgba(255, 255, 255, 0.1); }
+.tour-nav { display: flex; justify-content: space-between; gap: 8px; margin-top: 10px; }
+.tour-nav .btn { text-decoration: none; }
+.stage.touring .rail.left { display: none; }
+.tour-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 8px; }
+.tour-list .node { min-height: 86px; padding: 10px 8px; }
 /* The explanation takes the place of the properties panel while it is open. */
 .stage.explaining .rail.right { display: none; }
 .graph canvas { display: block; width: 100%; height: auto; }

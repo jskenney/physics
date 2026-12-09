@@ -34,6 +34,7 @@ import { freshName, loadMachines, machineFrom, MAX_MACHINES, saveMachines } from
 import { exportScene, importScene, Storage } from './save/storage';
 import { bodyBounds, duplicateBodies, removeBodies, removeJoints, unionBounds, updateBodies } from './scene/edit';
 import { isObject, OBJECTS } from './scene/objects';
+import { GRADES, lesson, LESSONS, tourRecord } from './levels/tour';
 import { explain, nameOf, summarize, tell, type Level, type Moment } from './explain/explain';
 import type { BodyState, Force } from './physics/adapter';
 import { WIND_SPEED } from './physics/planck';
@@ -42,7 +43,7 @@ import { Recorder } from './sim/recorder';
 import { Simulation, STEP } from './sim/simulation';
 import { createTools, MOTOR_SPEEDS, type ToolContext } from './tools/tools';
 import { buildScreens, parseRoute } from './ui/screens';
-import { buildUi, type UiActions } from './ui/ui';
+import { buildUi, type UiActions, type UiState } from './ui/ui';
 
 const TOOL_KEYS: Record<string, ToolId> = {
   KeyD: 'crayon', KeyL: 'line', KeyB: 'rect', KeyC: 'circle', KeyP: 'polygon', KeyV: 'select', KeyE: 'eraser',
@@ -89,7 +90,11 @@ export function startApp(root: HTMLElement) {
   /** The puzzle or challenge on the page, or null when the page is a free one. */
   let session: Session | null = null;
   /** Which free page is (or was last) open. */
-  let page: 'sandbox' | 'marbles' | 'creator' | 'lab' = 'sandbox';
+  let page: 'sandbox' | 'marbles' | 'creator' | 'lab' | 'tour' = 'sandbox';
+  /** The Physics Tour: the lesson on the page, and whether it has run long enough to say what happened. */
+  let tourId = LESSONS[0]!.id;
+  let tourRan = false;
+  const inTour = () => !session && page === 'tour';
   /** Science Lab: the experiment on the page. */
   let labId = EXPERIMENTS[0]!.id;
   let measure: Measure = noMeasure();
@@ -165,9 +170,9 @@ export function startApp(root: HTMLElement) {
   const fixedAllowed = () => !session || !!session.level.rules.fixed;
 
   const saveProgress = () => storage.set('progress', JSON.stringify(progress));
-  const allowedTools = (): ToolId[] => (session?.level.rules.tools ?? (inCreator() ? [...ALL_TOOLS, ...LEVEL_TOOLS] : ALL_TOOLS)).filter((t) => prefs.complexity !== 'little' || LITTLE_TOOLS.includes(t)).concat(OBJECT_TOOLS.filter((o) => allowedRoles().includes(o)));
+  const allowedTools = (): ToolId[] => (inTour() ? ['select'] : (session?.level.rules.tools ?? (inCreator() ? [...ALL_TOOLS, ...LEVEL_TOOLS] : ALL_TOOLS)).filter((t) => prefs.complexity !== 'little' || LITTLE_TOOLS.includes(t)).concat(OBJECT_TOOLS.filter((o) => allowedRoles().includes(o))));
   const PLAY_ROLES = ROLE_INFO.map((r) => r.id).filter((r) => r !== 'hazard');
-  const allowedRoles = (): Role[] => (prefs.complexity === 'little' ? [] : session ? (session.level.rules.roles ?? []) : inCreator() ? ROLE_INFO.map((r) => r.id) : PLAY_ROLES);
+  const allowedRoles = (): Role[] => (inTour() || prefs.complexity === 'little' ? [] : session ? (session.level.rules.roles ?? []) : inCreator() ? ROLE_INFO.map((r) => r.id) : PLAY_ROLES);
   const allowedMaterials = (): string[] => session?.level.rules.materials ?? allMaterials().map((m) => m.id);
 
   function grant() {
@@ -508,6 +513,15 @@ export function startApp(root: HTMLElement) {
       refresh();
       narrator.say(ex.question);
     },
+    setGrade(grade) {
+      prefs = { ...prefs, grade };
+      storage.set('prefs', JSON.stringify(prefs));
+      if (inTour()) {
+        explainLevel = GRADES.find((g) => g.id === grade)!.level;
+        measure = { ...noMeasure(), ...(grade === 'k3' ? {} : lesson(tourId)!.measure) };
+      }
+      refresh();
+    },
     toggleExplain() {
       explaining = !explaining;
 
@@ -673,6 +687,16 @@ export function startApp(root: HTMLElement) {
   };
   sim.onStep = () => {
     watchMoments();
+    // A lesson has been watched once it has run its course: say what happened, and remember it.
+    if (inTour() && !tourRan && sim.time >= lesson(tourId)!.after) {
+      tourRan = true;
+      if (!progress.inventions.includes(tourRecord(tourId))) {
+        progress = { ...progress, inventions: [...progress.inventions, tourRecord(tourId)] };
+        saveProgress();
+      }
+      narrator.say(lesson(tourId)!.text[prefs.grade].why);
+      refresh();
+    }
     rec.record(sim);
     const wasFailed = judge.failed;
     const fresh = chain.step(sim.events, (id) => sim.state(id));
@@ -834,7 +858,7 @@ export function startApp(root: HTMLElement) {
       selectionCount: sel.length,
       userBodies: userBodies(store.doc).length + userJoints(store.doc).length,
       storageAvailable: storage.available,
-      page: session
+      page: inTour() ? tourPage() : session
         ? {
             title: session.custom ? `Playing: ${session.level.title}` : session.set ? `${session.set.noun} ${session.level.number}: ${session.level.title}` : `${session.level.number}. ${session.level.title}`,
             back: session.custom ? { href: '#/creator', label: 'Editor' } : session.set ? { href: `#/${session.set.id}`, label: backLabel(session.set) } : { href: '#/map', label: 'Map' },
@@ -926,6 +950,8 @@ export function startApp(root: HTMLElement) {
     if (session) storage.set(`level:${session.level.id}`, JSON.stringify({ bodies: userBodies(store.doc), joints: userJoints(store.doc), rules: (store.doc.automation ?? []).filter((r) => !r.locked) }));
     else if (page === 'creator') storage.set('creator', JSON.stringify(store.doc));
     else if (page === 'lab') storage.set('lab', JSON.stringify({ doc: store.doc, id: labId }));
+    // A lesson is a demonstration: nothing done to it is kept.
+    else if (page === 'tour') return;
     else if (page === 'marbles') storage.set('marbles', JSON.stringify({ doc: store.doc, count: run.count, gap: run.gap }));
     else storage.saveAuto(store.doc);
   }
@@ -983,9 +1009,14 @@ export function startApp(root: HTMLElement) {
 
   function leavePage() {
     // An experiment's measurements belong to the experiment.
-    if (!session && page === 'lab') {
+    if (!session && (page === 'lab' || page === 'tour')) {
       measure = noMeasure();
       followId = null;
+    }
+    // A lesson opens the explanation; leaving the lesson puts it away.
+    if (inTour()) {
+      explaining = false;
+      explainLevel = null;
     }
     endCoach(false);
     narrator.stop();
@@ -1041,6 +1072,52 @@ export function startApp(root: HTMLElement) {
     refresh();
     narrator.say(`${level.title}. ${level.goal}`);
     if (!set && !custom && level.id === LEVELS[0]!.id) startCoach();
+  }
+
+  /** Open a lesson of the Physics Tour: its demonstration, with the explanation, and the graph where it has one. */
+  function enterTour(id: string) {
+    const l = lesson(id)!;
+    leavePage();
+    stashPick();
+    session = null;
+    page = 'tour';
+    tourId = id;
+    tourRan = false;
+    sim.reset();
+    store.load(l.build());
+    const grade = GRADES.find((g) => g.id === prefs.grade)!;
+    // The youngest get the demonstration and the words; the graph and arrows come with the older ranges.
+    measure = { ...noMeasure(), ...(prefs.grade === 'k3' ? {} : l.measure) };
+    followId = l.follow;
+    explaining = true;
+    explainLevel = grade.level;
+    actions.setTool('select');
+    fit();
+    refresh();
+    narrator.say(`${l.title}. ${l.text[prefs.grade].idea} ${l.text[prefs.grade].watch}`);
+  }
+
+  function tourPage(): UiState['page'] {
+    const l = lesson(tourId)!;
+    const i = LESSONS.indexOf(l);
+    return {
+      title: 'Physics Tour',
+      back: { href: '#/tour', label: 'Lessons' },
+      goal: null,
+      pieces: null,
+      chain: null,
+      kinds: false,
+      puzzle: false,
+      scenes: false,
+      machines: false,
+      marbles: null,
+      hints: false,
+      creator: null,
+      lab: null,
+      world: false,
+      auto: false,
+      tour: { index: i, count: LESSONS.length, lesson: l, grade: prefs.grade, ran: tourRan, prev: LESSONS[i - 1]?.id ?? null, next: LESSONS[i + 1]?.id ?? null },
+    };
   }
 
   function enterPage(which: 'sandbox' | 'marbles' | 'creator' | 'lab') {
@@ -1127,6 +1204,12 @@ export function startApp(root: HTMLElement) {
       screens.hide();
       setBehind(false);
       enterLevel(level, set);
+      ui.canvas.focus({ preventScroll: true });
+    } else if (r.name === 'lesson') {
+      if (!lesson(r.id)) return location.replace('#/tour');
+      screens.hide();
+      setBehind(false);
+      enterTour(r.id);
       ui.canvas.focus({ preventScroll: true });
     } else if (r.name === 'creator-test') {
       // Play the level as it stands in the editor (or as it was last left there).
@@ -1328,7 +1411,7 @@ export function startApp(root: HTMLElement) {
         summarize({ bodies: doc.bodies, stateOf, gravity: [doc.world.gravity[0], doc.world.gravity[1]], wind: (doc.world.wind ?? 0) * WIND_SPEED, temperature: doc.world.temperature ?? ROOM, live: sim.live }, level),
       );
     }
-    const measuring = prefs.complexity !== 'little' && (measure.velocity || measure.centre || followed);
+    const measuring = (inTour() || prefs.complexity !== 'little') && (measure.velocity || measure.centre || followed);
     renderer.draw({
       // Marbles in flight are part of the run, not of the construction.
       doc: back !== null ? rewoundDoc(back) : shownDoc(),
@@ -1366,7 +1449,7 @@ export function startApp(root: HTMLElement) {
       joint: store.joint,
       still: reducedMotion,
     });
-    if (measure.graph && prefs.complexity !== 'little' && (sim.playing || frames % 6 === 0)) {
+    if (measure.graph && (inTour() || prefs.complexity !== 'little') && (sim.playing || frames % 6 === 0)) {
       const data = followed && sim.live ? rec.series(followed.id) : { t: [], speed: [], height: [] };
       drawGraph(ui.graph, { ...data, cursor: back !== null ? rec.time(back) : null, dark: false });
       if (frames % 6 === 0) {

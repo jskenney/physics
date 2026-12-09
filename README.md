@@ -84,6 +84,17 @@ in a wind or in front of a fan, and less far upwind. Smoke and fog are not
 solid, hide what is inside them, and drift with the wind and in front of
 fans. All of them fill the box around the drawing.
 
+**Physics Tour.** The first entry on the main menu. Fifteen short lessons,
+each a demonstration that runs in front of the student: falling, weight,
+Newton's three laws, friction, collisions, energy, throwing, pendulums,
+springs, levers, gears, floating, orbits and heat. Beside the demonstration
+are the idea, what to watch for, the formulas, the live explanation of the
+followed object and, where it helps, a graph; once it has run, what happened
+and something to try next. Every lesson is written three times, for Grades
+K–3 (plain words, no formulas or graph), 4–8 (numbers, units and simple
+rules) and 9–12 (the real formulas and how they are derived). The range can
+be changed at any time and is remembered.
+
 **Explain.** The Explain button in the bottom bar says what is happening to
 one object while the simulation runs or is paused: what is pushing and
 pulling it, and why it moves as it does. Each force is drawn as a coloured

@@ -45,10 +45,12 @@ export interface Prefs {
   bigText: boolean;
   /** Show the first-steps guide. It turns itself off when it has been followed to the end. */
   guide: boolean;
+  /** Which range of school grades the Physics Tour is written for. */
+  grade: 'k3' | 'g48' | 'g912';
 }
 
 export const emptyProgress = (): Progress => ({ levels: {}, unaided: [], achievements: {}, drawn: 0, parts: 0, inventions: [], marbles: 0 });
-export const defaultPrefs = (): Prefs => ({ sound: true, complexity: 'explorer', theme: 'sketchbook', contrast: false, bigButtons: false, reduceMotion: null, music: false, narration: false, bigText: false, guide: true });
+export const defaultPrefs = (): Prefs => ({ sound: true, complexity: 'explorer', theme: 'sketchbook', contrast: false, bigButtons: false, reduceMotion: null, music: false, narration: false, bigText: false, guide: true, grade: 'g48' });
 
 const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : fallback);
 
@@ -86,6 +88,7 @@ export function parsePrefs(json: string | null): Prefs {
       if (typeof raw.bigButtons === 'boolean') p.bigButtons = raw.bigButtons;
       if (typeof raw.reduceMotion === 'boolean') p.reduceMotion = raw.reduceMotion;
       for (const key of ['music', 'narration', 'bigText', 'guide'] as const) if (typeof raw[key] === 'boolean') p[key] = raw[key];
+      if (raw.grade === 'k3' || raw.grade === 'g48' || raw.grade === 'g912') p.grade = raw.grade;
     }
   } catch {
     /* defaults */

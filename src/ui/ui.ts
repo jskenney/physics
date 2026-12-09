@@ -11,6 +11,8 @@ import type { SavedScene } from '../save/storage';
 import { drawThumb } from '../render/thumb';
 import { makeObject, OBJECTS } from '../scene/objects';
 import { drawObject } from '../render/parts';
+import { GRADES, type Grade, type Lesson } from '../levels/tour';
+import { mathml, plain } from '../explain/math';
 import { FORCE_COLOUR, LEVELS, type Explanation, type Level, type Line } from '../explain/explain';
 import { AUTO_TIMES, AUTO_WAITS, MAX_RULES, type AutoRule, type AutoTrigger, type BodyKind, type Role } from '../scene/schema';
 import { icon } from './icons';
@@ -73,6 +75,8 @@ export interface UiActions {
   toggleMeasure(which: keyof Measure): void;
   /** Explanations of what is happening to one object. */
   toggleExplain(): void;
+  /** Physics Tour: who the lessons are written for. */
+  setGrade(grade: Grade): void;
   setExplainLevel(level: Level): void;
   /** Make the trail and the graph about the selected object. */
   follow(): void;
@@ -121,6 +125,8 @@ export interface UiState {
     creator: { setup: LevelSetup; goals: string[]; chain: number; target: string } | null;
     /** Science Lab: the experiment on the page. */
     lab: Experiment | null;
+    /** Physics Tour: the lesson on the page, who it is written for, and whether it has run. */
+    tour?: { index: number; count: number; lesson: Lesson; grade: Grade; ran: boolean; prev: string | null; next: string | null } | null;
     /** Gravity and wind can be changed here. */
     world: boolean;
     /** Automation rules can be written here. */
@@ -458,6 +464,29 @@ export function buildUi(root: HTMLElement, act: UiActions) {
           </div>
         </div>
       </aside>
+      <section class="lesson-card" id="tour" aria-label="Lesson" hidden>
+        <p class="note" id="tour-count"></p>
+        <h2 id="tour-title"></h2>
+        <div class="group" role="group" aria-label="Grade range">
+          ${GRADES.map((g) => `<button type="button" class="opt" data-tour-grade="${g.id}" title="${g.label}: ${g.about}" aria-pressed="false">${g.label.replace('Grades ', '')}</button>`).join('')}
+        </div>
+        <h3>The idea</h3>
+        <p id="tour-idea"></p>
+        <div class="formula" id="tour-formulas" role="math" hidden></div>
+        <h3>Watch for</h3>
+        <p id="tour-watch"></p>
+        <p class="note" id="tour-go">Press Play to run it.</p>
+        <div id="tour-after" hidden>
+          <h3>What happened</h3>
+          <p id="tour-why"></p>
+          <h3>Try next</h3>
+          <p id="tour-try"></p>
+        </div>
+        <div class="row tour-nav">
+          <a class="btn" id="tour-back">‹ Back</a>
+          <a class="btn primary" id="tour-next">Next ›</a>
+        </div>
+      </section>
       <section class="explain" id="explain" aria-label="Explanation" aria-live="off" hidden>
         <div class="explain-head">
           <h2 id="explain-name">Explain</h2>
@@ -791,6 +820,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     else if (d.goalRemove !== undefined) act.removeGoal(Number(d.goalRemove));
     else if (d.measure) act.toggleMeasure(d.measure as keyof Measure);
     else if (d.explainLevel) act.setExplainLevel(d.explainLevel as Level);
+    else if (d.tourGrade) act.setGrade(d.tourGrade as Grade);
     else if (d.gravity) act.setWorld({ gravity: Number(d.gravity) });
     else if (d.wind) act.setWorld({ wind: Number(d.wind) });
     else if (d.temp) act.setWorld({ temperature: Number(d.temp) });
@@ -1047,6 +1077,41 @@ export function buildUi(root: HTMLElement, act: UiActions) {
       press('[data-gap]', (el) => Number(el.dataset.gap) === m.gap);
       $('#marble-restore').hidden = !m.missing;
     }
+    // A lesson: its words and formulas for the chosen grades, on the left where the tools usually are.
+    const tour = page.tour ?? null;
+    $('#tour').hidden = !tour;
+    // A lesson is not for wiping clean.
+    $('[data-act="clear"]').hidden = !!tour;
+    root.querySelector('.stage')!.classList.toggle('touring', !!tour);
+    if (tour) {
+      const t = tour.lesson.text[tour.grade];
+      const key = `${tour.lesson.id}|${tour.grade}`;
+      const card = $('#tour');
+      if (card.dataset.shown !== key) {
+        card.dataset.shown = key;
+        card.scrollTop = 0;
+        $('#tour-count').textContent = `Lesson ${tour.index + 1} of ${tour.count} · ${tour.lesson.topic}`;
+        $('#tour-title').textContent = tour.lesson.title;
+        $('#tour-idea').textContent = t.idea;
+        $('#tour-watch').textContent = t.watch;
+        $('#tour-why').textContent = t.why;
+        $('#tour-try').textContent = tour.lesson.try;
+        const f = $('#tour-formulas');
+        f.hidden = !t.formulas?.length;
+        f.setAttribute('aria-label', (t.formulas ?? []).map(plain).join('; '));
+        // Written by this program, not typed in by anyone: safe to set as markup.
+        f.innerHTML = (t.formulas ?? []).map((m) => `<div><math displaystyle="true">${mathml(m)}</math></div>`).join('');
+        const back = $<HTMLAnchorElement>('#tour-back');
+        back.href = tour.prev ? `#/tour/${tour.prev}` : '#/tour';
+        back.textContent = tour.prev ? '‹ Back' : '‹ Lessons';
+        const next = $<HTMLAnchorElement>('#tour-next');
+        next.href = tour.next ? `#/tour/${tour.next}` : '#/tour';
+        next.textContent = tour.next ? 'Next ›' : 'Finish ✓';
+      }
+      press('[data-tour-grade]', (el) => el.dataset.tourGrade === tour.grade);
+      $('#tour-after').hidden = !tour.ran;
+      $('#tour-go').hidden = tour.ran || s.playing;
+    }
     $('#lab-only').hidden = page.lab === null;
     if (page.lab) {
       const lab = page.lab;
@@ -1084,7 +1149,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     $('#follow-note').textContent = s.following ? `Following ${s.following} (it has a dashed ring).` : 'Nothing to follow yet: draw something that moves.';
     $('#follow').hidden = !tracking;
     $<HTMLButtonElement>('#follow').disabled = s.selectionCount !== 1;
-    $('#graph').hidden = !s.measure.graph || s.complexity === 'little';
+    $('#graph').hidden = !s.measure.graph || (s.complexity === 'little' && !page.tour);
     const rewind = $('#rewind');
     rewind.hidden = s.rewind === null;
     if (s.rewind) {

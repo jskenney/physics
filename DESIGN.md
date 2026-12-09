@@ -1295,6 +1295,28 @@ Known departures from nature, kept on purpose:
   measured every step. This is the one way Explain touches the physics; a thing kept awake
   settles in the same place.
 
+### Physics Tour
+
+- **What it is.** `src/levels/tour.ts` holds fifteen lessons. A lesson is a scene (nine reuse
+  Science Lab experiments, six are new), the object to follow, what to measure, how long to
+  run before saying what happened, and its text for three grade ranges: the idea, what to
+  watch for, what happened, and formulas in the notation of `explain/math.ts`.
+- **Grade ranges** K–3, 4–8 and 9–12 map to the Simple, Numbers and Formulas levels of
+  Explain. K–3 has no formulas, graph or arrows on other objects. The choice is a preference
+  (`grade`), changeable on the list screen and in the lesson.
+- **The page.** `#/tour` is the list by topic; `#/tour/<id>` is a lesson. The lesson card
+  takes the place of the tools, Explain opens at the grade's level, and only Select is on
+  offer. Nothing done in a lesson is saved, and leaving it closes Explain.
+- **Watched.** A lesson is recorded (`tour-<id>` in the player's inventions) once it has run
+  for its set time; the menu counts them. There is no achievement for the tour yet.
+- **Checks.** `tests/tour.test.ts` builds and runs every lesson, checks the followed object
+  exists and stays on the page, that every range has text and the oldest has formulas that
+  typeset, that K–3 text has no symbols, and that five of the new demonstrations do what
+  their lesson says.
+- **Not done yet:** questions or quizzes, a lesson's own "try it" being done inside the
+  lesson (it points to the Science Lab or Sandbox), lessons on waves, electricity, light or
+  pressure (the simulation has none of these), and review by a teacher of the wording.
+
 ## 13. Risks
 
 | Risk | Mitigation |

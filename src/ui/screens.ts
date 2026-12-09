@@ -3,20 +3,23 @@ import { doneIn, SETS, setOf, type ChallengeSet } from '../levels/sets';
 import { BLUEPRINTS } from '../levels/blueprints';
 import { EXPERIMENTS } from '../levels/lab';
 import { THEMES } from '../render/theme';
+import { GRADES, LESSONS, tourRecord } from '../levels/tour';
 import { ACHIEVEMENTS, isUnlocked, nextUp, type Complexity, type Prefs, type Progress } from '../save/progress';
 
 export type Route =
-  | { name: 'menu' | 'map' | 'sandbox' | 'marbles' | 'lab' | 'creator' | 'creator-test' | 'notebook' | 'settings' }
+  | { name: 'menu' | 'map' | 'sandbox' | 'marbles' | 'lab' | 'creator' | 'creator-test' | 'notebook' | 'settings' | 'tour' }
+  | { name: 'lesson'; id: string }
   | { name: 'set'; set: ChallengeSet['id'] }
   | { name: 'level'; id: string }
   | { name: 'prompt'; set: ChallengeSet['id']; id: string };
-type ScreenName = 'menu' | 'map' | 'notebook' | 'settings' | ChallengeSet['id'];
+type ScreenName = 'menu' | 'map' | 'notebook' | 'settings' | 'tour' | ChallengeSet['id'];
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   if (parts[0] === 'level' && parts[1]) return { name: 'level', id: parts[1] };
   const set = setOf(parts[0] ?? '');
   if (set) return parts[1] ? { name: 'prompt', set: set.id, id: parts[1] } : { name: 'set', set: set.id };
+  if (parts[0] === 'tour') return parts[1] ? { name: 'lesson', id: parts[1] } : { name: 'tour' };
   if (parts[0] === 'creator') return { name: parts[1] === 'test' ? 'creator-test' : 'creator' };
   if (parts[0] === 'map' || parts[0] === 'sandbox' || parts[0] === 'marbles' || parts[0] === 'lab' || parts[0] === 'notebook' || parts[0] === 'settings') return { name: parts[0] };
   return { name: 'menu' };
@@ -71,14 +74,16 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
     const started = Object.keys(d.progress.levels).length > 0;
     const next = nextUp(order, d.progress);
     const nextLevel = d.levels.find((l) => l.id === next);
+    const toured = d.progress.inventions.filter((id) => id.startsWith('tour-')).length;
     const resume = started && nextLevel ? `<a class="btn primary big" href="#/level/${nextLevel.id}" data-menu="continue">Continue<small>Puzzle ${nextLevel.number}: ${nextLevel.title}</small></a>` : '';
     return `
       <div class="menu">
         <h1 class="logo" tabindex="-1">Physics Workshop</h1>
         <p class="tagline">Draw it. Press Play. See what really happens.</p>
         <nav class="menu-list" aria-label="Main menu">
+          <a class="btn big ${toured === 0 && !started ? 'primary' : ''}" href="#/tour" data-menu="tour">Physics Tour<small>${toured === 0 ? 'Start here: guided lessons with demos, for your grade' : `${toured} of ${LESSONS.length} lessons watched`}</small></a>
           ${resume}
-          <a class="btn big ${resume ? '' : 'primary'}" href="#/map" data-menu="adventure">Adventure<small>${Object.keys(d.progress.levels).length} of ${d.levels.length} puzzles solved</small></a>
+          <a class="btn big ${resume || toured === 0 ? '' : 'primary'}" href="#/map" data-menu="adventure">Adventure<small>${Object.keys(d.progress.levels).length} of ${d.levels.length} puzzles solved</small></a>
           <a class="btn big" href="#/sandbox" data-menu="sandbox">Sandbox<small>A blank page to build anything</small></a>
           <a class="btn big" href="#/marbles" data-menu="marbles">Marble Run Studio<small>Draw tracks and send marbles home</small></a>
           ${SETS.map((s) => `<a class="btn big" href="#/${s.id}" data-menu="${s.id}">${s.name}<small>${doneIn(s, d.progress.inventions)} of ${s.levels.length} ${s.noun.toLowerCase()}s done</small></a>`).join('')}
@@ -187,14 +192,38 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
       <p class="note">Progress is kept in this browser only. Erasing removes solved puzzles, challenges and achievements, not your saved sandbox scenes.</p>`;
   }
 
+  /** The Physics Tour: choose a range of grades, then a lesson. */
+  function tour(d: ScreenData): string {
+    const done = new Set(d.progress.inventions);
+    const next = LESSONS.find((l) => !done.has(tourRecord(l.id))) ?? LESSONS[0]!;
+    const topics = [...new Set(LESSONS.map((l) => l.topic))];
+    return `
+      ${head('Physics Tour')}
+      <p>Each lesson is a short demonstration. It runs in front of you, with what is happening explained beside it${d.prefs.grade === 'k3' ? '' : ', the formulas, and a graph'}. Choose who it should be written for:</p>
+      <div class="choices" role="radiogroup" aria-label="Grade range">
+        ${GRADES.map((g) => `<button type="button" class="choice" role="radio" data-grade="${g.id}" aria-checked="${d.prefs.grade === g.id}"><b>${g.label}</b><span>${g.about}</span></button>`).join('')}
+      </div>
+      <div class="row"><a class="btn primary big" href="#/tour/${next.id}" data-tour-start>${done.has(tourRecord(LESSONS[0]!.id)) ? 'Continue' : 'Start the tour'}<small>Lesson ${LESSONS.indexOf(next) + 1}: ${next.title}</small></a></div>
+      ${topics
+        .map(
+          (t) => `<h3>${t}</h3>
+        <div class="tour-list">
+          ${LESSONS.filter((l) => l.topic === t)
+            .map((l) => `<a class="node ${done.has(tourRecord(l.id)) ? 'solved' : ''}" href="#/tour/${l.id}" data-lesson="${l.id}"><b>${LESSONS.indexOf(l) + 1}</b><span>${l.title}</span>${done.has(tourRecord(l.id)) ? '<i aria-label="watched">✓</i>' : ''}</a>`)
+            .join('')}
+        </div>`,
+        )
+        .join('')}`;
+  }
+
   function render() {
     if (!current) return;
     const d = data();
     const set = setOf(current);
-    const body = set ? challenges(d, set) : current === 'map' ? map(d) : current === 'notebook' ? notebook(d) : current === 'settings' ? settings(d) : menu(d);
+    const body = set ? challenges(d, set) : current === 'map' ? map(d) : current === 'notebook' ? notebook(d) : current === 'settings' ? settings(d) : current === 'tour' ? tour(d) : menu(d);
     // Keep the keyboard where it was when a setting redraws the page.
     const active = document.activeElement instanceof HTMLElement && el.contains(document.activeElement) ? document.activeElement : null;
-    const marker = active ? ['data-pref', 'data-theme-choice', 'data-complexity', 'data-sound', 'data-erase'].map((a) => (active.hasAttribute(a) ? `[${a}="${active.getAttribute(a)}"]` : '')).find(Boolean) : null;
+    const marker = active ? ['data-pref', 'data-theme-choice', 'data-complexity', 'data-sound', 'data-erase', 'data-grade'].map((a) => (active.hasAttribute(a) ? `[${a}="${active.getAttribute(a)}"]` : '')).find(Boolean) : null;
     el.innerHTML = `<div class="sheet ${current}">${body}</div>`;
     if (marker) el.querySelector<HTMLElement>(marker)?.focus();
   }
@@ -204,6 +233,7 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
     if (!b) return;
     if (b.dataset.sound !== undefined) act.setSound(!data().prefs.sound);
     else if (b.dataset.complexity) act.setComplexity(b.dataset.complexity as Complexity);
+    else if (b.dataset.grade) act.setPrefs({ grade: b.dataset.grade as Prefs['grade'] });
     else if (b.dataset.themeChoice) act.setPrefs({ theme: b.dataset.themeChoice as Prefs['theme'] });
     else if (b.dataset.pref) act.setPrefs({ [b.dataset.pref]: b.getAttribute('aria-checked') !== 'true' });
     else if (b.dataset.template) return act.openTemplate(b.dataset.template);
@@ -217,7 +247,7 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
 
   return {
     show(route: Route) {
-      if (route.name === 'level' || route.name === 'prompt' || route.name === 'sandbox' || route.name === 'marbles' || route.name === 'lab' || route.name === 'creator' || route.name === 'creator-test') return;
+      if (route.name === 'level' || route.name === 'prompt' || route.name === 'sandbox' || route.name === 'marbles' || route.name === 'lab' || route.name === 'creator' || route.name === 'creator-test' || route.name === 'lesson') return;
       current = route.name === 'set' ? route.set : route.name;
       confirmErase = false;
       el.hidden = false;
