@@ -1031,6 +1031,35 @@ Profiles, turn-taking, install / offline and performance are the second.
 - **While looking back over a run,** ice is drawn at its full size until the
   moment it vanished; the sizes in between are not remembered.
 
+**Temperature, heaters and puddles (asked for next)**
+
+- **The first version above had no heat source and no temperature;** both
+  were then asked for, with puddles. This replaces "melting is only a
+  property of ice".
+- **Every page has a temperature in degrees Fahrenheit,** 66 unless changed.
+  Melting speed is in proportion to how far above freezing (32 °F) it is, so
+  66 °F melts exactly as the first version did and no recorded solution
+  changed. It is chosen from five settings (20, 45, 66, 90, 120), beside
+  gravity and wind, on the free pages only. Temperature affects nothing but
+  ice.
+- **A heater is a behaviour** in the Special list. It adds up to 150 °F
+  right beside it, fading to nothing 4 m away, and like a fan it can be told
+  to work only while a signal is on. Warmth goes through walls. A heater
+  does not burn, light or move anything; it only melts ice.
+- **Puddles hold the water that melted.** The meltwater falls straight down
+  and lies 3 cm deep on the first nearly level thing below (within about
+  20° of level); a puddle is never more than 4 m wide, however much ice
+  made it. Puddles that spread into each other join. A puddle moves with
+  what it lies on. On a slope, in water, or with no gravity there is no
+  puddle. Puddles do not flow, drip off edges, evaporate or refreeze, and
+  they are cleared by Reset.
+- **A wet floor is slippery:** where something touches a puddle's floor
+  inside the puddle, grip drops to almost nothing.
+- **Ice is drawn shrinking** several times a second (it was a little jerky
+  before), with drops falling from under it while it melts.
+- **A twelfth Science Lab experiment, Melting.**
+- **While looking back over a run,** puddles are not shown.
+
 ## 13. Risks
 
 | Risk | Mitigation |

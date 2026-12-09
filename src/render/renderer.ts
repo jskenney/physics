@@ -5,6 +5,7 @@ import { CRAYON_COLORS, GRID } from '../core/settings';
 import { seeded } from '../core/rng';
 import type { Camera } from '../input/camera';
 import { getMaterial } from '../materials/registry';
+import { HEATER_REACH } from '../physics/melt';
 import { FAN_RANGE } from '../physics/planck';
 import { jointEnds, selectionBounds, toLocal, toWorld } from '../scene/edit';
 import type { BodyDef, GoalDef, Pose, SceneDoc, ShapeDef, Vec } from '../scene/schema';
@@ -47,6 +48,10 @@ export interface Frame {
   area?: { minX: number; minY: number; maxX: number; maxY: number } | null;
   /** Measurements to draw over the page. */
   measure?: MeasureView | null;
+  /** Puddles of meltwater. */
+  puddles?: { x: number; y: number; width: number; angle: number }[];
+  /** Ice that has begun to melt in this run (null once it has melted away), for the drips under it. */
+  melting?: Map<string, BodyDef | null> | null;
 }
 
 export interface MeasureView {
@@ -253,6 +258,7 @@ export class Renderer {
       ctx.restore();
     }
 
+    this.drawWet(f);
     this.drawJoints(f);
     this.drawGoals(f);
     this.drawAir(f);
@@ -287,6 +293,65 @@ export class Renderer {
     }
     ctx.stroke();
     ctx.restore();
+  }
+
+  /** Puddles of meltwater, the drips falling from ice that is melting, and the glow of each heater that is on. */
+  private drawWet(f: Frame): void {
+    const { ctx } = this;
+    const px = 1 / this.camera.zoom;
+    for (const p of f.puddles ?? []) {
+      if (p.width < 0.05) continue;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.angle);
+      // A low dome of water with a bright edge, so it reads as wet by shape as well as colour.
+      ctx.beginPath();
+      ctx.ellipse(0, 0, p.width / 2, Math.min(0.09, 0.03 + p.width * 0.02), 0, Math.PI, 0, true);
+      ctx.closePath();
+      ctx.fillStyle = `rgba(${WATER}, 0.5)`;
+      ctx.fill();
+      ctx.strokeStyle = `rgba(${WATER}, 0.95)`;
+      ctx.lineWidth = 2 * px * this.bold;
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (f.melting && !f.still) {
+      ctx.fillStyle = `rgba(${WATER}, 0.9)`;
+      for (const [id, now] of f.melting) {
+        if (!now) continue;
+        const pose = f.poseOf(id) ?? now.pose;
+        const bb = bodyBounds(now, pose);
+        // Two drops at a time fall from under it, a little apart.
+        for (let k = 0; k < 2; k++) {
+          const t = (f.now / 700 + k * 0.5 + (pose.x % 1)) % 1;
+          const x = bb.minX + (bb.maxX - bb.minX) * (0.3 + 0.4 * k);
+          ctx.beginPath();
+          ctx.arc(x, bb.minY - t * t * 0.5, Math.max(0.025, 2.5 * px) * (1 - t * 0.5), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+    if (!f.signals) return;
+    for (const body of f.doc.bodies) {
+      if (body.props?.role !== 'heater') continue;
+      if (body.props.signal !== undefined && !f.signals[body.props.signal]) continue;
+      const pose = f.poseOf(body.id) ?? body.pose;
+      const bb = bodyBounds(body, pose);
+      const cx = (bb.minX + bb.maxX) / 2;
+      const cy = (bb.minY + bb.maxY) / 2;
+      const beat = f.still ? 0.5 : (f.now / 1400) % 1;
+      ctx.save();
+      ctx.lineWidth = 2 * px * this.bold;
+      // Rings of warmth spreading out to as far as it reaches.
+      for (let k = 0; k < 3; k++) {
+        const t = (beat + k / 3) % 1;
+        ctx.strokeStyle = `rgba(214, 90, 50, ${0.5 * (1 - t)})`;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 0.4 + t * (HEATER_REACH - 0.4), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
   }
 
   /** While running: the stream of air from each fan and the flame of each thruster. */
@@ -535,7 +600,7 @@ export class Renderer {
       // A fan, thruster or magnet told to work on a signal shows that signal's colour, and lights with it.
       const wired = info.signal || (info.power && body.props?.signal !== undefined);
       const lit = wired ? (f.signals?.[signal] ?? false) : false;
-      const colour = wired ? SIGNAL_COLORS[signal]! : role === 'hazard' ? '#a5402d' : '#2f2a25';
+      const colour = wired ? SIGNAL_COLORS[signal]! : role === 'hazard' || role === 'heater' ? '#a5402d' : '#2f2a25';
       const R = 10;
       ctx.save();
       ctx.translate(x, y);
@@ -571,7 +636,7 @@ export class Renderer {
         ctx.font = '700 12px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(info.signal ? SIGNAL_NAMES[signal]! : role === 'hazard' ? '!' : role === 'magnet' ? 'N' : role === 'water' ? '~' : role === 'planet' ? '●' : '≈', 0, 1);
+        ctx.fillText(info.signal ? SIGNAL_NAMES[signal]! : role === 'hazard' ? '!' : role === 'magnet' ? 'N' : role === 'water' ? '~' : role === 'planet' ? '●' : role === 'heater' ? '♨' : '≈', 0, 1);
       }
       ctx.restore();
       if (f.signals) continue;

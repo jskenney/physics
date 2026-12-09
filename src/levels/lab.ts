@@ -21,6 +21,14 @@ export const GRAVITIES = [
   { g: 9.8, label: 'Earth' },
   { g: 24, label: 'Giant' },
 ] as const;
+/** Page temperatures on offer, in degrees Fahrenheit. Ice melts above 32. */
+export const TEMPERATURES = [
+  { t: 20, name: 'Freezing' },
+  { t: 45, name: 'Cold' },
+  { t: 66, name: 'Room' },
+  { t: 90, name: 'Warm' },
+  { t: 120, name: 'Hot' },
+] as const;
 export const WINDS = [
   { wind: -2, label: '←←', name: 'Strong wind to the left' },
   { wind: -1, label: '←', name: 'Breeze to the left' },
@@ -241,6 +249,24 @@ export const EXPERIMENTS: Experiment[] = [
       doc.bodies = doc.bodies.filter((b) => b.id !== 'ground');
       return doc;
     },
+  },
+  {
+    id: 'melt',
+    name: 'Melting',
+    question: 'Three blocks of ice: one by itself, one beside a heater, one in water. Which is gone first, and which lasts longest?',
+    tries: ['Change the page’s temperature to Freezing. What still melts?', 'Move the heater further from its block.', 'Watch where the water goes. What happens to a ball that rolls through a puddle?'],
+    why: 'Ice melts when heat flows into it. In a room that heat comes slowly from the air. Water carries heat into ice much faster than air does, and a heater faster still. Below freezing no heat flows in at all, unless a heater is near. The ice does not vanish: it turns into the same amount of water.',
+    measure: {},
+    build: () =>
+      page([
+        block('x-alone', 'ice', -8, 0.4, 0.4, 0.4),
+        block('x-heated', 'ice', -2, 0.4, 0.4, 0.4),
+        wall('x-heater', 'steel', -1.1, 0.5, 0.3, 0.5, { color: '#d2553f', props: { role: 'heater' } }),
+        wall('x-left', 'stone', 4.3, 1, 0.2, 1),
+        wall('x-right', 'stone', 9.7, 1, 0.2, 1),
+        wall('x-water', 'ice', 7, 0.75, 2.5, 0.75, { props: { role: 'water' } }),
+        block('x-wet', 'ice', 7, 2.2, 0.4, 0.4),
+      ]),
   },
 ];
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MELT_IN_WATER, MELT_RATE, meltedShape, melts } from '../src/physics/melt';
+import { heaterWarmth, HEATER_REACH, MELT_IN_WATER, MELT_RATE, meltedShape, melts, meltSpeed, PUDDLE_DEPTH, PUDDLE_MAX } from '../src/physics/melt';
 import { createPlanckWorld } from '../src/physics/planck';
 import { emptyScene, parseScene, serializeScene, validateScene, type BodyDef, type SceneDoc } from '../src/scene/schema';
 import { Simulation, STEP } from '../src/sim/simulation';
@@ -8,7 +8,10 @@ import { ChainLog } from '../src/objectives/chain';
 const box = (id: string, x: number, y: number, hw: number, hh: number, rest: Partial<BodyDef> = {}): BodyDef => ({ id, kind: 'dynamic', material: 'ice', shapes: [{ type: 'box', hw, hh }], pose: { x, y, angle: 0 }, ...rest });
 const ball = (id: string, x: number, y: number, r: number, material = 'ice'): BodyDef => ({ id, kind: 'dynamic', material, shapes: [{ type: 'circle', r }], pose: { x, y, angle: 0 } });
 const ground = box('ground', 0, -0.5, 30, 0.5, { kind: 'fixed', material: 'earth' });
-const scene = (bodies: BodyDef[]): SceneDoc => validateScene({ ...emptyScene(), bodies });
+const scene = (bodies: BodyDef[], world: Partial<SceneDoc['world']> = {}): SceneDoc => {
+  const doc = emptyScene();
+  return validateScene({ ...doc, world: { ...doc.world, ...world }, bodies });
+};
 function run(doc: SceneDoc, seconds: number, each?: (sim: Simulation) => void) {
   const sim = new Simulation(doc, createPlanckWorld);
   for (let i = 0; i < Math.round(seconds / STEP); i++) {
@@ -124,5 +127,133 @@ describe('ice in the simulation', () => {
     const doc = scene([box('a', 0, 0, 1, 1, { props: { cold: true } })]);
     expect(parseScene(serializeScene(doc))).toEqual(doc);
     expect(() => scene([box('a', 0, 0, 1, 1, { props: { cold: 'very' as unknown as boolean } })])).toThrow();
+  });
+});
+
+describe('temperature', () => {
+  const halfWidth = (sim: Simulation, id = 'ice') => (sim.melted.get(id)?.shapes[0] as { hw: number } | undefined)?.hw;
+  it('an ordinary room is 66 °F; nothing melts at or below freezing; warmer melts faster in proportion', () => {
+    expect(meltSpeed(66)).toBe(1);
+    expect(meltSpeed(32)).toBe(0);
+    expect(meltSpeed(20)).toBe(0);
+    expect(meltSpeed(100)).toBeCloseTo(2, 9);
+    const block = () => box('ice', 0, 0.5, 0.5, 0.5);
+    const room = run(scene([ground, block()]), 10);
+    expect(0.5 - halfWidth(room)!).toBeCloseTo(MELT_RATE * 10, 2);
+    expect(0.5 - halfWidth(run(scene([ground, block()], { temperature: 66 }), 10))!).toBeCloseTo(0.5 - halfWidth(room)!, 6);
+    const hot = run(scene([ground, block()], { temperature: 120 }), 10);
+    expect((0.5 - halfWidth(hot)!) / (0.5 - halfWidth(room)!)).toBeCloseTo(88 / 34, 1);
+    const frozen = run(scene([ground, block()], { temperature: 20 }), 30);
+    expect(frozen.melted.size).toBe(0);
+    expect(frozen.state('ice')!.mass).toBeCloseTo(0.9, 3);
+  });
+  it('is part of a saved scene, is asked of the simulation, and a silly value is refused', () => {
+    const doc = scene([ground], { temperature: 90 });
+    expect(parseScene(serializeScene(doc)).world.temperature).toBe(90);
+    expect(new Simulation(doc, createPlanckWorld).warmth(0, 5)).toBe(90);
+    expect(new Simulation(scene([ground]), createPlanckWorld).warmth(0, 5)).toBe(66);
+    expect(() => scene([ground], { temperature: 5000 })).toThrow();
+  });
+});
+
+describe('heater', () => {
+  const heater = (x: number, rest: Partial<BodyDef> = {}) => box('heater', x, 0.5, 0.3, 0.5, { kind: 'fixed', material: 'steel', props: { role: 'heater' }, ...rest });
+  it('warms what is near, most right beside it and not at all beyond its reach', () => {
+    expect(heaterWarmth(0)).toBe(150);
+    expect(heaterWarmth(HEATER_REACH / 2)).toBeCloseTo(37.5, 6);
+    expect(heaterWarmth(HEATER_REACH)).toBe(0);
+    const sim = new Simulation(scene([ground, heater(0)]), createPlanckWorld);
+    expect(sim.warmth(0, 0.5)).toBe(216);
+    expect(sim.warmth(2, 0.5)).toBeCloseTo(66 + 37.5, 6);
+    expect(sim.warmth(9, 0.5)).toBe(66);
+  });
+  it('melts the ice near it much sooner than ice far away', () => {
+    const sim = run(scene([ground, heater(0), box('near', 1, 0.3, 0.3, 0.3), box('far', 9, 0.3, 0.3, 0.3)]), 20);
+    expect(sim.melted.get('near')).toBeNull();
+    expect(sim.state('far')).toBeDefined();
+  });
+  it('melts ice on a freezing page, where nothing else would', () => {
+    const sim = run(scene([ground, heater(0), box('near', 1, 0.3, 0.3, 0.3), box('far', 9, 0.3, 0.3, 0.3)], { temperature: 20 }), 30);
+    expect(sim.melted.get('near')).toBeNull();
+    expect(sim.melted.has('far')).toBe(false);
+  });
+  it('told to work on a signal, it warms nothing until the signal is on', () => {
+    const timer = box('t', -9, 6, 0.2, 0.2, { kind: 'fixed', material: 'wood', props: { role: 'timer', signal: 1, seconds: 5 } });
+    const doc = scene([ground, timer, heater(0, { props: { role: 'heater', signal: 1 } }), box('ice', 1, 0.3, 0.3, 0.3)], { temperature: 20 });
+    expect(run(doc, 4.5).melted.size).toBe(0);
+    expect(run(doc, 30).melted.get('ice')).toBeNull();
+  });
+  it('is itself never melted, even made of ice', () => {
+    const sim = run(scene([ground, heater(0, { material: 'ice' })]), 40);
+    expect(sim.melted.size).toBe(0);
+  });
+});
+
+describe('puddles', () => {
+  it('all the water that melts lies in a puddle under the ice, and stays when the ice has gone', () => {
+    const sim = run(scene([ground, box('ice', 2, 0.3, 0.3, 0.3)]), 60);
+    expect(sim.state('ice')).toBeUndefined();
+    const pools = sim.puddles();
+    expect(pools).toHaveLength(1);
+    expect(pools[0]!.x).toBeCloseTo(2, 1);
+    expect(pools[0]!.y).toBeCloseTo(0, 2);
+    // 0.36 m² of ice, lying 3 cm deep, would be 12 m wide: a puddle stops at its widest.
+    expect(pools[0]!.width).toBe(PUDDLE_MAX);
+    const small = run(scene([ground, ball('ice', -3, 0.15, 0.15)]), 40).puddles();
+    expect(small[0]!.width).toBeCloseTo((Math.PI * 0.15 * 0.15) / PUDDLE_DEPTH, 0);
+  });
+  it('grows as the ice shrinks', () => {
+    const widths: number[] = [];
+    run(scene([ground, ball('ice', 0, 0.15, 0.15)]), 15, (sim) => sim.steps % 180 === 0 && widths.push(sim.puddles()[0]?.width ?? 0));
+    expect(widths[0]).toBeGreaterThan(0.2);
+    expect(widths.length).toBe(5);
+    for (let i = 1; i < widths.length; i++) expect(widths[i]).toBeGreaterThan(widths[i - 1]!);
+  });
+  it('forms on a shelf the ice stands on, on the ground under ice held in the air, and moves with what it lies on', () => {
+    const shelf = box('shelf', 0, 3, 2, 0.1, { kind: 'fixed', material: 'wood' });
+    const on = run(scene([ground, shelf, box('ice', 0, 3.4, 0.3, 0.3)]), 10).puddles();
+    expect(on[0]!.y).toBeCloseTo(3.1, 2);
+    const hung = run(scene([ground, box('ice', 5, 4, 0.3, 0.3, { kind: 'fixed' })]), 10).puddles();
+    expect(hung[0]).toMatchObject({ x: 5 });
+    expect(hung[0]!.y).toBeCloseTo(0, 2);
+    // A puddle on a raft goes where the raft goes.
+    const tray = box('tray', 0, 0.1, 1.5, 0.1, { material: 'wood', props: { role: 'thruster', dir: 0 } });
+    const moved = run(scene([{ ...ground, material: 'ice', locked: true }, tray, box('ice', 0, 0.45, 0.25, 0.25)]), 6);
+    expect(moved.state('tray')!.x).toBeGreaterThan(3);
+    expect(Math.abs(moved.puddles()[0]!.x - moved.state('tray')!.x)).toBeLessThan(1.2);
+  });
+  it('does not form on a slope, in water, where nothing falls, or on a freezing page', () => {
+    const slope = box('slope', 0, 2, 4, 0.1, { kind: 'fixed', material: 'rubber', pose: { x: 0, y: 2, angle: 0.5 } });
+    expect(run(scene([slope, box('ice', 0, 2.45, 0.3, 0.3, { kind: 'fixed', pose: { x: 0, y: 2.45, angle: 0.5 } })]), 10).puddles()).toEqual([]);
+    const pool = box('pool', 0, 1, 4, 1, { kind: 'fixed', material: 'wood', props: { role: 'water' } });
+    expect(run(scene([ground, pool, box('ice', 0, 2, 0.3, 0.3)]), 15).puddles()).toEqual([]);
+    expect(run(scene([ground, box('ice', 0, 3, 0.3, 0.3)], { gravity: [0, 0] }), 10).puddles()).toEqual([]);
+    expect(run(scene([ground, box('ice', 0, 0.3, 0.3, 0.3)], { temperature: 20 }), 10).puddles()).toEqual([]);
+  });
+  it('two pieces melting side by side make one puddle', () => {
+    const sim = run(scene([ground, box('a', 0, 0.2, 0.2, 0.2), box('b', 0.45, 0.2, 0.2, 0.2)]), 20);
+    expect(sim.puddles()).toHaveLength(1);
+  });
+  it('makes the floor slippery: a rubber block that grips a gentle slope slides down it once meltwater spreads under it', () => {
+    // The floor tilts 14°: level enough for water to lie on, and not steep enough to move rubber on wood.
+    const tilt = -0.25;
+    const on = (along: number, up: number): [number, number] => [along * Math.cos(tilt) - up * Math.sin(tilt), 3 + along * Math.sin(tilt) + up * Math.cos(tilt)];
+    const floor = box('floor', 0, 3, 8, 0.1, { kind: 'fixed', material: 'wood', pose: { x: 0, y: 3, angle: tilt } });
+    const [bx, by] = on(0, 0.32);
+    const block = box('b', bx, by, 0.3, 0.2, { material: 'rubber', pose: { x: bx, y: by, angle: tilt } });
+    const [ix, iy] = on(-0.9, 1.5);
+    const ice = box('ice', ix, iy, 0.3, 0.3, { kind: 'fixed' });
+    const moved = (wet: boolean) => {
+      const sim = run(scene([floor, block, ...(wet ? [ice] : [])], { temperature: 120 }), 12);
+      return Math.hypot(sim.state('b')!.x - bx, sim.state('b')!.y - by);
+    };
+    expect(moved(false)).toBeLessThan(0.05);
+    expect(moved(true)).toBeGreaterThan(1);
+  });
+  it('is cleared by Reset', () => {
+    const sim = run(scene([ground, box('ice', 0, 0.3, 0.3, 0.3)]), 10);
+    expect(sim.puddles()).toHaveLength(1);
+    sim.reset();
+    expect(sim.puddles()).toEqual([]);
   });
 });

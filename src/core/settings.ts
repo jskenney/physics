@@ -57,6 +57,7 @@ export const ROLE_INFO: RoleInfo[] = [
   { id: 'gear', label: 'Gear', about: 'A round wheel with teeth. Gears that touch, each on its own pin, turn each other. The Gear tool makes one.' },
   { id: 'water', label: 'Water', about: 'Not solid. Light materials float in it, heavy ones sink. It fills the box around the drawing.' },
   { id: 'planet', label: 'Planet', about: 'Pulls everything towards its middle, harder the closer it is. A bigger one pulls further. Best on a page with gravity set to None.' },
+  { id: 'heater', label: 'Heater', about: 'Warms what is near it. Ice close by melts much faster, even on a freezing page.', power: true },
   { id: 'hazard', label: 'Hazard', about: 'The attempt fails if the thing that must reach the goal touches it.' },
 ];
 export const roleInfo = (id: Role): RoleInfo => ROLE_INFO.find((r) => r.id === id)!;

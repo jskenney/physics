@@ -79,7 +79,7 @@ test.describe('Chain Reaction Workshop', () => {
       // Here fixed pieces and the special parts are on offer, but not hazards.
       await expect(page.locator('[data-kind="fixed"]')).toBeVisible();
       await expect(page.locator('#special')).toBeVisible();
-      expect(await page.locator('#role option:not([hidden])').allTextContents()).toEqual(['Ordinary object', 'Trampoline', 'Conveyor belt', 'One-way gate', 'Launcher', 'Switch', 'Sensor', 'Timer', 'Trapdoor', 'Fan', 'Thruster', 'Magnet', 'Gear', 'Water', 'Planet']);
+      expect(await page.locator('#role option:not([hidden])').allTextContents()).toEqual(['Ordinary object', 'Trampoline', 'Conveyor belt', 'One-way gate', 'Launcher', 'Switch', 'Sensor', 'Timer', 'Trapdoor', 'Fan', 'Thruster', 'Magnet', 'Gear', 'Water', 'Planet', 'Heater']);
       await play(page, 10);
       await expect(page.locator('#win')).toBeHidden();
       await page.locator('[data-act="reset"]').click();

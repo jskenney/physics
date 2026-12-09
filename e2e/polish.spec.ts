@@ -212,6 +212,58 @@ test.describe('melting ice', () => {
   });
 });
 
+test.describe('temperature, heaters and puddles', () => {
+  test('the page starts at 66 °F; freezing stops the melting; a heater and a puddle do what they say', async ({ page }) => {
+    desktopOnly();
+    await open(page, '#/sandbox');
+    if (await page.locator('[data-act="clear"]').isEnabled()) await page.locator('[data-act="clear"]').click();
+    await expect(page.locator('[data-temp]')).toHaveCount(5);
+    await expect(page.locator('[data-temp="66"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('[data-temp="20"]')).toHaveAttribute('title', /Freezing: 20 °F \(-7 °C\)/);
+    type G = { store: { doc: { world: { temperature?: number }; bodies: { id: string; locked?: boolean; props?: { role?: string } }[] } }; sim: { stepOnce(): void; melted: Map<string, unknown>; puddles(): { x: number; width: number }[]; warmth(x: number, y: number): number } };
+    const g = await page.evaluateHandle(() => (window as unknown as { __workshop: G }).__workshop);
+    await page.locator('[data-material="ice"]').click();
+    await page.locator('[data-tool="rect"]').click();
+    await dragWorld(page, [[-3, 0.02], [-2.5, 0.5]]);
+    // A heater, drawn as a fixed block well away from the ice.
+    await page.locator('[data-material="steel"]').click();
+    await page.locator('[data-kind="fixed"]').click();
+    await page.locator('#role').selectOption('heater');
+    await expect(page.locator('#role-about')).toContainText('Warms what is near');
+    await expect(page.locator('#role-power')).toBeVisible();
+    await dragWorld(page, [[5, 0.02], [5.6, 1]]);
+    const made = await g.evaluate((w) => w.store.doc.bodies.filter((b) => !b.locked).map((b) => ({ id: b.id, role: b.props?.role })));
+    expect(made.map((m) => m.role)).toEqual([undefined, 'heater']);
+    const run = async (seconds: number) => {
+      await page.locator('#play').click();
+      await page.locator('#play').click();
+      return g.evaluate((w, [n, id]) => { for (let i = 0; i < (n as number); i++) w.sim.stepOnce(); return { melted: w.sim.melted.has(id as string), gone: w.sim.melted.get(id as string) === null, puddles: w.sim.puddles(), warm: [w.sim.warmth(5.3, 0.5), w.sim.warmth(-2.75, 0.25)] }; }, [seconds * 60, made[0]!.id] as const);
+    };
+    // Freezing: the ice is too far from the heater to feel it, and does not melt at all.
+    await page.locator('[data-temp="20"]').click();
+    expect(await g.evaluate((w) => w.store.doc.world.temperature)).toBe(20);
+    let out = await run(20);
+    expect(out.melted).toBe(false);
+    expect(out.puddles).toEqual([]);
+    expect(out.warm[0]).toBeGreaterThan(160);
+    expect(out.warm[1]).toBe(20);
+    await page.locator('[data-act="step"]').click();
+    await page.locator('[data-act="reset"]').click();
+    // Hot: it is gone in well under half a minute, and leaves a puddle where it stood.
+    await page.locator('[data-temp="120"]').click();
+    out = await run(25);
+    expect(out.gone).toBe(true);
+    expect(out.puddles).toHaveLength(1);
+    expect(out.puddles[0]!.x).toBeCloseTo(-2.75, 1);
+    expect(out.puddles[0]!.width).toBeGreaterThan(1);
+    await page.locator('[data-act="step"]').click();
+    await page.locator('[data-act="reset"]').click();
+    // Back to an ordinary room: the page no longer carries a temperature of its own.
+    await page.locator('[data-temp="66"]').click();
+    expect(await g.evaluate((w) => 'temperature' in w.store.doc.world)).toBe(false);
+  });
+});
+
 test.describe('first steps', () => {
   // These tests are about a brand-new player, so they start with nothing saved at all.
   test.use({ storageState: { cookies: [], origins: [] } });

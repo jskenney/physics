@@ -7,7 +7,8 @@ import { Camera } from './input/camera';
 import { InputManager } from './input/input';
 import { BLUEPRINTS, insertBuild } from './levels/blueprints';
 import { EXAMPLES } from './levels/examples';
-import { EXPERIMENTS, experiment, GRAVITIES, labRecord, noMeasure, WINDS, type Measure } from './levels/lab';
+import { EXPERIMENTS, experiment, GRAVITIES, labRecord, noMeasure, TEMPERATURES, WINDS, type Measure } from './levels/lab';
+import { ROOM } from './physics/melt';
 import { describeGoals, levelFromDoc, mendGoals, readSetup, setChain, writeSetup } from './levels/custom';
 import type { Build, LevelDef } from './levels/kit';
 import { sketchOf, WORLD1 } from './levels/world1';
@@ -451,11 +452,13 @@ export function startApp(root: HTMLElement) {
       refresh();
     },
     setWorld(change) {
-      if (session || (change.gravity !== undefined && !GRAVITIES.some((g) => g.g === change.gravity)) || (change.wind !== undefined && !WINDS.some((w) => w.wind === change.wind))) return;
-      if (sim.live) return ui.toast('Press Reset to change gravity or wind.');
-      const { wind: _old, ...world } = store.doc.world;
+      if (session || (change.gravity !== undefined && !GRAVITIES.some((g) => g.g === change.gravity)) || (change.wind !== undefined && !WINDS.some((w) => w.wind === change.wind)) || (change.temperature !== undefined && !TEMPERATURES.some((t) => t.t === change.temperature))) return;
+      if (sim.live) return ui.toast('Press Reset to change gravity, temperature or wind.');
+      const { wind: _old, temperature: _was, ...world } = store.doc.world;
       const wind = change.wind ?? store.doc.world.wind ?? 0;
-      store.commit({ ...store.doc, world: { ...world, gravity: change.gravity === undefined ? world.gravity : [0, change.gravity === 0 ? 0 : -change.gravity], ...(wind ? { wind } : {}) } });
+      const temperature = change.temperature ?? store.doc.world.temperature ?? ROOM;
+      // An ordinary room and still air are what a page has unless it says otherwise.
+      store.commit({ ...store.doc, world: { ...world, gravity: change.gravity === undefined ? world.gravity : [0, change.gravity === 0 ? 0 : -change.gravity], ...(wind ? { wind } : {}), ...(temperature !== ROOM ? { temperature } : {}) } });
     },
     coachSkip() {
       endCoach(true);
@@ -789,7 +792,7 @@ export function startApp(root: HTMLElement) {
       rules: store.doc.automation ?? [],
       measure,
       following: describe(following()),
-      world: { gravity: Math.abs(store.doc.world.gravity[1]), wind: store.doc.world.wind ?? 0 },
+      world: { gravity: Math.abs(store.doc.world.gravity[1]), wind: store.doc.world.wind ?? 0, temperature: store.doc.world.temperature ?? ROOM },
       rewind: sim.live && !sim.playing && rec.length > 1 ? { frames: rec.length, at: viewAt ?? rec.length - 1, time: rec.time(viewAt ?? rec.length - 1), back: viewAt !== null } : null,
       tools: allowedTools(),
       materials: allowedMaterials(),
@@ -1217,6 +1220,8 @@ export function startApp(root: HTMLElement) {
       goals: store.doc.goals.map((goal) => ({ goal, done: judge.progress.get(goal.id)?.done ?? false, fraction: judge.progress.get(goal.id)?.fraction ?? 0 })),
       ghost: session?.ghost ?? [],
       signals: sim.live ? sim.signals() : null,
+      puddles: back === null ? sim.puddles() : [],
+      melting: sim.live && back === null ? sim.melted : null,
       area: sim.live ? null : (session?.level.rules.area ?? (inCreator() ? readSetup(store.doc).area : null)),
       marked: inCreator() ? readSetup(store.doc).target : null,
       joint: store.joint,

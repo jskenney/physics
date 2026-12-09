@@ -1,8 +1,24 @@
 import { bodyBounds } from '../scene/edit';
 import type { BodyDef, ShapeDef, Vec } from '../scene/schema';
 
-/** How fast the surface of ice melts back (metres a second), and how many times faster under water. */
+/** How fast the surface of ice melts back (metres a second) in an ordinary room, and how many times faster under water. */
 export const MELT_RATE = 0.006;
+/** An ordinary room, and the point below which nothing melts (degrees Fahrenheit). */
+export const ROOM = 66;
+export const FREEZING = 32;
+/** How far a heater's warmth reaches (m), and how many degrees it adds right beside it; it fades to nothing at its reach. */
+export const HEATER_REACH = 4;
+export const HEATER_WARMTH = 150;
+/** Meltwater lies this deep (m), and a puddle is never wider than this. */
+export const PUDDLE_DEPTH = 0.03;
+export const PUDDLE_MAX = 4;
+/** How slippery a wet floor is. */
+export const WET_FRICTION = 0.05;
+
+/** How fast ice melts at a temperature, as a share of how fast it melts in an ordinary room. Nothing at or below freezing. */
+export const meltSpeed = (fahrenheit: number): number => Math.max(0, fahrenheit - FREEZING) / (ROOM - FREEZING);
+/** The degrees a heater adds at a distance. */
+export const heaterWarmth = (distance: number): number => (distance >= HEATER_REACH ? 0 : HEATER_WARMTH * (1 - distance / HEATER_REACH) ** 2);
 export const MELT_IN_WATER = 3;
 /** Thinner than this, a piece of ice is gone. */
 const GONE = 0.03;

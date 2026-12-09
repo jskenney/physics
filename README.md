@@ -53,11 +53,15 @@ joined to), a magnet (pulls steel) and water (light materials float, heavy
 ones sink). On free pages gravity can be set to none, Moon, Earth or a giant
 planet, and a steady wind can blow either way.
 
-**Melting ice.** Ice you draw melts once Play is pressed: it gets thinner
-and lighter until nothing is left, a thin line in a few seconds and a thick
-block in a minute or so, and about three times as fast in water. Whatever
-stood on it comes down. Reset brings it back. Ice that is part of a puzzle's
-own scenery stays frozen.
+**Melting ice, temperature and heaters.** Ice you draw melts once Play is
+pressed: it gets steadily smaller and lighter until nothing is left, and
+whatever stood on it comes down. How fast depends on how warm it is. Every
+free page has a temperature (66 °F unless changed; Freezing, Cold, Room, Warm
+or Hot), and nothing melts at or below freezing. A heater, in the Special
+list, warms what is near it and melts ice even on a freezing page. Ice also
+melts faster in water. The meltwater gathers in a puddle under the ice, and a
+wet floor is slippery. Reset brings the ice back. Ice that is part of a
+puzzle's own scenery stays frozen.
 
 **Planets.** One more behaviour in the Special list: a planet pulls
 everything towards its middle, harder the closer it is, so things thrown
@@ -71,9 +75,9 @@ from the bottom of the properties panel. When a run is paused, a slider winds
 the picture back over its last 30 seconds. This is for looking only: Play
 always carries on from where the run had got to.
 
-**Science Lab.** Eleven prepared experiments, each with a question, things
+**Science Lab.** Twelve prepared experiments, each with a question, things
 to try and an explanation: falling, friction, bouncing, pendulums, balance,
-floating, magnets, wind, thrust, gravity and orbits. Everything in them can be
+floating, magnets, wind, thrust, gravity, orbits and melting. Everything in them can be
 changed and run again.
 
 **Adventure.** 51 puzzles in eight worlds: Doodle Meadows (drawing, gravity

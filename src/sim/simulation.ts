@@ -134,6 +134,17 @@ export class Simulation {
     return this.world.ids();
   }
 
+  /** Puddles of meltwater, where they lie now. */
+  puddles() {
+    return this.live ? this.world.puddles() : [];
+  }
+
+  /** How warm it is at a point (degrees Fahrenheit). */
+  warmth(x: number, y: number): number {
+    this.rebuildIfNeeded();
+    return this.world.warmth(x, y);
+  }
+
   /** Which signals are on. */
   signals(): boolean[] {
     return this.world.signals();

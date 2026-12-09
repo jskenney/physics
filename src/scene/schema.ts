@@ -48,10 +48,11 @@ export interface StrokeDef {
  * - magnet: pulls steel towards it.
  * - water: not solid; things in it are buoyed up and slowed. Light materials float, heavy ones sink.
  * - planet: pulls everything towards its middle, harder the closer it is. Bigger ones pull further.
+ * - heater: warms what is near it, so ice close by melts faster, even on a freezing page.
  * - gear: a wheel with teeth. Two gears that touch, each turning on its own pin, turn each other.
  */
-export type Role = 'trampoline' | 'conveyor' | 'oneway' | 'launcher' | 'trapdoor' | 'switch' | 'sensor' | 'timer' | 'hazard' | 'fan' | 'thruster' | 'magnet' | 'water' | 'gear' | 'planet';
-export const ROLES: Role[] = ['trampoline', 'conveyor', 'oneway', 'launcher', 'trapdoor', 'switch', 'sensor', 'timer', 'hazard', 'fan', 'thruster', 'magnet', 'water', 'gear', 'planet'];
+export type Role = 'trampoline' | 'conveyor' | 'oneway' | 'launcher' | 'trapdoor' | 'switch' | 'sensor' | 'timer' | 'hazard' | 'fan' | 'thruster' | 'magnet' | 'water' | 'gear' | 'planet' | 'heater';
+export const ROLES: Role[] = ['trampoline', 'conveyor', 'oneway', 'launcher', 'trapdoor', 'switch', 'sensor', 'timer', 'hazard', 'fan', 'thruster', 'magnet', 'water', 'gear', 'planet', 'heater'];
 /** How many separate signals there are. A signal, once on, stays on until Reset. */
 export const SIGNALS = 4;
 
@@ -59,7 +60,7 @@ export interface BodyProps {
   role?: Role;
   /**
    * Which signal a switch, sensor or timer turns on, or a trapdoor waits for (0..SIGNALS-1).
-   * On a fan, thruster or magnet: it works only while this signal is on (unset: always).
+   * On a fan, thruster, magnet or heater: it works only while this signal is on (unset: always).
    */
   signal?: number;
   /** Which way an arrow points, in quarter turns from the body's own "right" (0..3). Conveyors use 0 or 2. */
@@ -165,6 +166,8 @@ export interface WorldDef {
   gravity: Vec;
   /** A steady wind across the whole page: how hard it blows to the right (negative: to the left). Unset: still air. */
   wind?: number;
+  /** How warm the page is, in degrees Fahrenheit. Unset: an ordinary room, 66 °F. Ice melts above 32 °F, faster the warmer it is. */
+  temperature?: number;
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
   theme: string;
 }
@@ -258,6 +261,7 @@ export function validateScene(doc: SceneDoc): SceneDoc {
   if (doc.schema !== SCHEMA_VERSION) throw new SceneError(`unsupported schema ${String(doc.schema)}`);
   if (!doc.world || !isVec(doc.world.gravity)) throw new SceneError('world.gravity missing');
   if (doc.world.wind !== undefined && !(isNum(doc.world.wind) && Math.abs(doc.world.wind) <= 5)) throw new SceneError('bad wind');
+  if (doc.world.temperature !== undefined && !(isNum(doc.world.temperature) && doc.world.temperature >= -60 && doc.world.temperature <= 250)) throw new SceneError('bad temperature');
   if (!Array.isArray(doc.bodies) || !Array.isArray(doc.joints)) throw new SceneError('bodies/joints missing');
   const ids = new Set<string>();
   for (const b of doc.bodies) {

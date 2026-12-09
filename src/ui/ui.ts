@@ -2,7 +2,7 @@ import { DIFFICULTIES, type LevelSetup } from '../levels/custom';
 import { CRAYON_COLORS, KICKS, PART_TOOLS, ROLE_INFO, roleInfo, SIGNAL_COLORS, SIGNAL_NAMES, SLIDER_SPEEDS, THICKNESSES, TIMER_SECONDS, type Settings, type ToolId } from '../core/settings';
 import { BLUEPRINTS } from '../levels/blueprints';
 import { EXAMPLES } from '../levels/examples';
-import { EXPERIMENTS, GRAVITIES, WINDS, type Experiment, type Measure } from '../levels/lab';
+import { EXPERIMENTS, GRAVITIES, TEMPERATURES, WINDS, type Experiment, type Measure } from '../levels/lab';
 import { MARBLE_COUNTS, MARBLE_GAPS } from '../levels/marbles';
 import { allMaterials, getMaterial } from '../materials/registry';
 import type { Complexity } from '../save/progress';
@@ -70,7 +70,7 @@ export interface UiActions {
   toggleMeasure(which: keyof Measure): void;
   /** Make the trail and the graph about the selected object. */
   follow(): void;
-  setWorld(change: { gravity?: number; wind?: number }): void;
+  setWorld(change: { gravity?: number; wind?: number; temperature?: number }): void;
   /** Look back at a remembered step of the run, or (null) return to where it has got to. */
   scrub(index: number | null): void;
   /** Put the first-steps guide away for good. */
@@ -124,7 +124,7 @@ export interface UiState {
   measure: Measure;
   /** What the trail and graph are about, in words; null when there is nothing to follow. */
   following: string | null;
-  world: { gravity: number; wind: number };
+  world: { gravity: number; wind: number; temperature: number };
   /** Looking back over a paused run: how many steps are remembered, which is shown, and its time. Null when there is nothing to look back over. */
   rewind: { frames: number; at: number; time: number; back: boolean } | null;
   /** Tools and materials on offer right now. */
@@ -291,7 +291,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
             ${allMaterials().map((m) => `<button type="button" class="opt" data-material="${m.id}" aria-pressed="false"><i class="swatch" style="background:${m.fill};border-color:${m.ink}"></i><span>${m.label}</span></button>`).join('')}
           </div>
           <p class="note" id="values" hidden></p>
-          <p class="note" id="ice-note" hidden>Ice melts once you press Play: a thin line in a few seconds, a thick block in a minute or so, and faster in water. Reset brings it back.</p>
+          <p class="note" id="ice-note" hidden>Ice melts once you press Play: a thin line in a few seconds, a thick block in a minute or so. It goes faster in water, near a heater and on a warmer page, and leaves a slippery puddle. Reset brings it back.</p>
           <h3>Colour</h3>
           <div class="group colors" role="group" aria-label="Colour">
             <button type="button" class="dot auto" data-color="" title="Use the material's colour" aria-pressed="false">A</button>
@@ -414,6 +414,10 @@ export function buildUi(root: HTMLElement, act: UiActions) {
               <h3>Gravity</h3>
               <div class="group grid2" role="group" aria-label="Gravity">
                 ${GRAVITIES.map((g) => `<button type="button" class="opt" data-gravity="${g.g}" title="${g.g} m/s² downwards" aria-pressed="false">${g.label}</button>`).join('')}
+              </div>
+              <h3>Temperature</h3>
+              <div class="group" role="group" aria-label="Temperature">
+                ${TEMPERATURES.map((t) => `<button type="button" class="opt" data-temp="${t.t}" title="${t.name}: ${t.t} °F (${Math.round(((t.t - 32) * 5) / 9)} °C)${t.t <= 32 ? '. Ice does not melt' : ''}" aria-label="${t.name}, ${t.t} degrees Fahrenheit" aria-pressed="false">${t.t}°</button>`).join('')}
               </div>
               <h3>Wind</h3>
               <div class="group" role="group" aria-label="Wind">
@@ -738,6 +742,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     else if (d.measure) act.toggleMeasure(d.measure as keyof Measure);
     else if (d.gravity) act.setWorld({ gravity: Number(d.gravity) });
     else if (d.wind) act.setWorld({ wind: Number(d.wind) });
+    else if (d.temp) act.setWorld({ temperature: Number(d.temp) });
     else if (d.marbles) act.setMarbles({ count: Number(d.marbles) });
     else if (d.gap) act.setMarbles({ gap: Number(d.gap) });
     else if (d.machineRemove !== undefined) {
@@ -969,6 +974,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     press('[data-measure]', (el) => s.measure[el.dataset.measure as keyof Measure]);
     press('[data-gravity]', (el) => Number(el.dataset.gravity) === s.world.gravity);
     press('[data-wind]', (el) => Number(el.dataset.wind) === s.world.wind);
+    press('[data-temp]', (el) => Number(el.dataset.temp) === s.world.temperature);
     const tracking = s.measure.trace || s.measure.graph;
     $('#follow-note').hidden = !tracking;
     $('#follow-note').textContent = s.following ? `Following ${s.following} (it has a dashed ring).` : 'Nothing to follow yet: draw something that moves.';

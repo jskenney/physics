@@ -19,7 +19,7 @@ const setMaterial = (doc: SceneDoc, id: string, material: string) => updateBodie
 
 describe('every experiment', () => {
   it('is a valid scene that survives saving, with a question, things to try and an explanation', () => {
-    expect(EXPERIMENTS.length).toBe(11);
+    expect(EXPERIMENTS.length).toBe(12);
     expect(new Set(EXPERIMENTS.map((e) => e.id)).size).toBe(EXPERIMENTS.length);
     for (const e of EXPERIMENTS) {
       const doc = e.build();
@@ -180,6 +180,22 @@ describe('what each experiment shows', () => {
     const harder = updateBodies(doc, new Set(['x-launcher']), (b) => ({ ...b, props: { ...b.props, kick: 6 } }));
     const gone = run(harder, 12).state('x-moon')!;
     expect(Math.hypot(gone.x, gone.y - 5)).toBeGreaterThan(30);
+  });
+  it('melt: the block by the heater goes first, the one in water next, the one by itself last; nothing melts on a freezing page but the heated one', () => {
+    const gone: Record<string, number> = {};
+    const ids = ['x-alone', 'x-heated', 'x-wet'];
+    const sim = run(build('melt'), 75, (s) => {
+      for (const id of ids) if (gone[id] === undefined && s.melted.get(id) === null) gone[id] = s.time;
+    });
+    expect(gone['x-heated']).toBeLessThan(gone['x-wet']! - 3);
+    expect(gone['x-wet']).toBeLessThan(gone['x-alone']! - 20);
+    expect(gone['x-alone']).toBeGreaterThan(55);
+    // The two on dry ground left puddles; the one in the water did not.
+    expect(sim.puddles().length).toBe(2);
+    const cold = run(withWorld(build('melt'), { temperature: 20 }), 40);
+    expect(cold.melted.has('x-alone')).toBe(false);
+    expect(cold.melted.has('x-wet')).toBe(false);
+    expect(cold.melted.get('x-heated')).toBeNull();
   });
   it('moon: weaker gravity means a higher and longer throw; with none the ball never comes back', () => {
     const top = (g: number) => {

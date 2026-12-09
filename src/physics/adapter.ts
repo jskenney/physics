@@ -41,6 +41,10 @@ export interface PhysicsWorld {
   takeBreaks(): { id: string; pieces: BodyDef[] }[];
   /** Ice that has melted smaller since this was last asked, as it is now, or null if it has melted away; asking clears it. */
   takeMelts(): { id: string; now: BodyDef | null }[];
+  /** Puddles of meltwater: where the middle of each lies, how wide it is and how its floor is tilted. */
+  puddles(): { x: number; y: number; width: number; angle: number }[];
+  /** How warm it is at a point, in degrees Fahrenheit: the page's temperature and any heaters near. */
+  warmth(x: number, y: number): number;
   /** What the special parts did since this was last asked; asking clears it. */
   takeEvents(): PartEvent[];
   /** Which signals are on. */
