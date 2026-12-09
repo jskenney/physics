@@ -5,14 +5,16 @@ async function ready(page: Page) {
 }
 
 test.describe('Physics Tour', () => {
-  test('is the first thing on the main menu for a new player, and lists its lessons by topic for a chosen grade range', async ({ page }) => {
+  test('is with the other buttons at the bottom of the main menu, and lists its lessons by topic for a chosen grade range', async ({ page }) => {
     await page.goto('./');
     await ready(page);
-    const first = page.locator('.menu-list a').first();
+    const first = page.locator('.menu-list a').last();
     await expect(first).toHaveAttribute('data-menu', 'tour');
     await expect(first).toContainText('Physics Tour');
-    await expect(first).toContainText('Start here');
-    await expect(first).toHaveClass(/primary/);
+    await expect(first).toContainText('Guided lessons');
+    // It is an ordinary button, below the rest; Adventure stays the one that stands out.
+    await expect(first).not.toHaveClass(/primary/);
+    await expect(page.locator('[data-menu="adventure"]')).toHaveClass(/primary/);
     await first.click();
     await expect(page.locator('.sheet h2')).toHaveText('Physics Tour');
     await expect(page.locator('[data-grade]')).toHaveCount(3);

@@ -81,9 +81,8 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
         <h1 class="logo" tabindex="-1">Physics Workshop</h1>
         <p class="tagline">Draw it. Press Play. See what really happens.</p>
         <nav class="menu-list" aria-label="Main menu">
-          <a class="btn big ${toured === 0 && !started ? 'primary' : ''}" href="#/tour" data-menu="tour">Physics Tour<small>${toured === 0 ? 'Start here: guided lessons with demos, for your grade' : `${toured} of ${LESSONS.length} lessons watched`}</small></a>
           ${resume}
-          <a class="btn big ${resume || toured === 0 ? '' : 'primary'}" href="#/map" data-menu="adventure">Adventure<small>${Object.keys(d.progress.levels).length} of ${d.levels.length} puzzles solved</small></a>
+          <a class="btn big ${resume ? '' : 'primary'}" href="#/map" data-menu="adventure">Adventure<small>${Object.keys(d.progress.levels).length} of ${d.levels.length} puzzles solved</small></a>
           <a class="btn big" href="#/sandbox" data-menu="sandbox">Sandbox<small>A blank page to build anything</small></a>
           <a class="btn big" href="#/marbles" data-menu="marbles">Marble Run Studio<small>Draw tracks and send marbles home</small></a>
           ${SETS.map((s) => `<a class="btn big" href="#/${s.id}" data-menu="${s.id}">${s.name}<small>${doneIn(s, d.progress.inventions)} of ${s.levels.length} ${s.noun.toLowerCase()}s done</small></a>`).join('')}
@@ -91,6 +90,7 @@ export function buildScreens(el: HTMLElement, data: () => ScreenData, act: Scree
           <a class="btn big" href="#/creator" data-menu="creator">Level Creator<small>Make a puzzle of your own and play it</small></a>
           <a class="btn big" href="#/notebook" data-menu="notebook">Inventor’s Notebook<small>${Object.keys(d.progress.achievements).length} of ${ACHIEVEMENTS.length} achievements</small></a>
           <a class="btn big" href="#/settings" data-menu="settings">Settings<small>Sound, looks and how much is on screen</small></a>
+          <a class="btn big" href="#/tour" data-menu="tour">Physics Tour<small>${toured === 0 ? 'Guided lessons with demos, for your grade' : `${toured} of ${LESSONS.length} lessons watched`}</small></a>
         </nav>
         ${d.storageAvailable ? '' : '<p class="note">This browser is blocking storage, so progress will not be kept after you close the page.</p>'}
       </div>`;

@@ -321,10 +321,10 @@ test.describe('keyboard and screen readers', () => {
       await page.keyboard.press('Tab');
       seen.push((await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.menu)) ?? '');
     }
-    expect(seen).toEqual(['tour', 'adventure', 'sandbox', 'marbles', 'inventor', 'engineering', 'rescue', 'chain', 'lab', 'creator', 'notebook', 'settings']);
+    expect(seen).toEqual(['adventure', 'sandbox', 'marbles', 'inventor', 'engineering', 'rescue', 'chain', 'lab', 'creator', 'notebook', 'settings', 'tour']);
     // Nothing behind the menu takes the keyboard.
     expect(await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('#app > .bar, #app > .stage')].every((el) => el.inert))).toBe(true);
-    for (let i = 0; i < 8; i++) await page.keyboard.press('Shift+Tab');
+    for (let i = 0; i < 9; i++) await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/#\/marbles$/);
     await expect(page.locator('#world')).toBeFocused();

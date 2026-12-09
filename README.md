@@ -84,7 +84,7 @@ in a wind or in front of a fan, and less far upwind. Smoke and fog are not
 solid, hide what is inside them, and drift with the wind and in front of
 fans. All of them fill the box around the drawing.
 
-**Physics Tour.** The first entry on the main menu. Fifteen short lessons,
+**Physics Tour.** The last button on the main menu. Fifteen short lessons,
 each a demonstration that runs in front of the student: falling, weight,
 Newton's three laws, friction, collisions, energy, throwing, pendulums,
 springs, levers, gears, floating, orbits and heat. Beside the demonstration
