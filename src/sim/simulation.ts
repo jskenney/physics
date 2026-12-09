@@ -16,6 +16,7 @@ export class Simulation {
   steps = 0;
   private world: PhysicsWorld;
   private watching: string | null = null;
+  private watchAwake = false;
   private accumulator = 0;
   private prev = new Map<string, Pose>();
   private dirty = false;
@@ -81,7 +82,7 @@ export class Simulation {
     this.melted.clear();
     this.world.destroy();
     this.world = this.factory(this.doc);
-    this.world.watch(this.watching);
+    this.world.watch(this.watching, this.watchAwake);
   }
 
   reset(): void {
@@ -137,9 +138,10 @@ export class Simulation {
   }
 
   /** Choose the body whose forces are listed (null for none). */
-  watch(id: string | null): void {
+  watch(id: string | null, awake = false): void {
     this.watching = id;
-    this.world.watch(id);
+    this.watchAwake = awake;
+    this.world.watch(id, awake);
   }
 
   /** Every force on the watched body in the latest step. */

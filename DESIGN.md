@@ -1281,15 +1281,19 @@ Known departures from nature, kept on purpose:
   textbook acceleration and tension for two free-hanging weights beside it.
 - **The whole page.** Gravity, wind and temperature in words; once running, how many things
   move, the fastest, and at Formulas total mass, momentum and energy.
-- **Looking back.** The forces, warmth and state of the explained object are kept for each of
-  the last 1800 steps, so a past moment is explained from what was measured then, with only
-  the moments that had happened by then. Other objects are not kept, so pairs, gears and the
-  whole-page totals are left out while looking back.
+- **Looking back.** The followed object is watched from Play whether or not the card is
+  open, and its forces, warmth and state are kept for each of the last 1800 steps. Other
+  objects come from the rewind recording (place, speed, spin), so pairs, gears and whole-page
+  totals are explained for past moments too.
 - **Same-named things** are told apart by where they are ("the stone block on its left").
 - **A knock's bounce** is measured along the line of the knock, relative to what was hit.
-- **Still not explained:** a motor's own torque (a driven gear shows no turning force), a
-  lever's mechanical advantage as such, and sliders and pistons as machines. A sleeping object
-  keeps the forces it settled with.
+- **Motors and gear teeth** are listed as turning forces with no push: a driven gear shows
+  the motor's torque against the load from the gear it turns.
+- **Levers** are named: force × distance on each side and the ratio of the distances.
+- **Sliders:** the track's sideways hold, the piston's push along it, and speed along it.
+- **At rest.** While the card is open the explained object is kept awake, so what holds it is
+  measured every step. This is the one way Explain touches the physics; a thing kept awake
+  settles in the same place.
 
 ## 13. Risks
 

@@ -99,6 +99,7 @@ export function startApp(root: HTMLElement) {
   let explaining = false;
   let explainLevel: Level | null = null;
   let watchedId: string | null = null;
+  let watchedAwake = false;
   /** What the explained object's energy was when the run began, what has just happened to it, and how it was moving a step ago. */
   let explainStart: { ke: number; pe: number } | null = null;
   let moments: Moment[] = [];
@@ -114,7 +115,7 @@ export function startApp(root: HTMLElement) {
   const MOMENT_KINDS = new Set(['launch', 'bounce', 'splash', 'switch', 'sensor', 'conveyor', 'gate', 'burn', 'hazard', 'fire', 'melt', 'douse', 'trapdoor']);
   /** After every step: note the explained object's starting energy, any hard knock, and anything a special part did to it. */
   function watchMoments() {
-    if (!explaining || !watchedId) return;
+    if (!watchedId) return;
     const st = sim.state(watchedId);
     const doc = store.doc;
     const note = (mo: Moment) => {
@@ -509,11 +510,7 @@ export function startApp(root: HTMLElement) {
     },
     toggleExplain() {
       explaining = !explaining;
-      if (!explaining) {
-        watchedId = null;
-        sim.watch(null);
-      }
-      forgetMoments();
+
       refresh();
     },
     setExplainLevel(level) {
@@ -1284,13 +1281,16 @@ export function startApp(root: HTMLElement) {
     const back = viewAt !== null && viewAt < rec.length ? viewAt : null;
     const followed = measure.trace || measure.graph ? following() : null;
     // Explaining: the forces on one object, as words in the card and arrows on the page.
-    const subject = explaining ? following() : null;
-    if (explaining && (subject?.id ?? null) !== watchedId) {
+    // The followed object is watched whether or not Explain is open, so that Explain can be opened part-way through and still look back.
+    const subject = following();
+    if ((subject?.id ?? null) !== watchedId || explaining !== watchedAwake) {
+      const changed = (subject?.id ?? null) !== watchedId;
       watchedId = subject?.id ?? null;
-      sim.watch(watchedId);
-      forgetMoments();
+      watchedAwake = explaining;
+      sim.watch(watchedId, explaining);
+      if (changed) forgetMoments();
     }
-    if (explaining && !sim.live && (moments.length || explainStart)) forgetMoments();
+    if (!sim.live && (moments.length || explainStart || explainPast.length)) forgetMoments();
     // Now, or the moment being looked back at: the remembered step nearest to it.
     let then: (typeof explainPast)[number] | undefined;
     if (subject && sim.live) {
@@ -1307,7 +1307,13 @@ export function startApp(root: HTMLElement) {
     if (explaining && frames % 10 === 0) {
       const doc = store.doc;
       const level = explainLevel ?? prefs.complexity;
-      const stateOf = (id: string) => (back !== null ? undefined : sim.state(id));
+      // Now, everything is as the simulation has it. Looking back, where a thing was and how it moved come from the recording; its mass does not change.
+      const stateOf = (id: string): BodyState | undefined => {
+        const now = sim.state(id);
+        if (back === null || !now) return now;
+        const was = rec.at(back, id);
+        return was ? { ...now, x: was.pose.x, y: was.pose.y, angle: was.pose.angle, cx: was.cx, cy: was.cy, vx: was.vx, vy: was.vy, omega: was.omega } : undefined;
+      };
       ui.showExplanation(
         !subject
           ? 'There is nothing here that moves yet. Draw something, then press Play.'
@@ -1315,11 +1321,11 @@ export function startApp(root: HTMLElement) {
             ? `Press Play, and this will say what is happening to ${nameOf(subject)}. Pause at any moment to read it.`
             : !then
               ? back !== null
-                ? 'This moment is from before Explain was switched on. Press Now to come back to the present.'
+                ? 'This moment is from before this object was chosen. Press Now to come back to the present.'
                 : `${nameOf(subject).replace(/^./, (c) => c.toUpperCase())} is gone.`
               : explain({ body: subject, state: then.state, forces: then.forces, gravity: [doc.world.gravity[0], doc.world.gravity[1]], other: (id) => doc.bodies.find((b) => b.id === id), scene: doc, stateOf, ...(explainStart ? { start: explainStart } : {}), warmth: then.warmth, burning: then.burning }, level),
         sim.live ? moments.filter((mo) => !then || mo.time <= then.time + 1e-6).map((mo) => tell(mo, level)) : [],
-        summarize({ bodies: doc.bodies, stateOf: (id) => (back !== null ? undefined : sim.state(id)), gravity: [doc.world.gravity[0], doc.world.gravity[1]], wind: (doc.world.wind ?? 0) * WIND_SPEED, temperature: doc.world.temperature ?? ROOM, live: sim.live && back === null }, level),
+        summarize({ bodies: doc.bodies, stateOf, gravity: [doc.world.gravity[0], doc.world.gravity[1]], wind: (doc.world.wind ?? 0) * WIND_SPEED, temperature: doc.world.temperature ?? ROOM, live: sim.live }, level),
       );
     }
     const measuring = prefs.complexity !== 'little' && (measure.velocity || measure.centre || followed);
@@ -1351,7 +1357,7 @@ export function startApp(root: HTMLElement) {
       time: sim.live ? (back !== null ? rec.time(back) : sim.time) : null,
       drops: back === null ? sim.drops() : null,
       melting: sim.live && back === null ? sim.melted : null,
-      forces: subjectState ? { at: [subjectState.cx, subjectState.cy], weight: subjectState.mass * Math.hypot(store.doc.world.gravity[0], store.doc.world.gravity[1]), list: subjectForces } : null,
+      forces: explaining && subjectState ? { at: [subjectState.cx, subjectState.cy], weight: subjectState.mass * Math.hypot(store.doc.world.gravity[0], store.doc.world.gravity[1]), list: subjectForces } : null,
       burning: back === null ? sim.burning() : [],
       doused: back === null ? sim.doused() : [],
       scorches: back === null ? sim.scorches() : [],

@@ -31,7 +31,8 @@ export interface PartEvent {
  * `friction` is the same touch rubbing along it.
  */
 export interface Force {
-  kind: 'gravity' | 'press' | 'friction' | 'wind' | 'fan' | 'magnet' | 'planet' | 'float' | 'drag' | 'thrust' | 'pin' | 'glue' | 'spring' | 'rope' | 'pulley' | 'slider';
+  /** `motor` and `gear` turn without pushing: they have a torque and no force. */
+  kind: 'gravity' | 'press' | 'friction' | 'wind' | 'fan' | 'magnet' | 'planet' | 'float' | 'drag' | 'thrust' | 'pin' | 'glue' | 'spring' | 'rope' | 'pulley' | 'slider' | 'motor' | 'gear';
   fx: number;
   fy: number;
   /** The other thing, where there is one. */
@@ -59,7 +60,7 @@ export interface PhysicsWorld {
   /** Ice that has melted smaller since this was last asked, as it is now, or null if it has melted away; asking clears it. */
   takeMelts(): { id: string; now: BodyDef | null }[];
   /** Choose the body to keep a list of forces for (null for none), and read that list for the latest step. */
-  watch(id: string | null): void;
+  watch(id: string | null, awake?: boolean): void;
   forces(): Force[];
   /** What is on fire now. */
   burning(): string[];

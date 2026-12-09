@@ -19,6 +19,8 @@ export interface Moment {
   cy: number;
   vx: number;
   vy: number;
+  /** How fast it was turning (rad/s). */
+  omega: number;
 }
 
 /**
@@ -83,6 +85,7 @@ export class Recorder {
       cy: d[o + 4]!,
       vx: moved ? (d[o + 3]! - before.data[kb * N + 3]!) / STEP : 0,
       vy: moved ? (d[o + 4]! - before.data[kb * N + 4]!) / STEP : 0,
+      omega: moved ? (d[o + 2]! - before.data[kb * N + 2]!) / STEP : 0,
     };
   }
 

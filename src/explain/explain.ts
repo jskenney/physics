@@ -38,6 +38,8 @@ export const FORCE_COLOUR: Record<Force['kind'] | 'net' | 'turn' | 'energy' | 'h
   pin: '#6b6b6b',
   glue: '#6b6b6b',
   slider: '#6b6b6b',
+  motor: '#a03f8f',
+  gear: '#a03f8f',
   net: '#1f1b17',
   turn: '#a03f8f',
   energy: '#b58a12',
@@ -341,6 +343,38 @@ export function explain(s: Subject, level: Level): Explanation {
     }
   }
 
+  // A lever: a thing on a pin, with something turning it each way.
+  const loads = forces.filter((f) => (f.kind === 'press' || f.kind === 'rope' || f.kind === 'spring' || f.kind === 'pulley') && Math.abs(f.torque ?? 0) > 1e-3 && Math.hypot(f.fx, f.fy) > 1e-3);
+  const one = [...loads].filter((f) => f.torque! > 0).sort((x, y) => y.torque! - x.torque!)[0];
+  const two = [...loads].filter((f) => f.torque! < 0).sort((x, y) => x.torque! - y.torque!)[0];
+  if (has('pin') && one && two) {
+    const [near, far] = [one, two].sort((x, y) => Math.abs(x.torque!) / Math.hypot(x.fx, x.fy) - Math.abs(y.torque!) / Math.hypot(y.fx, y.fy)) as [Force, Force];
+    const F1 = Math.hypot(far.fx, far.fy);
+    const F2 = Math.hypot(near.fx, near.fy);
+    const d1 = Math.abs(far.torque!) / F1;
+    const d2 = Math.abs(near.torque!) / F2;
+    const who1 = label(far.other) ?? `the ${far.kind}`;
+    const who2 = label(near.other) ?? `the ${near.kind}`;
+    if (level === 'little') lines.push({ kind: 'turn', text: 'It is a lever: a push far from the pin turns it more than the same push close in, so a small push far out can match a big one near the middle.' });
+    else if (level === 'explorer') lines.push({ kind: 'turn', text: `Lever: ${who1} pushes with ${n1(F1)} N at ${n2(d1)} m from the middle, and ${who2} with ${n1(F2)} N at ${n2(d2)} m. Force × distance is ${n2(F1 * d1)} against ${n2(F2 * d2)}${Math.abs(F1 * d1 - F2 * d2) < 0.05 * Math.max(F1 * d1, F2 * d2) ? ', so they balance' : ''}. Being ${n1(d1 / Math.max(d2, 1e-6))} times as far out, a push there counts ${n1(d1 / Math.max(d2, 1e-6))} times as much.` });
+    else lines.push(withMath('turn', `Lever (1 is ${who1}, the further out; 2 is ${who2}): it balances when force × distance is the same on both sides. The ratio of the distances is its mechanical advantage.`, 'F_1 × d_1 = F_2 × d_2', `${n1(F1)} ~N × ${n2(d1)} ~m = ${n2(F1 * d1)} ~N·m`, `${n1(F2)} ~N × ${n2(d2)} ~m = ${n2(F2 * d2)} ~N·m`, `"advantage" = {d_1}/{d_2} = {${n2(d1)}}/{${n2(d2)}} = ${n2(d1 / Math.max(d2, 1e-6))}`));
+  }
+  // A slider: a thing held to a straight track.
+  const track = s.scene?.joints.find((j) => j.type === 'slider' && j.a === s.body.id);
+  if (track && track.anchorB) {
+    const tx = track.anchorB[0] - track.anchor[0];
+    const ty = track.anchorB[1] - track.anchor[1];
+    const len = Math.hypot(tx, ty) || 1;
+    const hold = forces.find((f) => f.kind === 'slider');
+    const alongF = hold ? (hold.fx * tx + hold.fy * ty) / len : 0;
+    const acrossF = hold ? Math.sqrt(Math.max(0, hold.fx * hold.fx + hold.fy * hold.fy - alongF * alongF)) : 0;
+    const alongV = (st.vx * tx + st.vy * ty) / len;
+    const driven = !!track.params?.motor || !!track.params?.piston;
+    if (level === 'little') lines.push({ kind: 'slider', text: driven ? 'It rides on a track, and its piston pushes it along.' : 'It rides on a track, so it can only slide one way or the other.' });
+    else if (level === 'explorer') lines.push({ kind: 'slider', text: `Slider: its track lets it move only along one line. The track pushes sideways with ${n1(acrossF)} N to keep it there${driven ? `, and its piston pushes along the track with ${n1(Math.abs(alongF))} N` : ''}. It is moving along the track at ${n1(Math.abs(alongV))} m/s.` });
+    else lines.push(withMath('slider', `Slider: a constraint that removes one direction of movement. The track’s push across itself is whatever is needed to keep it on the line${driven ? '; the push along it is the piston’s' : ''}.`, `R_⊥ = ${n1(acrossF)} ~N`, ...(driven ? [`F_∥ = ${sg(alongF, n1)} ~N`] : []), `v_∥ = ${sg(alongV, n1)} ~m/s`));
+  }
+
   // Turning: each force's turning effect about the middle of the object.
   const turns = forces.filter((f) => Math.abs(f.torque ?? 0) > 1e-4);
   const tau = turns.reduce((t, f) => t + (f.torque ?? 0), 0);
@@ -354,7 +388,7 @@ export function explain(s: Subject, level: Level): Explanation {
     if (level === 'little') {
       lines.push({ kind: 'turn', text: tauBalanced ? (spinning ? (round && has('press') ? 'It is rolling along.' : 'It is spinning.') : twisty > 0 ? 'The pushes on each side balance, so it does not tip.' : 'Nothing is trying to turn it.') : spinning ? (fasterSpin ? `The pushes are spinning it faster, ${spinWay(tau)}.` : 'The pushes are slowing its spin.') : `The pushes are starting to turn it ${spinWay(tau)}.` });
     } else if (level === 'explorer') {
-      const parts = [...turns].sort((x, y) => Math.abs(y.torque!) - Math.abs(x.torque!)).slice(0, 3).map((f) => `${f.kind === 'gravity' ? 'gravity' : f.other ? label(f.other) : `the ${f.kind}`} turns it ${spinWay(f.torque!)} (${n2(Math.abs(f.torque!))} N·m)`);
+      const parts = [...turns].sort((x, y) => Math.abs(y.torque!) - Math.abs(x.torque!)).slice(0, 3).map((f) => `${f.kind === 'gravity' ? 'gravity' : f.kind === 'gear' ? 'the other gear' : f.other ? label(f.other) : `the ${f.kind}`} turns it ${spinWay(f.torque!)} (${n2(Math.abs(f.torque!))} N·m)`);
       lines.push({ kind: 'turn', text: `Turning: ${parts.length ? `${parts.join('; ')}. ` : ''}${tauBalanced ? (spinning ? `The turning effects cancel, so it keeps turning at ${n1(Math.abs(st.omega) / (2 * Math.PI))} turns a second.` : 'The turning effects cancel, so it does not tip.') : `Together they turn it ${spinWay(tau)}${spinning ? (fasterSpin ? ', faster and faster' : ', slowing its spin') : ''}.`} A push further from the middle turns a thing more.` });
     } else {
       const sum = turns.length ? [...turns].sort((x, y) => Math.abs(y.torque!) - Math.abs(x.torque!)).slice(0, 4).map((f, i) => `${f.torque! < 0 ? '−' : i ? '+' : ''} ${n2(Math.abs(f.torque!))}`).join(' ') : '0';

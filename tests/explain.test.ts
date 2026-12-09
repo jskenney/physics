@@ -260,3 +260,66 @@ describe('pairs, machines, the whole page and telling things apart', () => {
     expect(tell({ ...hit, closing: undefined, parting: undefined }, 'master').formula).toContain('v_after / v_before');
   });
 });
+
+describe('motors, levers, sliders and things at rest', () => {
+  const run2 = (doc: SceneDoc, seconds: number, id: string, awake = false) => {
+    const sim = new Simulation(doc, createPlanckWorld);
+    sim.watch(id, awake);
+    for (let i = 0; i < Math.round(seconds / STEP); i++) sim.stepOnce();
+    return sim;
+  };
+  const say = (doc: SceneDoc, sim: Simulation, id: string, level: Level) =>
+    explain({ body: doc.bodies.find((b) => b.id === id)!, state: sim.state(id)!, forces: sim.forces(), gravity: doc.world.gravity as [number, number], other: (o) => doc.bodies.find((b) => b.id === o), scene: doc, stateOf: (o) => sim.state(o) }, level)
+      .lines.map((l) => `${l.text} ${l.formula ?? ''}`)
+      .join('\n');
+
+  it('a motor’s turning force is listed, and on a driven gear it is matched by the load from the gear it turns', () => {
+    const gear = (id: string, x: number, r: number, material = 'wood'): BodyDef => ({ id, kind: 'dynamic', material, shapes: [{ type: 'circle', r }], pose: { x, y: 3, angle: 0 }, props: { role: 'gear' } });
+    // The big gear has to lift a weight glued to its rim, so the motor has real work to do.
+    const doc = scene([gear('b', 0, 0.5), gear('big', 1.5, 1), box('load', 'stone', 2.3, 3, 0.2, 0.2)], [
+      { id: 'j1', type: 'revolute', a: 'b', b: null, anchor: [0, 3], params: { motor: true, motorSpeed: 1, maxTorque: 60 } },
+      { id: 'j2', type: 'revolute', a: 'big', b: null, anchor: [1.5, 3] },
+      { id: 'j3', type: 'weld', a: 'load', b: 'big', anchor: [2.3, 3] },
+    ]);
+    const sim = run2(doc, 0.5, 'b');
+    const motor = sim.forces().find((f) => f.kind === 'motor')!;
+    const teeth = sim.forces().find((f) => f.kind === 'gear')!;
+    expect(Math.abs(motor.torque!)).toBeGreaterThan(0.5);
+    expect(motor.fx).toBe(0);
+    // Turning steadily: the two cancel.
+    expect(motor.torque! + teeth.torque!).toBeCloseTo(0, 1);
+    const text = say(doc, sim, 'b', 'explorer');
+    expect(text).toMatch(/the motor turns it clockwise \(1\.5\d N·m\)/);
+    expect(text).toMatch(/the other gear turns it anticlockwise \(1\.5\d N·m\)/);
+    expect(text).toContain('The turning effects cancel');
+  });
+
+  it('a lever is named as one: force × distance on each side, and the advantage', () => {
+    const doc = scene([box('b', 'wood', 0, 1, 3, 0.05), box('l', 'stone', -1, 1.25, 0.2, 0.2), box('r', 'stone', 2, 1.15, 0.2, 0.1)], [{ id: 'j', type: 'revolute', a: 'b', b: null, anchor: [0, 1] }]);
+    const sim = run2(doc, 3, 'b');
+    expect(say(doc, sim, 'b', 'little')).toContain('It is a lever');
+    expect(say(doc, sim, 'b', 'explorer')).toMatch(/Lever: the stone block on its right pushes with 2\.0 N at 2\.0\d m from the middle, and the stone block on its left with 4\.1 N at 1\.0\d m\. Force × distance is 4\.\d+ against 4\.\d+, so they balance\. Being 2\.0 times as far out/);
+    const formulas = say(doc, sim, 'b', 'master');
+    expect(formulas).toContain('F₁ × d₁ = F₂ × d₂');
+    expect(formulas).toMatch(/advantage = d₁ \/ d₂ = 2\.0\d \/ 1\.0\d = 2\.0\d/);
+  });
+
+  it('a slider is explained: held to its track sideways, free along it', () => {
+    const doc = scene([box('b', 'wood', 0, 3, 0.3, 0.2)], [{ id: 'j', type: 'slider', a: 'b', b: null, anchor: [0, 3], anchorB: [4, 1] }]);
+    const sim = run2(doc, 0.4, 'b');
+    expect(say(doc, sim, 'b', 'little')).toContain('It rides on a track, so it can only slide one way or the other.');
+    expect(say(doc, sim, 'b', 'explorer')).toMatch(/Slider: its track lets it move only along one line\. The track pushes sideways with \d\.\d N to keep it there\. It is moving along the track at \d\.\d m\/s\./);
+    expect(say(doc, sim, 'b', 'master')).toMatch(/R_⊥ = \d\.\d N {3}v_∥ = \d\.\d m\/s/);
+  });
+
+  it('a thing being explained is kept awake, so what holds it up is measured afresh at every step', () => {
+    const doc = scene([ground, box('b', 'stone', 0, 0.2, 0.2, 0.2)]);
+    const asleep = run2(doc, 6, 'b');
+    expect(asleep.state('b')!.awake).toBe(false);
+    const awake = run2(doc, 6, 'b', true);
+    expect(awake.state('b')!.awake).toBe(true);
+    expect(awake.forces().find((f) => f.kind === 'press')!.fy).toBeCloseTo(2.6 * 0.16 * 9.8, 1);
+    // It has not moved for being kept awake.
+    expect(awake.state('b')!.y).toBeCloseTo(asleep.state('b')!.y, 2);
+  });
+});

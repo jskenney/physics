@@ -249,6 +249,7 @@ class PlanckWorld implements PhysicsWorld {
   private toFire: { signal: number; kind: 'switch' | 'sensor'; id: string; other: string }[] = [];
   /** The body being explained, the forces noted on it during the step in hand, and those of the last whole step. */
   private watched: Body | null = null;
+  private kept = false;
   private acting: Force[] = [];
   private felt: Force[] = [];
   private dt = 0;
@@ -1157,8 +1158,15 @@ class PlanckWorld implements PhysicsWorld {
     } else this.acting.push({ kind, fx, fy, torque, ...(other ? { other } : {}) });
   }
 
-  watch(id: string | null): void {
+  watch(id: string | null, awake = false): void {
+    // While it is being explained a thing is kept awake, so that what holds it is measured afresh every step.
+    if (this.watched && this.kept) this.watched.setSleepingAllowed(true);
     this.watched = id ? (this.bodies.get(id) ?? null) : null;
+    this.kept = awake && !!this.watched && this.watched.isDynamic();
+    if (this.watched && this.kept) {
+      this.watched.setSleepingAllowed(false);
+      this.watched.setAwake(true);
+    }
     this.acting = [];
     this.felt = [];
   }
@@ -1186,7 +1194,21 @@ class PlanckWorld implements PhysicsWorld {
         const j = e.joint;
         if (!j) continue;
         const type = j.getType();
-        if (type === 'gear-joint') continue;
+        const turned = (kind: 'motor' | 'gear', torque: number, other?: string) => {
+          if (Math.abs(torque) < 1e-6) return;
+          const same = out.find((f) => f.kind === kind && f.other === other);
+          if (same) same.torque = (same.torque ?? 0) + torque;
+          else out.push({ kind, fx: 0, fy: 0, torque, ...(other ? { other } : {}) });
+        };
+        if (type === 'gear-joint') {
+          // Teeth pass on a turning force: on the second gear it is the first's times the ratio of their sizes.
+          const gear = j as GearJoint;
+          const first = j.getBodyA() === b;
+          const partner = this.info.get(first ? j.getBodyB() : j.getBodyA())?.id;
+          turned('gear', gear.getReactionTorque(1 / this.dt) * (first ? 1 : gear.getRatio()), partner);
+          continue;
+        }
+        if (type === 'revolute-joint' && (j as RevoluteJoint).isMotorEnabled()) turned('motor', (j as RevoluteJoint).getMotorTorque(1 / this.dt) * (j.getBodyB() === b ? 1 : -1));
         const r = j.getReactionForce(1 / this.dt);
         const sign = j.getBodyB() === b ? 1 : -1;
         const far = j.getBodyB() === b ? j.getBodyA() : j.getBodyB();
