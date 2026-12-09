@@ -115,6 +115,12 @@ const WATER_DEEP = '32, 88, 150';
 /** Loose water starts to look churned at this speed (m/s), and is all foam at the second. */
 /** The furthest a fast drop is drawn out each way along its path (m). */
 const STREAM_REACH = 0.26;
+/** How far above a water surface things are mirrored in it (m). */
+const REFLECT_REACH = 1.8;
+/** How long a floor stays visibly damp after loose water has run off it (s). */
+const DAMP_FOR = 20;
+/** If loose water takes longer than this to draw (ms a frame, on average), its refraction and reflection are dropped for a few seconds. */
+const WATER_BUDGET = 7;
 const FOAM_FROM = 3;
 const FOAM_FULL = 7;
 
@@ -167,6 +173,17 @@ export class Renderer {
   /** A copy of part of the page, for bending light through water. */
   private scratch: HTMLCanvasElement | null = null;
   private scratch2: HTMLCanvasElement | null = null;
+  private maskSheet: HTMLCanvasElement | null = null;
+  private maskData: ImageData | null = null;
+  /** How long loose water has been taking to draw (ms, smoothed), and until when its costlier effects are left out. */
+  private waterCost = 0;
+  /** May be raised when checking how the effects look on a machine too slow to keep them on. */
+  waterBudget = WATER_BUDGET;
+  private plainUntil = 0;
+  /** Damp patches left on floors where loose water has lain: where, and when it was last wet. */
+  private dampSpots = new Map<string, { x: number; y: number; at: number }>();
+  private dryAir = new Set<string>();
+  private dampClock = -1;
   /** Where the drops of a drawing of loose water will start, in its own frame, worked out once per drawing. */
   private fills = new WeakMap<ShapeDef[], Vec[]>();
 
@@ -381,6 +398,7 @@ export class Renderer {
     }
 
     this.drawWet(f);
+    this.drawDamp(f);
     this.drawSpray(f);
     for (const body of f.doc.bodies) if (body.props?.role === 'water') this.drawWater(body, f.poseOf(body.id) ?? body.pose, f);
     this.drawDrops(f);
@@ -490,7 +508,7 @@ export class Renderer {
     const H = Math.min(this.canvas.height, Math.ceil(sy1 * dpr)) - Y;
     if (W < 8 || H < 8) return;
     // As much above the surface as can be mirrored: about a metre.
-    const R = Math.max(0, Math.min(Y, Math.round(1.1 * cam.zoom * dpr), Math.round(H / 0.55)));
+    const R = Math.max(0, Math.min(Y, Math.round(REFLECT_REACH * cam.zoom * dpr), Math.round(H / 0.55)));
     const scratch = (this.scratch ??= document.createElement('canvas'));
     if (scratch.width < W || scratch.height < H + R) {
       scratch.width = Math.max(scratch.width, W);
@@ -519,7 +537,7 @@ export class Renderer {
       for (let i = 0; i < parts; i++) {
         const from = R - ((i + 1) * R) / parts;
         const tall = R / parts;
-        ctx.globalAlpha = 0.5 * (1 - i / parts) ** 1.3;
+        ctx.globalAlpha = 0.5 * (1 - i / (parts + 1));
         ctx.setTransform(1, 0, 0, -0.55, X + Math.sin(i * 1.7 + t * 1.6) * 1.2 * dpr, Y);
         ctx.drawImage(scratch, 0, from, W, tall, 0, -(R - from), W, tall);
       }
@@ -588,6 +606,73 @@ export class Renderer {
     }
   }
 
+  /** For checking: how long loose water takes to draw, whether its costly effects are on, and how many damp patches there are. */
+  waterStats(now: number): { ms: number; fancy: boolean; damp: number } {
+    return { ms: this.waterCost, fancy: now >= this.plainUntil, damp: this.dampSpots.size };
+  }
+
+  /** Note that loose water is lying at this point, if there is a floor just under it. */
+  private dampen(f: Frame, x: number, y: number): void {
+    const gx = Math.round(x / 0.12);
+    const gy = Math.round(y / 0.12);
+    const key = `${gx},${gy}`;
+    const spot = this.dampSpots.get(key);
+    if (spot) {
+      spot.at = f.time!;
+      return;
+    }
+    if (this.dryAir.has(key) || this.dampSpots.size > 900) return;
+    // A floor: something fixed, a hand's breadth below. Looked for once for each place.
+    const under: Vec = [gx * 0.12, gy * 0.12 - 0.1];
+    const floor = f.doc.bodies.some((b) => b.kind === 'fixed' && !b.props?.role && bodyContains(b, f.poseOf(b.id) ?? b.pose, under));
+    if (!floor) {
+      this.dryAir.add(key);
+      return;
+    }
+    // Find the top of that floor, so that the patch sits on it and not above.
+    let top = under[1];
+    for (let k = 0; k < 6; k++) {
+      const up: Vec = [under[0], top + 0.03];
+      if (!f.doc.bodies.some((b) => b.kind === 'fixed' && !b.props?.role && bodyContains(b, f.poseOf(b.id) ?? b.pose, up))) break;
+      top += 0.03;
+    }
+    this.dampSpots.set(key, { x: gx * 0.12, y: top, at: f.time! });
+  }
+
+  /** Floors that loose water has lain on are darker for a while after it has gone. */
+  private drawDamp(f: Frame): void {
+    // A new run starts dry.
+    if (f.time == null || f.time < this.dampClock) {
+      this.dampSpots.clear();
+      this.dryAir.clear();
+    }
+    this.dampClock = f.time ?? -1;
+    if (f.time == null || this.dampSpots.size === 0) return;
+    const { ctx } = this;
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    // Patches of the same dampness are painted as one shape, so that where they overlap is no darker than the rest.
+    const shades = 6;
+    const paths: Path2D[] = Array.from({ length: shades }, () => new Path2D());
+    for (const [key, s] of this.dampSpots) {
+      const age = f.time - s.at;
+      if (age > DAMP_FOR) {
+        this.dampSpots.delete(key);
+        continue;
+      }
+      // Dark for the first half of its time, then drying away.
+      const strength = Math.min(1, 2 * (1 - age / DAMP_FOR));
+      const path = paths[Math.min(shades - 1, Math.floor(strength * shades))]!;
+      path.moveTo(s.x + 0.14, s.y - 0.06);
+      path.ellipse(s.x, s.y - 0.06, 0.14, 0.08, 0, 0, Math.PI * 2);
+    }
+    paths.forEach((path, i) => {
+      ctx.fillStyle = `rgba(60, 85, 120, ${(0.58 * (i + 1)) / shades})`;
+      ctx.fill(path);
+    });
+    ctx.restore();
+  }
+
   /** Droplets thrown up by a splash: each flies as a thrown thing does, shrinking and fading as it goes. */
   private drawSpray(f: Frame): void {
     if (!f.sprays?.length) return;
@@ -623,6 +708,16 @@ export class Renderer {
    * a bright line along the top, paler near the surface, deeper blue further down.
    */
   private drawDrops(f: Frame): void {
+    const began = performance.now();
+    this.paintDrops(f);
+    this.waterCost += (performance.now() - began - this.waterCost) * 0.1;
+    if (this.waterCost > this.waterBudget && f.now >= this.plainUntil) {
+      this.plainUntil = f.now + 4000;
+      this.waterCost = 0;
+    }
+  }
+
+  private paintDrops(f: Frame): void {
     const { ctx, camera: cam } = this;
     const live = f.drops && f.drops.count > 0;
     const still = !f.signals ? f.doc.bodies.filter((b) => b.props?.role === 'liquid') : [];
@@ -680,6 +775,8 @@ export class Renderer {
       for (let i = 0; i < d.count; i++) {
         put(d.x[i]!, d.y[i]!);
         const speed = d.vx && d.vy ? Math.hypot(d.vx[i]!, d.vy[i]!) : 0;
+        // Water lying on a floor leaves it damp.
+        if (speed < 3 && f.time != null) this.dampen(f, d.x[i]!, d.y[i]!);
         // Water in flight is drawn out along its path, so that a falling stream is a stream and not a string of beads.
         if (speed > 2) {
           // Falling water gathers into beads as it goes (so does a real stream). Each is drawn out both ways along
@@ -774,6 +871,7 @@ export class Renderer {
     const apart = Math.max(8, (1.2 * cam.zoom * this.dpr) / cell);
     /** The lowest water in each column. */
     const bot = new Int32Array(fw).fill(-1);
+    const inside = new Uint8Array(fw * fh);
     for (let x = 0; x < fw; x++) {
       let from = level[x]!;
       let last = -1;
@@ -786,6 +884,8 @@ export class Renderer {
           dry = true;
           continue;
         }
+        // Well inside the water, away from its edges and from the walls that hold it: where light is bent.
+        if (a >= 235) inside[y * fw + x] = 255;
         if (dry && last >= 0 && y - last > apart) from = y;
         // The glint is only on water open to the air: the very top of each separate body.
         const surface = dry && (last < 0 || from === y);
@@ -863,7 +963,8 @@ export class Renderer {
       r1 = Math.max(r1, bot[x]!);
     }
     const tt = f.still || !f.signals ? 0 : f.now / 1000;
-    if (c1 >= c0 && r1 > r0) {
+    // Bending and mirroring the picture is the costly part. If water has been slow to draw, it is left out for a while.
+    if (c1 >= c0 && r1 > r0 && f.now >= this.plainUntil) {
       const X = c0 * cell;
       const Y = r0 * cell;
       const W = Math.min(this.canvas.width - X, (c1 - c0 + 1) * cell);
@@ -880,14 +981,23 @@ export class Renderer {
       const wg = work.getContext('2d')!;
       wg.globalCompositeOperation = 'source-over';
       wg.clearRect(0, 0, work.width, work.height);
-      const band = Math.max(2, Math.round(2 * this.dpr));
+      const band = Math.max(3, Math.round(3 * this.dpr));
       for (let y = 0; y < H; y += band) wg.drawImage(copy, 0, y, W, band, Math.sin((Y + y) / (9 * this.dpr) + tt * 2.1) * 2.2 * this.dpr, y, W, band);
-      // Keep it only where the water is. The water sheet is see-through, so it is laid on twice to make a firm edge.
+      // Keep it only well inside the water, so that the walls and floor that hold the water stay straight.
+      const maskSheet = (this.maskSheet ??= document.createElement('canvas'));
+      if (maskSheet.width !== fw || maskSheet.height !== fh) {
+        maskSheet.width = fw;
+        maskSheet.height = fh;
+      }
+      const mg = maskSheet.getContext('2d')!;
+      // The same picture is written over each frame, not made afresh.
+      const mask = this.maskData && this.maskData.width === fw && this.maskData.height === fh ? this.maskData : (this.maskData = mg.createImageData(fw, fh));
+      for (let i = 0; i < inside.length; i++) mask.data[i * 4 + 3] = inside[i]!;
+      mg.putImageData(mask, 0, 0);
       wg.globalCompositeOperation = 'destination-in';
       wg.imageSmoothingEnabled = true;
-      wg.drawImage(sheet, c0, r0, c1 - c0 + 1, r1 - r0 + 1, 0, 0, (c1 - c0 + 1) * cell, (r1 - r0 + 1) * cell);
+      wg.drawImage(maskSheet, c0, r0, c1 - c0 + 1, r1 - r0 + 1, 0, 0, (c1 - c0 + 1) * cell, (r1 - r0 + 1) * cell);
       wg.globalCompositeOperation = 'source-over';
-      ctx.drawImage(work, 0, 0, W, H, X, Y, W, H);
       ctx.drawImage(work, 0, 0, W, H, X, Y, W, H);
       // Then reflection: along each level stretch of surface, what is above it, upside down and squashed, no deeper than the water is.
       for (const [a0, a1] of runs) {
@@ -903,7 +1013,7 @@ export class Renderer {
         const sy = Math.round(((hi + lo) / 2 + 0.5) * cell);
         const sx = a0 * cell;
         const sw = (a1 - a0 + 1) * cell;
-        const R = Math.min(sy, Math.round(1.1 * cam.zoom * this.dpr), Math.round((shallow * cell) / 0.55));
+        const R = Math.min(sy, Math.round(REFLECT_REACH * cam.zoom * this.dpr), Math.round((shallow * cell) / 0.55));
         if (R < 6) continue;
         cg.clearRect(0, 0, copy.width, copy.height);
         if (copy.width < sw) copy.width = sw;
@@ -916,7 +1026,7 @@ export class Renderer {
         const parts = 5;
         for (let i = 0; i < parts; i++) {
           const from = R - ((i + 1) * R) / parts;
-          ctx.globalAlpha = 0.5 * (1 - i / parts) ** 1.3;
+          ctx.globalAlpha = 0.5 * (1 - i / (parts + 1));
           ctx.setTransform(1, 0, 0, -0.55, sx + Math.sin(i * 1.7 + tt * 1.6) * 1.2 * this.dpr, sy);
           ctx.drawImage(copy, 0, from, sw, R / parts, 0, -(R - from), sw, R / parts);
         }

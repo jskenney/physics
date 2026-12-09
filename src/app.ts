@@ -1503,5 +1503,8 @@ export function startApp(root: HTMLElement) {
   if (!storage.available) ui.toast('This browser is blocking storage, so your page will not be kept. Use Scenes → Save to a file.');
 
   // Handle for automated browser tests.
-  return { camera, sim, store, settings, actions, sound, music, narrator, coach: () => coach, judge: () => judge, progress: () => progress, prefs: () => prefs, marbles: () => ({ count: run.count, gap: run.gap, released: run.released.length, home: run.home.size }), lab: () => ({ id: labId, measure, following: following()?.id ?? null, viewAt, remembered: rec.length }), recorder: rec };
+  return { waterStats: (budget?: number) => {
+    if (budget !== undefined) renderer.waterBudget = budget;
+    return renderer.waterStats(performance.now());
+  }, camera, sim, store, settings, actions, sound, music, narrator, coach: () => coach, judge: () => judge, progress: () => progress, prefs: () => prefs, marbles: () => ({ count: run.count, gap: run.gap, released: run.released.length, home: run.home.size }), lab: () => ({ id: labId, measure, following: following()?.id ?? null, viewAt, remembered: rec.length }), recorder: rec };
 }

@@ -1359,6 +1359,18 @@ Known departures from nature, kept on purpose:
   and level, gently rippling, and a splash sends ripples along it too.
 - **Reduce motion.** A splash is shown as a still picture of its droplets for half a second,
   with no ripples.
+- **Walls stay straight.** Loose water bends the picture only well inside itself (where the
+  blobs are densest), not at its edges, so the tank that holds it does not waver.
+- **Reflections reach 1.8 m** above a surface and fade evenly, so a thing standing a metre
+  over the water is still mirrored.
+- **Damp floors.** Where loose water lies or runs on something fixed, that place is noted
+  (on a 12 cm grid, at most 900 places) and drawn darker for 20 s after the water has gone:
+  full for the first half, then drying. Patches of one dampness are painted as one shape.
+- **Cost.** Loose water times its own drawing. If it averages over 7 ms a frame, refraction
+  and reflection are left out for four seconds and then tried again; the water itself, foam,
+  surface line and spray stay. In a headless browser with no graphics card, 900 drops cost
+  about 4 ms plain and 9 ms with the effects, so they switch off there. That has not been
+  measured on a real laptop or desktop, where drawing is far faster.
 - Apart from the splash report and the wetness report, this is looks only.
 
 ## 13. Risks
@@ -1385,6 +1397,6 @@ Known departures from nature, kept on purpose:
 | 3 | Stack | TypeScript + Vite + Planck.js + Preact is acceptable **because the build is fully automated** by GitHub Actions; no manual build step |
 | 4 | Hosting | GitHub Pages, deployed from `main` by GitHub Actions |
 | 5 | Branching | Push directly to `main` |
-| 6 | Devices | Desktop / laptop browsers first; Android tablets and iPads second; phones a stretch goal |
+| 6 | Devices | Desktop / laptop browsers first, and by a long way: about 99% of use. Tablets are a 1% concern; nothing is traded away on a regular machine for their sake. Phones a stretch goal |
 | 7 | Brief in the repo | Committed as `docs/SPECIFICATIONS.md` |
 | 8 | Level list | Approved as listed in section 9 |
