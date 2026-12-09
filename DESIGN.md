@@ -39,7 +39,7 @@ is a different framing of that same loop on the same systems.
 5. **"Artifact environment" means a static website.** The brief was written for a
    sandboxed artifact. You have asked for a web game in a GitHub repo, so I read
    those cautions as: no runtime CDN or network dependencies, everything bundled,
-   works offline once loaded, storage via the browser with JSON export as backup.
+   storage via the browser with JSON export as backup.
 
 ### Naming
 
@@ -81,7 +81,7 @@ The game is called **Physics Workshop**.
 | --- | --- |
 | M4 | Chain Reaction Workshop, Engineering Challenges, Rescue Missions, Level Creator, blueprint library with thumbnails, breakable materials (cardboard, glass), trapdoors, launchers, trampolines, one-way gates, conveyors, sensors + switches |
 | M5 | Science Lab, measurement overlays (vectors, centre of mass, traces, graphs), simulation rewind, wind / fans / thrusters, magnets, buoyancy, gears, pulleys, pistons / sliders, visual automation ("WHEN … THEN …"), Worlds 4–8 as their physics lands |
-| M6 | Remaining themes, music, narration, local profiles, turn-taking play, PWA install / offline, performance and onboarding polish |
+| M6 | Remaining themes, music, narration, local profiles, turn-taking play, performance and onboarding polish |
 
 ### Things I propose **not** to do, or to do differently
 
@@ -549,7 +549,7 @@ Each milestone ends with a short review with you.
 | **M3** | Mechanical workshop (brief Phase 3) → **v1** | Wheels, hinges, welds, anchors, ropes, springs, motors, attach UX, starter blueprints, Worlds 2–3 (14 levels), Inventor Workshop, Marble Run Studio, themes, accessibility pass | Full §21 checklist passes in automated tests |
 | **M4** | Creative modes (Phase 4) | Chain Reactions, Engineering Challenges, Rescue Missions, Level Creator, blueprint library, breakables, sensors / switches and M4 components | Each new mode has real content and tests |
 | **M5** | Education and advanced (Phase 5) | Science Lab, overlays, rewind, forces (wind, magnets, buoyancy), gears / pulleys / pistons, visual automation, further worlds | Each world unlocks only with its physics |
-| **M6** | Polish (Phase 6) | Remaining themes, music, narration, profiles, turn-taking, PWA, onboarding, performance | — |
+| **M6** | Polish (Phase 6) | Remaining themes, music, narration, profiles, turn-taking, onboarding, performance | — |
 
 M0–M3 are the committed plan. M4–M6 will be re-planned after v1 based on what
 playing it teaches us.
@@ -975,7 +975,8 @@ visual automation and further worlds are the second half.
 **Milestone 6, first half (themes, music, reading aloud, first steps)**
 
 Milestone 6 is built in two halves. This half is what is seen and heard.
-Profiles, turn-taking, install / offline and performance are the second.
+Profiles, turn-taking and performance are the second. (Installing the game for use
+offline was in the plan and has been dropped: see section 14.)
 
 - **Four more page styles,** making the brief's seven: Engineering
   Blueprint, Whiteboard, Watercolour Notebook and Dark Laboratory. As before
@@ -1411,3 +1412,4 @@ Known departures from nature, kept on purpose:
 | 6 | Devices | Desktop / laptop browsers first, and by a long way: about 99% of use. Tablets are a 1% concern; nothing is traded away on a regular machine for their sake. Phones a stretch goal |
 | 7 | Brief in the repo | Committed as `docs/SPECIFICATIONS.md` |
 | 8 | Level list | Approved as listed in section 9 |
+| 9 | Install and offline use | **Dropped.** The game is used in a browser with a connection; it is not made installable and does not have to work offline |

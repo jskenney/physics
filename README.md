@@ -201,8 +201,9 @@ Progress and settings are kept in this browser.
 in the Sandbox (draw, press Play, Reset and try again). Each is put away by
 doing what it says, and the guide can be skipped or asked for again.
 
-Next is the second half of Milestone 6: separate local player profiles,
-taking turns, installing the game to use offline, and performance checks
+Next is the second half of Milestone 6: performance, separate local player
+profiles, and taking turns. Installing the game for offline use has been
+dropped from the plan
 (see [DESIGN.md](DESIGN.md) §12).
 
 ## Publishing
