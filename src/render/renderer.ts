@@ -115,6 +115,17 @@ const WATER_DEEP = '32, 88, 150';
 /** Loose water starts to look churned at this speed (m/s), and is all foam at the second. */
 /** The furthest a fast drop is drawn out each way along its path (m). */
 const STREAM_REACH = 0.26;
+/**
+ * A drop's blob, looked up by how far from its middle a cell is (as a share of its reach, squared). It is
+ * 85% solid in the middle, half solid at 45% of the way out, and nothing at the edge; kept as the logarithm
+ * of what it lets through, so that blobs can be added.
+ */
+const BLOB_STEPS = 128;
+const BLOB = Float32Array.from({ length: BLOB_STEPS + 1 }, (_, i) => {
+  const r = Math.sqrt(i / BLOB_STEPS);
+  const solid = r < 0.45 ? 0.85 - (0.35 * r) / 0.45 : (0.5 * (1 - r)) / 0.55;
+  return -Math.log(1 - solid);
+});
 /** Drops in flight this close, one behind the other, are part of one stream (m). */
 const STREAM_JOIN = 2.2;
 /** How far above a water surface things are mirrored in it (m). */
@@ -123,6 +134,8 @@ const REFLECT_REACH = 1.8;
 const DAMP_FOR = 20;
 /** If loose water takes longer than this to draw (ms a frame, on average), its refraction and reflection are dropped for a few seconds. */
 const WATER_BUDGET = 7;
+/** The same for one pool's refraction and reflection. */
+const POOL_BUDGET = 3;
 const FOAM_FROM = 3;
 const FOAM_FULL = 7;
 
@@ -169,15 +182,19 @@ export class Renderer {
   /** A second sheet that loose water is painted on, so that drops run together into one body of water. */
   private wetSheet: HTMLCanvasElement | null = null;
   /** The soft blob each drop adds to that sheet, and the size it was made for. */
-  private blob: HTMLCanvasElement | null = null;
-  private blobReach = 0;
-  private foamSheet: HTMLCanvasElement | null = null;
+  /** How much water lies over each cell of that sheet, and how much of it is churned; and the picture made from them. */
+  private field = new Float32Array(0);
+  private foamField = new Float32Array(0);
+  private foamBytes = new Uint8Array(0);
+  private wetData: ImageData | null = null;
   /** A copy of part of the page, for bending light through water. */
   private scratch: HTMLCanvasElement | null = null;
   private scratch2: HTMLCanvasElement | null = null;
   private maskSheet: HTMLCanvasElement | null = null;
   private maskData: ImageData | null = null;
   /** How long loose water has been taking to draw (ms, smoothed), and until when its costlier effects are left out. */
+  private poolCost = 0;
+  private poolPlainUntil = 0;
   private waterCost = 0;
   /** May be raised when checking how the effects look on a machine too slow to keep them on. */
   waterBudget = WATER_BUDGET;
@@ -449,7 +466,16 @@ export class Renderer {
         else ctx.moveTo(x, top(x));
       }
     };
-    this.bendLight(b, t);
+    // Bending light is the costly part of a pool. If pools have been slow to draw, it is left out for a while.
+    if (f.now >= this.poolPlainUntil) {
+      const began = performance.now();
+      this.bendLight(b, t);
+      this.poolCost += (performance.now() - began - this.poolCost) * 0.1;
+      if (this.poolCost > POOL_BUDGET) {
+        this.poolPlainUntil = f.now + 4000;
+        this.poolCost = 0;
+      }
+    }
     ctx.save();
     // Clear and pale at the top, deeper and bluer further down, as light is lost on the way.
     const deep = ctx.createLinearGradient(0, b.maxY, 0, b.maxY - Math.max(h, 1.5));
@@ -757,44 +783,48 @@ export class Renderer {
       sheet.width = fw;
       sheet.height = fh;
     }
-    const g = sheet.getContext('2d', { willReadFrequently: true })!;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.clearRect(0, 0, fw, fh);
-    // The blob every drop adds: strong in the middle, fading to nothing. Made again only when the zoom changes.
+    const g = sheet.getContext('2d')!;
+    // The blob every drop adds: strong in the middle, fading to nothing. The blobs are added up in a plain list of
+    // numbers, one for each cell, which is many times quicker than painting nine hundred little pictures and reading
+    // the result back. Each cell holds how much light the water there lets through, as a logarithm, so that
+    // adding is the same as laying one see-through blob over another.
     const reach = Math.max(2, (DROP_SPACING * 1.55 * cam.zoom * this.dpr) / cell);
-    if (!this.blob || Math.abs(this.blobReach - reach) > 0.05) {
-      const size = Math.ceil(reach * 2) + 2;
-      const blob = (this.blob ??= document.createElement('canvas'));
-      blob.width = blob.height = size;
-      const bg = blob.getContext('2d')!;
-      const fade = bg.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, reach);
-      fade.addColorStop(0, 'rgba(0, 0, 0, 0.85)');
-      fade.addColorStop(0.45, 'rgba(0, 0, 0, 0.5)');
-      fade.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      bg.fillStyle = fade;
-      bg.fillRect(0, 0, size, size);
-      this.blobReach = reach;
+    const cells = fw * fh;
+    if (this.field.length !== cells) {
+      this.field = new Float32Array(cells);
+      this.foamField = new Float32Array(cells);
+      this.wetData = null;
     }
-    const blob = this.blob!;
-    const half = blob.width / 2;
+    const field = this.field;
+    const foamField = this.foamField;
+    field.fill(0);
+    const half = reach + 1;
     const k = (cam.zoom * this.dpr) / cell;
     const ox = (cam.width * this.dpr) / 2 / cell;
     const oy = (cam.height * this.dpr) / 2 / cell;
+    const inv = 1 / (reach * reach);
+    const splat = (into: Float32Array, sx: number, sy: number, weight: number) => {
+      const x0 = Math.max(0, Math.ceil(sx - reach - 0.5));
+      const x1 = Math.min(fw - 1, Math.floor(sx + reach - 0.5));
+      const y0 = Math.max(0, Math.ceil(sy - reach - 0.5));
+      const y1 = Math.min(fh - 1, Math.floor(sy + reach - 0.5));
+      for (let y = y0; y <= y1; y++) {
+        const dy = y + 0.5 - sy;
+        const row = y * fw;
+        for (let x = x0; x <= x1; x++) {
+          const dx = x + 0.5 - sx;
+          const q = (dx * dx + dy * dy) * inv;
+          if (q < 1) into[row + x] = into[row + x]! + BLOB[(q * BLOB_STEPS) | 0]! * weight;
+        }
+      }
+    };
     const put = (x: number, y: number) => {
       const sx = ox + (x - cam.x) * k;
       const sy = oy - (y - cam.y) * k;
       if (sx < -half || sy < -half || sx > fw + half || sy > fh + half) return;
-      g.drawImage(blob, sx - half, sy - half);
+      splat(field, sx, sy, 1);
     };
-    // A second sheet, of the water that is moving fast: that is where it is churned white.
-    const foamSheet = (this.foamSheet ??= document.createElement('canvas'));
-    if (foamSheet.width !== fw || foamSheet.height !== fh) {
-      foamSheet.width = fw;
-      foamSheet.height = fh;
-    }
-    const fg = foamSheet.getContext('2d', { willReadFrequently: true })!;
-    fg.setTransform(1, 0, 0, 1, 0, 0);
-    fg.clearRect(0, 0, fw, fh);
+    // A second list, of the water that is moving fast: that is where it is churned white.
     let churned = false;
     /** Drops in flight, to be joined up into streams. */
     const flying: number[] = [];
@@ -820,8 +850,8 @@ export class Renderer {
           const sx = ox + (d.x[i]! - cam.x) * k;
           const sy = oy - (d.y[i]! - cam.y) * k;
           if (sx < -half || sy < -half || sx > fw + half || sy > fh + half) continue;
-          fg.globalAlpha = Math.min(1, (speed - FOAM_FROM) / (FOAM_FULL - FOAM_FROM));
-          fg.drawImage(blob, sx - half, sy - half);
+          if (!churned) foamField.fill(0);
+          splat(foamField, sx, sy, Math.min(1, (speed - FOAM_FROM) / (FOAM_FULL - FOAM_FROM)));
           churned = true;
         }
       }
@@ -880,9 +910,17 @@ export class Renderer {
       for (const [lx, ly] of spots) put(pose.x + lx * c - ly * sn, pose.y + lx * sn + ly * c);
     }
     // Wherever the blobs add up to enough, there is water; shade it by how far below its own surface each point is.
-    const img = g.getImageData(0, 0, fw, fh);
+    const img = (this.wetData ??= g.createImageData(fw, fh));
     const px = img.data;
-    const foam = churned ? fg.getImageData(0, 0, fw, fh).data : null;
+    for (let i = 0; i < cells; i++) {
+      const v = field[i]!;
+      px[i * 4 + 3] = v > 0 ? 255 * (1 - Math.exp(-v)) : 0;
+    }
+    let foam: Uint8Array | null = null;
+    if (churned) {
+      foam = this.foamBytes.length === cells ? this.foamBytes : (this.foamBytes = new Uint8Array(cells));
+      for (let i = 0; i < cells; i++) foam[i] = foamField[i]! > 0 ? 255 * (1 - Math.exp(-foamField[i]!)) : 0;
+    }
     const tick = f.still ? 0 : Math.floor(((f.time ?? 0) * 1000) / 120);
     const EDGE = 96;
     const FULL = 132;
@@ -988,7 +1026,7 @@ export class Renderer {
           const fleck = (((x * 73856093) ^ (y * 19349663) ^ (tick * 83492791)) >>> 0) % 256 / 255;
           // And only in water that is broad: a stream in the air does not froth.
           const broad = x >= 6 && x + 6 < fw && px[o - 24 + 3]! > 0 && px[o + 24 + 3]! >= EDGE ? 1 : 0;
-          const w = broad * Math.min(0.62, foam[o + 3]! / 200) * Math.max(0, Math.min(1, (a - 215) / 35)) * (0.35 + 0.65 * fleck);
+          const w = broad * Math.min(0.62, foam[o >> 2]! / 200) * Math.max(0, Math.min(1, (a - 215) / 35)) * (0.35 + 0.65 * fleck);
           if (w > 0.02) {
             px[o] = px[o]! + (246 - px[o]!) * w;
             px[o + 1] = px[o + 1]! + (250 - px[o + 1]!) * w;
@@ -1003,7 +1041,7 @@ export class Renderer {
     g.putImageData(img, 0, 0);
     const runs: [number, number][] = [];
     for (let x = 1, from = -1; x <= fw; x++) {
-      const joined = x < fw && top[x]! >= 0 && top[x - 1]! >= 0 && Math.abs(top[x]! - top[x - 1]!) <= 1 && !(foam && foam[(top[x]! * fw + x) * 4 + 3]! > 60);
+      const joined = x < fw && top[x]! >= 0 && top[x - 1]! >= 0 && Math.abs(top[x]! - top[x - 1]!) <= 1 && !(foam && foam[top[x]! * fw + x]! > 60);
       if (joined && from < 0) from = x - 1;
       if (!joined && from >= 0) {
         // Short stretches are streams and spray, which have no surface to speak of.
@@ -1013,8 +1051,9 @@ export class Renderer {
     }
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // The sheet is already soft-edged; the quickest smooth stretch is all it needs.
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
+    ctx.imageSmoothingQuality = 'low';
     // What water does to light, as in a pool. First refraction: the picture of whatever lies under the water is
     // redrawn in thin bands nudged sideways, and kept only where there is water.
     let c0 = fw;

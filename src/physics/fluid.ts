@@ -70,7 +70,10 @@ export class Fluid {
   readonly vy = new Float32Array(MAX_DROPS);
   private px = new Float32Array(MAX_DROPS);
   private py = new Float32Array(MAX_DROPS);
-  private head = new Int32Array(CELLS);
+  private head = new Int32Array(CELLS).fill(-1);
+  /** The slots of that table that hold a drop. */
+  private used = new Int32Array(MAX_DROPS);
+  private usedCount = 0;
   private next = new Int32Array(MAX_DROPS);
   private nearIndex = new Int32Array(MAX_NEAR);
   private nearQ = new Float32Array(MAX_NEAR);
@@ -121,12 +124,17 @@ export class Fluid {
   }
 
   private sort(): void {
-    this.head.fill(-1);
+    // Only the slots that held a drop last time need emptying, not the whole table: there are far more slots than drops.
+    const used = this.used;
+    for (let k = 0; k < this.usedCount; k++) this.head[used[k]!] = -1;
+    let n = 0;
     for (let i = 0; i < this.count; i++) {
       const c = this.cell(this.x[i]!, this.y[i]!);
+      if (this.head[c]! < 0) used[n++] = c;
       this.next[i] = this.head[c]!;
       this.head[c] = i;
     }
+    this.usedCount = n;
   }
 
   /** How many drops are within a distance of a point (as the drops lay after the latest step). */

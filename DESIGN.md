@@ -1385,6 +1385,36 @@ Known departures from nature, kept on purpose:
   dark ones.
 - Apart from the splash report, the wetness report and the tap's rows, this is looks only.
 
+### Performance: first pass
+
+Measured with the browser's own profiler on an unminified build, in a test browser that has
+no graphics card (so drawing is far slower than on a real laptop or desktop, while the
+arithmetic is about right). A frame has 16.7 ms at 60 a second.
+
+| Scene | Frame before | Frame after |
+| --- | --- | --- |
+| Empty page | 16.9 ms (two thirds idle) | unchanged |
+| 160 loose objects in a pile | 16.7 ms (a third idle) | unchanged |
+| Large smoke, fog and fire | 16.7 ms (30% idle) | unchanged |
+| A pool alone | 16.7 ms (57% idle) | unchanged |
+| 900 drops of loose water in a tank | 20.4 ms | 17.4 ms |
+| 900 drops, a pool and six objects | 23.0 ms | 18.3 ms |
+
+Only water was over. What was changed:
+
+- **Blending drops.** Each drop used to be painted as a small picture on a sheet, which was
+  then read back (about 30% of the frame). The blobs are now added up as numbers in a list,
+  one per cell, with the same shape and the same result; nothing is read back.
+- **The water physics' neighbour table** was emptied in full (4096 slots) seven times a
+  step; now only the slots that held a drop are emptied.
+- **Stretching the water sheet** onto the page uses the quickest smooth stretch.
+- **Pools** have the same guard as loose water: if bending light costs more than 3 ms a
+  frame on average it is left out for four seconds, then tried again.
+
+What is left in a water scene is mostly the water physics itself (about 4 ms) and the
+browser painting the page. Not yet done: measuring on a real machine with a graphics card;
+long scenes for slow leaks; start-up time and the size of the download.
+
 ## 13. Risks
 
 | Risk | Mitigation |
