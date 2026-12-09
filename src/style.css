@@ -602,6 +602,8 @@ button.bp:hover, .bp-add:hover canvas { outline: 2px solid var(--accent); }
 .tour-nav { display: flex; justify-content: space-between; gap: 8px; margin-top: 10px; }
 .tour-nav .btn { text-decoration: none; }
 .stage.touring .rail.left { display: none; }
+/* The Start / Continue button stands clear of the grade choices above it and the lessons below. */
+.sheet.tour .row { margin: 18px 0 8px; }
 .tour-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 8px; }
 .tour-list .node { min-height: 86px; padding: 10px 8px; }
 /* The explanation takes the place of the properties panel while it is open. */
