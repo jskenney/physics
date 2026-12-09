@@ -139,6 +139,8 @@ export const TAP_SPEED = 2.5;
 /** A thing counts as wet for this long after water last touched it (s). */
 const STAYS_WET = 0.5;
 /** How long a thing takes to look dry again once it is out of the water (s). */
+/** Half the width of a tap's stream (m): two drops abreast. */
+const TAP_HALF = 0.06;
 export const DRIES_IN = 8;
 
 interface Box2 {
@@ -976,14 +978,18 @@ class PlanckWorld implements PhysicsWorld {
       const bb = bodyBounds(t.def);
       const level = (t.def.props?.dir ?? 0) % 2 === 0;
       const along = (level ? bb.maxX - bb.minX : bb.maxY - bb.minY) / 2;
-      const across = (level ? bb.maxY - bb.minY : bb.maxX - bb.minX) / 2;
       const from = t.body.getWorldPoint(t.at);
       const v = t.body.getLinearVelocity();
-      while (t.owed >= 1) {
-        t.owed -= 1;
-        const side = (this.random() - 0.5) * Math.max(0.06, across * 1.2);
-        const out = along + 0.07 + this.random() * 0.05;
-        if (!this.fluid.add(from.x + d.x * out - d.y * side, from.y + d.y * out + d.x * side, v.x + d.x * TAP_SPEED, v.y + d.y * TAP_SPEED)) break;
+      // Water leaves in rows of two, side by side, each row a drop's width behind the last. Drops that started on top
+      // of one another would push apart and leave in spurts; these leave as one even stream.
+      while (t.owed >= 2) {
+        t.owed -= 2;
+        let full = false;
+        for (const side of [-TAP_HALF, TAP_HALF]) {
+          const out = along + 0.08;
+          if (!this.fluid.add(from.x + d.x * out - d.y * side, from.y + d.y * out + d.x * side, v.x + d.x * TAP_SPEED, v.y + d.y * TAP_SPEED)) full = true;
+        }
+        if (full) break;
         if (!t.poured) this.events.push({ kind: 'pour', body: t.def.id });
         t.poured = true;
       }

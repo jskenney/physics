@@ -1371,7 +1371,18 @@ Known departures from nature, kept on purpose:
   surface line and spray stay. In a headless browser with no graphics card, 900 drops cost
   about 4 ms plain and 9 ms with the effects, so they switch off there. That has not been
   measured on a real laptop or desktop, where drawing is far faster.
-- Apart from the splash report and the wetness report, this is looks only.
+- **A tap's stream.** A tap now releases water in rows of two, a drop's width apart, in
+  place of drops at random spots (which pushed each other out in spurts). The drops still
+  gather into beads in flight, so when drawing, the drop at the front of each bead is joined to
+  the nearest drop dead ahead within 2.2 m that is going the same way, and the gap is filled.
+  Foam is drawn only where water is at least thirteen cells broad, so a stream does not froth.
+- **Damp beside pools.** A splash in a pool leaves the floor beside it damp, on the side the
+  splash was near, further out the harder the splash. Damp patches are also stronger.
+- **Smoke and fog.** Each puff is a soft blob that fades to nothing at its edge (one picture
+  made once per colour), so puffs melt into a cloud with no outlines. Fog is dense enough to
+  hide what is in it; smoke lets a little through. Smoke is dark on light pages and pale on
+  dark ones.
+- Apart from the splash report, the wetness report and the tap's rows, this is looks only.
 
 ## 13. Risks
 

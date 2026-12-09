@@ -115,6 +115,8 @@ const WATER_DEEP = '32, 88, 150';
 /** Loose water starts to look churned at this speed (m/s), and is all foam at the second. */
 /** The furthest a fast drop is drawn out each way along its path (m). */
 const STREAM_REACH = 0.26;
+/** Drops in flight this close, one behind the other, are part of one stream (m). */
+const STREAM_JOIN = 2.2;
 /** How far above a water surface things are mirrored in it (m). */
 const REFLECT_REACH = 1.8;
 /** How long a floor stays visibly damp after loose water has run off it (s). */
@@ -183,6 +185,8 @@ export class Renderer {
   /** Damp patches left on floors where loose water has lain: where, and when it was last wet. */
   private dampSpots = new Map<string, { x: number; y: number; at: number }>();
   private dryAir = new Set<string>();
+  private splashed = new WeakSet<Ripple>();
+  private puffs = new Map<string, HTMLCanvasElement>();
   private dampClock = -1;
   /** Where the drops of a drawing of loose water will start, in its own frame, worked out once per drawing. */
   private fills = new WeakMap<ShapeDef[], Vec[]>();
@@ -612,22 +616,22 @@ export class Renderer {
   }
 
   /** Note that loose water is lying at this point, if there is a floor just under it. */
-  private dampen(f: Frame, x: number, y: number): void {
+  private dampen(f: Frame, x: number, y: number): boolean {
     const gx = Math.round(x / 0.12);
     const gy = Math.round(y / 0.12);
     const key = `${gx},${gy}`;
     const spot = this.dampSpots.get(key);
     if (spot) {
       spot.at = f.time!;
-      return;
+      return true;
     }
-    if (this.dryAir.has(key) || this.dampSpots.size > 900) return;
+    if (this.dryAir.has(key) || this.dampSpots.size > 900) return false;
     // A floor: something fixed, a hand's breadth below. Looked for once for each place.
     const under: Vec = [gx * 0.12, gy * 0.12 - 0.1];
     const floor = f.doc.bodies.some((b) => b.kind === 'fixed' && !b.props?.role && bodyContains(b, f.poseOf(b.id) ?? b.pose, under));
     if (!floor) {
       this.dryAir.add(key);
-      return;
+      return false;
     }
     // Find the top of that floor, so that the patch sits on it and not above.
     let top = under[1];
@@ -637,6 +641,27 @@ export class Renderer {
       top += 0.03;
     }
     this.dampSpots.set(key, { x: gx * 0.12, y: top, at: f.time! });
+    return true;
+  }
+
+  /** A splash in a pool throws water over its sides: whatever floor lies beside the pool there is left damp. */
+  private dampenBesidePools(f: Frame): void {
+    for (const r of f.ripples ?? []) {
+      if (!r.water || this.splashed.has(r)) continue;
+      this.splashed.add(r);
+      const pool = f.doc.bodies.find((b) => b.id === r.water);
+      if (!pool) continue;
+      const box = bodyBounds(pool, f.poseOf(pool.id) ?? pool.pose);
+      // The harder the splash, the further it reaches; and only over a side it is near.
+      const reach = Math.min(1.6, r.size * 14);
+      for (const [edge, out] of [[box.minX, -1], [box.maxX, 1]] as const) {
+        if (Math.abs(r.x - edge) > 2.5) continue;
+        for (let dx = 0.06; dx <= reach; dx += 0.12) {
+          // The first floor found, looking down from the pool's surface to its bed.
+          for (let y = box.maxY + 0.1; y >= box.minY - 0.05; y -= 0.12) if (this.dampen(f, edge + out * dx, y)) break;
+        }
+      }
+    }
   }
 
   /** Floors that loose water has lain on are darker for a while after it has gone. */
@@ -647,6 +672,7 @@ export class Renderer {
       this.dryAir.clear();
     }
     this.dampClock = f.time ?? -1;
+    if (f.time != null) this.dampenBesidePools(f);
     if (f.time == null || this.dampSpots.size === 0) return;
     const { ctx } = this;
     ctx.save();
@@ -667,7 +693,7 @@ export class Renderer {
       path.ellipse(s.x, s.y - 0.06, 0.14, 0.08, 0, 0, Math.PI * 2);
     }
     paths.forEach((path, i) => {
-      ctx.fillStyle = `rgba(60, 85, 120, ${(0.58 * (i + 1)) / shades})`;
+      ctx.fillStyle = `rgba(55, 80, 115, ${(0.7 * (i + 1)) / shades})`;
       ctx.fill(path);
     });
     ctx.restore();
@@ -770,6 +796,8 @@ export class Renderer {
     fg.setTransform(1, 0, 0, 1, 0, 0);
     fg.clearRect(0, 0, fw, fh);
     let churned = false;
+    /** Drops in flight, to be joined up into streams. */
+    const flying: number[] = [];
     if (live) {
       const d = f.drops!;
       for (let i = 0; i < d.count; i++) {
@@ -786,6 +814,7 @@ export class Renderer {
             put(d.x[i]! - d.vx![i]! * step * n, d.y[i]! - d.vy![i]! * step * n);
             put(d.x[i]! + d.vx![i]! * step * n, d.y[i]! + d.vy![i]! * step * n);
           }
+          if (flying.length < 160) flying.push(i);
         }
         if (speed > FOAM_FROM) {
           const sx = ox + (d.x[i]! - cam.x) * k;
@@ -795,6 +824,41 @@ export class Renderer {
           fg.drawImage(blob, sx - half, sy - half);
           churned = true;
         }
+      }
+    }
+    // A stream is one thing, though the drops in it travel in bunches. Each drop in flight is joined to the nearest
+    // one ahead of it on the same path and going the same way, by filling the gap between them with water.
+    if (live && flying.length > 1) {
+      const d = f.drops!;
+      for (const i of flying) {
+        const vx = d.vx![i]!;
+        const vy = d.vy![i]!;
+        const v = Math.hypot(vx, vy);
+        let best = -1;
+        let near = STREAM_JOIN;
+        let crowded = false;
+        for (const j of flying) {
+          if (j === i) continue;
+          const dx = d.x[j]! - d.x[i]!;
+          const dy = d.y[j]! - d.y[i]!;
+          const gap = Math.hypot(dx, dy);
+          if (gap >= STREAM_JOIN) continue;
+          // Ahead of it, nearly dead ahead, and moving nearly as it does.
+          if ((dx * vx + dy * vy) / (gap * v) < 0.95) continue;
+          // With another close in front, this drop is inside a bunch; only the one at the front of a bunch reaches for the next bunch.
+          if (gap < DROP_SPACING * 1.6) {
+            crowded = true;
+            break;
+          }
+          // Further along it will be going faster, having fallen further: allow for that, but not for a drop on some other errand.
+          if (gap >= near || Math.hypot(d.vx![j]! - vx, d.vy![j]! - vy) > 2 + 2.2 * gap) continue;
+          near = gap;
+          best = j;
+        }
+        if (crowded) continue;
+        if (best < 0) continue;
+        const n = Math.ceil(near / (DROP_SPACING * 0.5));
+        for (let k = 1; k < n; k++) put(d.x[i]! + ((d.x[best]! - d.x[i]!) * k) / n, d.y[i]! + ((d.y[best]! - d.y[i]!) * k) / n);
       }
     }
     for (const body of still) {
@@ -922,7 +986,9 @@ export class Renderer {
           // Only a body of water foams: a thin stream in the air stays clear.
           // Froth is bubbles, not paint: it is broken up, and the pattern shifts a few times a second.
           const fleck = (((x * 73856093) ^ (y * 19349663) ^ (tick * 83492791)) >>> 0) % 256 / 255;
-          const w = Math.min(0.62, foam[o + 3]! / 200) * Math.max(0, Math.min(1, (a - 215) / 35)) * (0.35 + 0.65 * fleck);
+          // And only in water that is broad: a stream in the air does not froth.
+          const broad = x >= 6 && x + 6 < fw && px[o - 24 + 3]! > 0 && px[o + 24 + 3]! >= EDGE ? 1 : 0;
+          const w = broad * Math.min(0.62, foam[o + 3]! / 200) * Math.max(0, Math.min(1, (a - 215) / 35)) * (0.35 + 0.65 * fleck);
           if (w > 0.02) {
             px[o] = px[o]! + (246 - px[o]!) * w;
             px[o + 1] = px[o + 1]! + (250 - px[o + 1]!) * w;
@@ -1167,8 +1233,10 @@ export class Renderer {
         // Soft round puffs. Smoke is grey and climbs; fog is pale and barely stirs.
         const smoke = role === 'smoke';
         const size = smoke ? 0.34 : 0.5;
-        const n = Math.max(6, Math.min(90, Math.round((w * h) / (size * size * 0.9))));
-        const shade = smoke ? '84, 82, 80' : this.theme.dark ? '205, 214, 222' : '226, 232, 238';
+        // Fog is thick enough to hide what is in it; smoke lets a little through.
+        const n = Math.max(8, Math.min(180, Math.round((w * h) / (size * size * (smoke ? 0.55 : 0.3)))));
+        // Smoke is dark on a light page and pale on a dark one, so that it shows on both; fog is white with a little grey in it.
+        const shade = smoke ? (this.theme.dark ? '168, 163, 158' : '78, 76, 74') : this.theme.dark ? '214, 221, 228' : '208, 214, 221';
         for (let i = 0; i < n; i++) {
           const u = rnd();
           const v = rnd();
@@ -1178,10 +1246,9 @@ export class Renderer {
           const y = bb.minY + rise * h;
           // Smoke thins out as it nears the top, where it starts again from the bottom.
           const thin = smoke ? Math.sin(Math.PI * rise) : 1;
-          ctx.fillStyle = `rgba(${shade}, ${(smoke ? 0.4 : 0.5) * faint * (0.4 + 0.6 * thin)})`;
-          ctx.beginPath();
-          ctx.arc(x, y, r, 0, Math.PI * 2);
-          ctx.fill();
+          // Each puff is soft all the way to its edge, so that they melt into one cloud and no outlines show.
+          ctx.globalAlpha = (smoke ? 0.6 : 1) * faint * (0.4 + 0.6 * thin);
+          ctx.drawImage(this.puff(shade), x - r * 1.35, y - r * 1.35, r * 2.7, r * 2.7);
         }
       }
       // While building, a dashed edge shows how far it reaches.
@@ -1194,6 +1261,25 @@ export class Renderer {
       }
       ctx.restore();
     }
+  }
+
+  /** A soft round puff of one colour: dense in the middle, fading smoothly to nothing. Made once for each colour. */
+  private puff(shade: string): HTMLCanvasElement {
+    let c = this.puffs.get(shade);
+    if (!c) {
+      c = document.createElement('canvas');
+      c.width = c.height = 96;
+      const g = c.getContext('2d')!;
+      const fade = g.createRadialGradient(48, 48, 0, 48, 48, 48);
+      fade.addColorStop(0, `rgba(${shade}, 0.9)`);
+      fade.addColorStop(0.35, `rgba(${shade}, 0.62)`);
+      fade.addColorStop(0.7, `rgba(${shade}, 0.2)`);
+      fade.addColorStop(1, `rgba(${shade}, 0)`);
+      g.fillStyle = fade;
+      g.fillRect(0, 0, 96, 96);
+      this.puffs.set(shade, c);
+    }
+    return c;
   }
 
   /** While running: the stream of air from each fan and the flame of each thruster. */
