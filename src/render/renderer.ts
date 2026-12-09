@@ -34,6 +34,8 @@ export interface Spray {
   vy: number;
   born: number;
   size: number;
+  /** Shown as a still picture, for people who have asked for less movement. */
+  still?: boolean;
 }
 
 /** A ripple running out along a pool's surface from where something went in. */
@@ -56,6 +58,8 @@ export interface Frame {
   showHandles: boolean;
   poofs: Poof[];
   sprays?: Spray[];
+  /** How wet each wet thing is (0..1). */
+  wet?: Map<string, number>;
   ripples?: Ripple[];
   now: number;
   /** Level goals to show, with how far along each is. */
@@ -158,6 +162,8 @@ export class Renderer {
   private blob: HTMLCanvasElement | null = null;
   private blobReach = 0;
   private foamSheet: HTMLCanvasElement | null = null;
+  /** A copy of part of the page, for bending light through water. */
+  private scratch: HTMLCanvasElement | null = null;
   /** Where the drops of a drawing of loose water will start, in its own frame, worked out once per drawing. */
   private fills = new WeakMap<ShapeDef[], Vec[]>();
 
@@ -253,7 +259,20 @@ export class Renderer {
       // A sensor is not solid, and looks it.
       if (body.props?.role === 'sensor') ctx.globalAlpha = 0.4;
       // A ready-made object is drawn whole, further down: it is not a block of anything.
-      if (!isObject(body)) ctx.drawImage(sprite.canvas, b.minX, -b.maxY, b.maxX - b.minX, b.maxY - b.minY);
+      if (!isObject(body)) {
+        ctx.drawImage(sprite.canvas, b.minX, -b.maxY, b.maxX - b.minX, b.maxY - b.minY);
+        // Wet things are darker and richer in colour, drying back over a few seconds.
+        // Only things that move: a whole floor does not turn dark because one corner of it is under a puddle.
+        const wet = body.kind === 'dynamic' ? (f.wet?.get(body.id) ?? 0) : 0;
+        if (wet > 0.02) {
+          const alpha = ctx.globalAlpha;
+          ctx.globalCompositeOperation = 'multiply';
+          ctx.globalAlpha = alpha * 0.6 * wet;
+          ctx.drawImage(sprite.canvas, b.minX, -b.maxY, b.maxX - b.minX, b.maxY - b.minY);
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha = alpha;
+        }
+      }
       const round = body.shapes[0];
       if (body.props?.role === 'gear' && round?.type === 'circle') {
         // Teeth round the rim: a gear is told from a wheel by its shape.
@@ -382,6 +401,7 @@ export class Renderer {
         else ctx.moveTo(x, top(x));
       }
     };
+    this.bendLight(b, t);
     ctx.save();
     // Clear and pale at the top, deeper and bluer further down, as light is lost on the way.
     const deep = ctx.createLinearGradient(0, b.maxY, 0, b.maxY - Math.max(h, 1.5));
@@ -426,6 +446,58 @@ export class Renderer {
     ctx.beginPath();
     surface();
     ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * What water does to light, for a pool: things under it are seen a little out of place, shifting
+   * as the surface moves (refraction), and the surface carries a faint upside-down picture of
+   * whatever stands just above it (reflection). Both are made from what has already been painted.
+   */
+  private bendLight(b: { minX: number; minY: number; maxX: number; maxY: number }, t: number): void {
+    const { ctx, camera: cam, dpr } = this;
+    const [sx0, sy0] = cam.worldToScreen(b.minX, b.maxY);
+    const [sx1, sy1] = cam.worldToScreen(b.maxX, b.minY);
+    const X = Math.max(0, Math.floor(sx0 * dpr));
+    const Y = Math.max(0, Math.floor(sy0 * dpr));
+    const W = Math.min(this.canvas.width, Math.ceil(sx1 * dpr)) - X;
+    const H = Math.min(this.canvas.height, Math.ceil(sy1 * dpr)) - Y;
+    if (W < 8 || H < 8) return;
+    // As much above the surface as can be mirrored: about a metre.
+    const R = Math.max(0, Math.min(Y, Math.round(1.1 * cam.zoom * dpr), Math.round(H / 0.55)));
+    const scratch = (this.scratch ??= document.createElement('canvas'));
+    if (scratch.width < W || scratch.height < H + R) {
+      scratch.width = Math.max(scratch.width, W);
+      scratch.height = Math.max(scratch.height, H + R);
+    }
+    const sg = scratch.getContext('2d')!;
+    sg.clearRect(0, 0, W, H + R);
+    sg.drawImage(this.canvas, X, Y - R, W, H + R, 0, 0, W, H + R);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.beginPath();
+    ctx.rect(X, Y, W, H);
+    ctx.clip();
+    // Refraction: each thin band of the picture under the water is nudged sideways, more the deeper it lies.
+    const band = Math.max(2, Math.round(2 * dpr));
+    const most = 2.4 * dpr;
+    for (let y = 0; y < H; y += band) {
+      const deep = Math.min(1, y / (0.6 * cam.zoom * dpr));
+      const off = Math.sin(y / (9 * dpr) + t * 2.1) * most * deep;
+      if (Math.abs(off) < 0.3) continue;
+      ctx.drawImage(scratch, 0, R + y, W, band, X + off, Y + y, W, band);
+    }
+    // Reflection: what is above, upside down and squashed, strongest at the surface and gone a little way down.
+    if (R > 4) {
+      const parts = 5;
+      for (let i = 0; i < parts; i++) {
+        const from = R - ((i + 1) * R) / parts;
+        const tall = R / parts;
+        ctx.globalAlpha = 0.2 * (1 - i / parts) ** 1.5;
+        ctx.setTransform(1, 0, 0, -0.55, X + Math.sin(i * 1.7 + t * 1.6) * 1.2 * dpr, Y);
+        ctx.drawImage(scratch, 0, from, W, tall, 0, -(R - from), W, tall);
+      }
+    }
     ctx.restore();
   }
 
@@ -498,9 +570,11 @@ export class Renderer {
     const gy = f.doc.world.gravity[1];
     ctx.save();
     for (const p of f.sprays) {
-      const t = (f.time ?? 0) - p.born;
-      if (t < 0 || t > 0.9) continue;
-      const left = 1 - t / 0.9;
+      const age = (f.time ?? 0) - p.born;
+      if (age < 0 || age > (p.still ? 0.5 : 0.9)) continue;
+      // As a still picture the droplets hang where they would be a moment after the splash.
+      const t = p.still ? 0.2 : age;
+      const left = p.still ? 1 - age / 0.5 : 1 - t / 0.9;
       const x = p.x + p.vx * t + 0.5 * gx * t * t;
       const y = p.y + p.vy * t + 0.5 * gy * t * t;
       ctx.globalAlpha = Math.min(1, left * 1.6);
@@ -580,6 +654,12 @@ export class Renderer {
       for (let i = 0; i < d.count; i++) {
         put(d.x[i]!, d.y[i]!);
         const speed = d.vx && d.vy ? Math.hypot(d.vx[i]!, d.vy[i]!) : 0;
+        // Water in flight is drawn out along its path, so that a falling stream is a stream and not a string of beads.
+        if (speed > 2) {
+          const back = Math.min(DROP_SPACING * 0.55, speed * 0.02) / speed;
+          put(d.x[i]! - d.vx![i]! * back, d.y[i]! - d.vy![i]! * back);
+          put(d.x[i]! - d.vx![i]! * back * 2, d.y[i]! - d.vy![i]! * back * 2);
+        }
         if (speed > FOAM_FROM) {
           const sx = ox + (d.x[i]! - cam.x) * k;
           const sy = oy - (d.y[i]! - cam.y) * k;
@@ -681,7 +761,14 @@ export class Renderer {
         const depth = Math.max(0, y - from);
         // A soft edge, so that the outline is smooth and not stepped.
         const solid = a >= FULL ? 1 : (a - EDGE) / (FULL - EDGE);
-        if (surface || depth < 1.2) {
+        // A wisp of water in the air (a stream, a droplet) is too thin to have a bright top: it is simply water-coloured.
+        const thin = (surface || depth < 1.2) && (y + 4 >= fh || px[((y + 4) * fw + x) * 4 + 3]! < EDGE);
+        if (thin) {
+          px[o] = mr + (lr - mr) * 0.35;
+          px[o + 1] = mg + (lg - mg) * 0.35;
+          px[o + 2] = mb + (lb - mb) * 0.35;
+          px[o + 3] = 200 * solid;
+        } else if (surface || depth < 1.2) {
           // The top of the water catches the light.
           px[o] = 232;
           px[o + 1] = 245;
@@ -698,7 +785,8 @@ export class Renderer {
         }
         // Churned water is white with air: the faster it moves, the whiter.
         if (foam) {
-          const w = Math.min(0.85, foam[o + 3]! / 170);
+          // Only a body of water foams: a thin stream in the air stays clear.
+          const w = Math.min(0.5, foam[o + 3]! / 220) * Math.max(0, Math.min(1, (a - 215) / 35));
           if (w > 0.02) {
             px[o] = px[o]! + (246 - px[o]!) * w;
             px[o + 1] = px[o + 1]! + (250 - px[o + 1]!) * w;
@@ -716,6 +804,43 @@ export class Renderer {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(sheet, 0, 0, fw * cell, fh * cell);
+    // The surface itself, as on a pool: a darker line with a glint on it, gently rippling, wherever the water lies open and level.
+    const t = f.still || !f.signals ? 0 : f.now / 1000;
+    const rings = (f.ripples ?? []).filter((r) => r.water === '').map((r) => ({ x: r.x, age: (f.time ?? 0) - r.born, size: r.size }));
+    const unit = cam.zoom * this.dpr;
+    const lift = (x: number) => {
+      const wx = cam.x + ((x + 0.5) * cell - (cam.width * this.dpr) / 2) / unit;
+      let y = Math.sin(wx * 3.1 + t * 1.7) * 0.018 + Math.sin(wx * 7.3 - t * 2.3) * 0.01;
+      for (const r of rings) {
+        const dist = Math.abs(wx - r.x) - 1.5 * r.age;
+        y += r.size * Math.exp(-r.age * 1.4) * Math.exp(-(dist * dist) / 0.18) * Math.cos(dist * 14);
+      }
+      return -y * unit;
+    };
+    const runs: [number, number][] = [];
+    for (let x = 1, from = -1; x <= fw; x++) {
+      const joined = x < fw && top[x]! >= 0 && top[x - 1]! >= 0 && Math.abs(top[x]! - top[x - 1]!) <= 1 && !(foam && foam[(top[x]! * fw + x) * 4 + 3]! > 60);
+      if (joined && from < 0) from = x - 1;
+      if (!joined && from >= 0) {
+        // Short stretches are streams and spray, which have no surface to speak of.
+        if (x - 1 - from >= 8) runs.push([from, x - 1]);
+        from = -1;
+      }
+    }
+    for (const [colour, width, dy] of [[`rgba(${WATER_DEEP}, 0.75)`, 2.2, 0], ['rgba(255, 255, 255, 0.65)', 1.1, -1.8]] as const) {
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = width * this.dpr * this.bold;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      for (const [a0, a1] of runs) {
+        for (let x = a0; x <= a1; x++) {
+          const yy = (top[x]! + 0.5) * cell + lift(x) + dy * this.dpr;
+          if (x === a0) ctx.moveTo((x + 0.5) * cell, yy);
+          else ctx.lineTo((x + 0.5) * cell, yy);
+        }
+      }
+      ctx.stroke();
+    }
     ctx.restore();
   }
 

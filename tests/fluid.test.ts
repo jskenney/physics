@@ -221,3 +221,29 @@ describe('splashing into loose water', () => {
     expect(Number.isFinite(d.vy[0]!)).toBe(true);
   });
 });
+
+describe('wetness', () => {
+  it('a thing in a pool is wet for as long as it floats there; a thing that never touched water is not', async () => {
+    const { createPlanckWorld, DRIES_IN } = await import('../src/physics/planck');
+    const { emptyScene, validateScene } = await import('../src/scene/schema');
+    const { Simulation, STEP } = await import('../src/sim/simulation');
+    type B = import('../src/scene/schema').BodyDef;
+    const pool: B = { id: 'pool', kind: 'fixed', material: 'ice', shapes: [{ type: 'box', hw: 3, hh: 1 }], pose: { x: 0, y: 1, angle: 0 }, props: { role: 'water' } };
+    const floor: B = { id: 'floor', kind: 'fixed', material: 'stone', shapes: [{ type: 'box', hw: 20, hh: 0.25 }], pose: { x: 0, y: -0.25, angle: 0 } };
+    const ball: B = { id: 'ball', kind: 'dynamic', material: 'wood', shapes: [{ type: 'circle', r: 0.2 }], pose: { x: 0, y: 0.75, angle: 0 } };
+    const dry: B = { id: 'dry', kind: 'dynamic', material: 'wood', shapes: [{ type: 'circle', r: 0.2 }], pose: { x: 8, y: 0.2, angle: 0 } };
+    const sim = new Simulation(validateScene({ ...emptyScene(), bodies: [floor, pool, ball, dry] }), createPlanckWorld);
+    const amount = (id: string) => sim.wetness().find((w) => w.id === id)?.amount ?? 0;
+    for (let i = 0; i < 60; i++) sim.stepOnce();
+    expect(amount('ball')).toBeCloseTo(1, 1);
+    expect(amount('dry')).toBe(0);
+    // With no pool at all, nothing is wet.
+    const next = validateScene({ ...emptyScene(), bodies: [floor, ball, dry] });
+    const out = new Simulation(next, createPlanckWorld);
+    for (let i = 0; i < 30; i++) out.stepOnce();
+    expect(out.wetness()).toEqual([]);
+    // In the first run, keep going with the ball floating: still fully wet however long it floats.
+    for (let i = 0; i < Math.round((DRIES_IN + 2) / STEP); i++) sim.stepOnce();
+    expect(amount('ball')).toBeCloseTo(1, 1);
+  });
+});

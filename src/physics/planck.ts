@@ -138,6 +138,8 @@ export const TAP_RATE = 40;
 export const TAP_SPEED = 2.5;
 /** A thing counts as wet for this long after water last touched it (s). */
 const STAYS_WET = 0.5;
+/** How long a thing takes to look dry again once it is out of the water (s). */
+export const DRIES_IN = 8;
 
 interface Box2 {
   minX: number;
@@ -232,6 +234,8 @@ class PlanckWorld implements PhysicsWorld {
   private taps: { body: Body; def: BodyDef; at: Vec2; owed: number; poured: boolean }[] = [];
   /** When water last touched each thing. */
   private damp = new Map<Body, number>();
+  /** When each thing was last in a pool. */
+  private soaked = new Map<Body, number>();
   private seed = 12345;
   /** Things that can catch fire, and how long each has been hot enough to. */
   private tinder: { id: string; body: Body; hot: number }[] = [];
@@ -840,6 +844,26 @@ class PlanckWorld implements PhysicsWorld {
     return this.blazes.filter((b) => b.out).map((b) => b.id);
   }
 
+  /** What is wet, and how wet (1 just out of the water, fading to 0 as it dries). */
+  wetness(): { id: string; amount: number }[] {
+    const out: { id: string; amount: number }[] = [];
+    const seen = new Set<Body>();
+    for (const from of [this.damp, this.soaked]) {
+      for (const [body, when] of from) {
+        if (seen.has(body)) continue;
+        const last = Math.max(when, this.damp.get(body) ?? -99, this.soaked.get(body) ?? -99);
+        // Still in the water (even lying asleep in it): as wet as can be.
+        const amount = this.wet.has(body) ? 1 : 1 - (this.time - last) / DRIES_IN;
+        const id = this.info.get(body)?.id;
+        if (amount > 0 && id) {
+          seen.add(body);
+          out.push({ id, amount: Math.min(1, amount) });
+        }
+      }
+    }
+    return out;
+  }
+
   scorches(): { x: number; y: number; angle: number }[] {
     return this.marks.map((k) => {
       const at = k.host.getWorldPoint(k.at);
@@ -1424,6 +1448,7 @@ class PlanckWorld implements PhysicsWorld {
       const def = this.info.get(body);
       if (def && Math.hypot(v.x, v.y) > SPLASH_SPEED) this.events.push({ kind: 'splash', body: hit, other: def.id });
     }
+    this.soaked.set(body, this.time);
     const share = Math.min(1, under / Math.max(total, 1e-6));
     this.under.set(body, share);
     const drag = WATER_DRAG * share;

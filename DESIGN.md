@@ -1339,8 +1339,21 @@ Known departures from nature, kept on purpose:
 - **At rest it is flat.** Where loose water's outline is within three cells of its own
   evened-out level, the dips are filled and the bumps shaved, so still water lies level; real
   waves and splashes are further off than that and are left alone.
-- Apart from the new splash report, this is looks only. No reflections, refraction or wetting
-  of things are drawn, and with Reduce motion on there is no spray or ripple.
+- **Refraction and reflection (pools).** Before a pool's colour is laid on, what has been
+  painted under its surface is redrawn in thin bands nudged sideways by a slow wave, more the
+  deeper they lie, so sunken things waver. The metre of page above the surface is drawn again
+  upside down and squashed just under it, faintly, fading with depth. Loose water has neither.
+- **Wet things.** The physics reports how wet each thing is: 1 while in a pool or touched by
+  loose water, fading to 0 over 8 s afterwards. A wet moving thing is drawn darker and richer
+  (its own picture multiplied over itself). Floors and other fixed things are not darkened,
+  and ready-made objects are not either.
+- **Streams.** Drops in flight are drawn out along their path, and a wisp too thin to have a
+  surface is water-coloured, not white. Foam is drawn only inside a body of water.
+- **Loose water's surface** has the same dark line and glint as a pool's wherever it lies open
+  and level, gently rippling, and a splash sends ripples along it too.
+- **Reduce motion.** A splash is shown as a still picture of its droplets for half a second,
+  with no ripples.
+- Apart from the splash report and the wetness report, this is looks only.
 
 ## 13. Risks
 

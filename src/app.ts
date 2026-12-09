@@ -87,7 +87,6 @@ export function startApp(root: HTMLElement) {
   let sprays: Spray[] = [];
   let ripples: Ripple[] = [];
   function splashAt(waterId: string, thingId: string) {
-    if (reducedMotion) return;
     const st = sim.state(thingId);
     const thing = store.doc.bodies.find((b) => b.id === thingId);
     if (!st || !thing) return;
@@ -104,9 +103,10 @@ export function startApp(root: HTMLElement) {
       // Thrown up and outwards from both edges of what landed, harder the faster it came.
       const side = i % 2 ? 1 : -1;
       const out = Math.random();
-      sprays.push({ x: st.cx + side * wide * (0.3 + 0.25 * out), y, vx: side * (0.4 + out * (0.8 + 0.3 * speed)), vy: (0.5 + Math.random() * 0.7) * (1.4 + 0.38 * speed), born, size: 0.03 + Math.random() * 0.035 });
+      sprays.push({ x: st.cx + side * wide * (0.3 + 0.25 * out), y, vx: side * (0.4 + out * (0.8 + 0.3 * speed)), vy: (0.5 + Math.random() * 0.7) * (1.4 + 0.38 * speed), born, size: 0.03 + Math.random() * 0.035, ...(reducedMotion ? { still: true } : {}) });
     }
-    if (pool) ripples.push({ water: pool.id, x: st.cx, born, size: Math.min(0.12, 0.03 + speed * 0.012) });
+    // Ripples run along a pool, or along loose water (which has no name of its own). Not for those who have asked for less movement.
+    if (!reducedMotion) ripples.push({ water: pool ? pool.id : '', x: st.cx, born, size: Math.min(0.12, 0.03 + speed * 0.012) });
   }
   let saveTimer = 0;
   let progress = parseProgress(storage.get('progress'));
@@ -1463,6 +1463,7 @@ export function startApp(root: HTMLElement) {
       poofs,
       sprays: sim.live && back === null ? sprays : [],
       ripples: sim.live && back === null ? ripples : [],
+      wet: back === null && sim.live ? new Map(sim.wetness().map((w) => [w.id, w.amount])) : undefined,
       now,
       goals: store.doc.goals.map((goal) => ({ goal, done: judge.progress.get(goal.id)?.done ?? false, fraction: judge.progress.get(goal.id)?.fraction ?? 0 })),
       ghost: session?.ghost ?? [],

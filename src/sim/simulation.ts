@@ -154,6 +154,11 @@ export class Simulation {
     return this.live ? this.world.burning() : [];
   }
 
+  /** What is wet, and how wet. */
+  wetness(): { id: string; amount: number }[] {
+    return this.live ? this.world.wetness() : [];
+  }
+
   /** Drawn fires that water has put out. */
   doused(): string[] {
     return this.live ? this.world.doused() : [];
