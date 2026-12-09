@@ -26,6 +26,24 @@ export interface Poof {
   born: number;
 }
 
+/** One droplet of spray: where and how fast it started (world), when (seconds of the run), and how big it is (m). */
+export interface Spray {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  born: number;
+  size: number;
+}
+
+/** A ripple running out along a pool's surface from where something went in. */
+export interface Ripple {
+  water: string;
+  x: number;
+  born: number;
+  size: number;
+}
+
 export interface Frame {
   doc: SceneDoc;
   poseOf: (id: string) => Pose | undefined;
@@ -37,6 +55,8 @@ export interface Frame {
   showGrid: boolean;
   showHandles: boolean;
   poofs: Poof[];
+  sprays?: Spray[];
+  ripples?: Ripple[];
   now: number;
   /** Level goals to show, with how far along each is. */
   goals?: GoalView[];
@@ -56,7 +76,7 @@ export interface Frame {
   /** Measurements to draw over the page. */
   measure?: MeasureView | null;
   /** Loose water: the first `count` entries of each list are drops. */
-  drops?: { count: number; x: Float32Array; y: Float32Array } | null;
+  drops?: { count: number; x: Float32Array; y: Float32Array; vx?: Float32Array; vy?: Float32Array } | null;
   /** Ice that has begun to melt in this run (null once it has melted away), for the drips under it. */
   melting?: Map<string, BodyDef | null> | null;
   /** What is on fire. */
@@ -88,6 +108,9 @@ const WATER = '74, 143, 199';
 /** Water near its surface, where it is pale and clear, and far down, where it is dark. */
 const WATER_LIGHT = '150, 205, 235';
 const WATER_DEEP = '32, 88, 150';
+/** Loose water starts to look churned at this speed (m/s), and is all foam at the second. */
+const FOAM_FROM = 3;
+const FOAM_FULL = 7;
 
 export interface GoalView {
   goal: GoalDef;
@@ -134,6 +157,7 @@ export class Renderer {
   /** The soft blob each drop adds to that sheet, and the size it was made for. */
   private blob: HTMLCanvasElement | null = null;
   private blobReach = 0;
+  private foamSheet: HTMLCanvasElement | null = null;
   /** Where the drops of a drawing of loose water will start, in its own frame, worked out once per drawing. */
   private fills = new WeakMap<ShapeDef[], Vec[]>();
 
@@ -312,6 +336,7 @@ export class Renderer {
     }
 
     this.drawWet(f);
+    this.drawSpray(f);
     for (const body of f.doc.bodies) if (body.props?.role === 'water') this.drawWater(body, f.poseOf(body.id) ?? body.pose, f);
     this.drawDrops(f);
     this.drawJoints(f);
@@ -339,7 +364,16 @@ export class Renderer {
     const faint = body.kind === 'decor' ? 0.6 : 1;
     const t = f.still || !f.signals ? 0 : f.now / 1000;
     // The surface: two slow ripples running against each other, never more than a few centimetres high.
-    const top = (x: number) => b.maxY + (Math.sin(x * 3.1 + t * 1.7) * 0.022 + Math.sin(x * 7.3 - t * 2.3) * 0.012) * Math.min(1, h / 0.3);
+    const rings = (f.ripples ?? []).filter((r) => r.water === body.id).map((r) => ({ x: r.x, age: (f.time ?? 0) - r.born, size: r.size }));
+    const top = (x: number) => {
+      let y = (Math.sin(x * 3.1 + t * 1.7) * 0.022 + Math.sin(x * 7.3 - t * 2.3) * 0.012) * Math.min(1, h / 0.3);
+      // Each splash sends a little train of waves out both ways, spreading and dying down.
+      for (const r of rings) {
+        const d = Math.abs(x - r.x) - 1.5 * r.age;
+        y += r.size * Math.exp(-r.age * 1.4) * Math.exp(-(d * d) / 0.18) * Math.cos(d * 14);
+      }
+      return b.maxY + y;
+    };
     const n = Math.max(8, Math.min(240, Math.round(w / Math.max(0.06, 4 * px))));
     const surface = () => {
       for (let i = 0; i <= n; i++) {
@@ -456,6 +490,32 @@ export class Renderer {
     }
   }
 
+  /** Droplets thrown up by a splash: each flies as a thrown thing does, shrinking and fading as it goes. */
+  private drawSpray(f: Frame): void {
+    if (!f.sprays?.length) return;
+    const { ctx } = this;
+    const gx = f.doc.world.gravity[0];
+    const gy = f.doc.world.gravity[1];
+    ctx.save();
+    for (const p of f.sprays) {
+      const t = (f.time ?? 0) - p.born;
+      if (t < 0 || t > 0.9) continue;
+      const left = 1 - t / 0.9;
+      const x = p.x + p.vx * t + 0.5 * gx * t * t;
+      const y = p.y + p.vy * t + 0.5 * gy * t * t;
+      ctx.globalAlpha = Math.min(1, left * 1.6);
+      ctx.fillStyle = `rgb(${WATER_LIGHT})`;
+      ctx.beginPath();
+      ctx.arc(x, y, p.size * (0.6 + 0.4 * left), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.beginPath();
+      ctx.arc(x - p.size * 0.2, y + p.size * 0.2, p.size * 0.3 * left, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   /**
    * Loose water. The drops are too small and too many to look like water one by one, so they are
    * blended: each adds a soft blob to a coarse sheet, and wherever enough blobs overlap there is
@@ -505,9 +565,30 @@ export class Renderer {
       if (sx < -half || sy < -half || sx > fw + half || sy > fh + half) return;
       g.drawImage(blob, sx - half, sy - half);
     };
+    // A second sheet, of the water that is moving fast: that is where it is churned white.
+    const foamSheet = (this.foamSheet ??= document.createElement('canvas'));
+    if (foamSheet.width !== fw || foamSheet.height !== fh) {
+      foamSheet.width = fw;
+      foamSheet.height = fh;
+    }
+    const fg = foamSheet.getContext('2d', { willReadFrequently: true })!;
+    fg.setTransform(1, 0, 0, 1, 0, 0);
+    fg.clearRect(0, 0, fw, fh);
+    let churned = false;
     if (live) {
       const d = f.drops!;
-      for (let i = 0; i < d.count; i++) put(d.x[i]!, d.y[i]!);
+      for (let i = 0; i < d.count; i++) {
+        put(d.x[i]!, d.y[i]!);
+        const speed = d.vx && d.vy ? Math.hypot(d.vx[i]!, d.vy[i]!) : 0;
+        if (speed > FOAM_FROM) {
+          const sx = ox + (d.x[i]! - cam.x) * k;
+          const sy = oy - (d.y[i]! - cam.y) * k;
+          if (sx < -half || sy < -half || sx > fw + half || sy > fh + half) continue;
+          fg.globalAlpha = Math.min(1, (speed - FOAM_FROM) / (FOAM_FULL - FOAM_FROM));
+          fg.drawImage(blob, sx - half, sy - half);
+          churned = true;
+        }
+      }
     }
     for (const body of still) {
       let spots = this.fills.get(body.shapes);
@@ -530,6 +611,7 @@ export class Renderer {
     // Wherever the blobs add up to enough, there is water; shade it by how far below its own surface each point is.
     const img = g.getImageData(0, 0, fw, fh);
     const px = img.data;
+    const foam = churned ? fg.getImageData(0, 0, fw, fh).data : null;
     const EDGE = 96;
     const FULL = 132;
     // How many cells down the water reaches its deepest colour (about a metre).
@@ -561,6 +643,21 @@ export class Renderer {
         }
       }
       level[x] = sum / n;
+    }
+    // Water at rest is flat. Where the outline is only a little off its own evened-out level, that is the
+    // lumpiness of the drops and not a wave: fill the dips and shave the bumps, so that still water lies level.
+    // Real waves and splashes are further off the level than that, and are left as they are.
+    const CALM = 3;
+    for (let x = 0; x < fw; x++) {
+      if (top[x]! < 0) continue;
+      const flat = Math.round(level[x]!);
+      const off = flat - top[x]!;
+      if (off === 0 || Math.abs(off) > CALM) continue;
+      // Level with its neighbours on both sides: the edge of the water, where it meets a wall, keeps its shape.
+      if ((top[x - 1] ?? -1) < 0 || (top[x + 1] ?? -1) < 0) continue;
+      if (off < 0) for (let y = flat; y < top[x]!; y++) px[(y * fw + x) * 4 + 3] = 255;
+      else for (let y = top[x]!; y < flat; y++) px[(y * fw + x) * 4 + 3] = 0;
+      top[x] = flat;
     }
     // A gap this tall in a column (a metre or so) means separate water below, with a surface of its own; less is a thing sitting in the water.
     const apart = Math.max(8, (1.2 * cam.zoom * this.dpr) / cell);
@@ -598,6 +695,16 @@ export class Renderer {
           px[o + 1] = lg + (mg - lg) * near + (dg - mg) * far;
           px[o + 2] = lb + (mb - lb) * near + (db - mb) * far;
           px[o + 3] = (115 + 60 * u) * solid;
+        }
+        // Churned water is white with air: the faster it moves, the whiter.
+        if (foam) {
+          const w = Math.min(0.85, foam[o + 3]! / 170);
+          if (w > 0.02) {
+            px[o] = px[o]! + (246 - px[o]!) * w;
+            px[o + 1] = px[o + 1]! + (250 - px[o + 1]!) * w;
+            px[o + 2] = px[o + 2]! + (253 - px[o + 2]!) * w;
+            px[o + 3] = px[o + 3]! + (235 * solid - px[o + 3]!) * w;
+          }
         }
       }
     }

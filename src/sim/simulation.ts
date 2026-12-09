@@ -165,7 +165,7 @@ export class Simulation {
   }
 
   /** Loose water, drop by drop. None is shown until the simulation has started. */
-  drops(): { count: number; x: Float32Array; y: Float32Array } | null {
+  drops(): { count: number; x: Float32Array; y: Float32Array; vx: Float32Array; vy: Float32Array } | null {
     return this.live ? this.world.drops() : null;
   }
 

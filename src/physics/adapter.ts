@@ -69,7 +69,7 @@ export interface PhysicsWorld {
   /** Where things have burnt away, leaving a scorch mark. */
   scorches(): { x: number; y: number; angle: number }[];
   /** Loose water: how many drops there are, and where each is (only the first `count` of each list are drops). */
-  drops(): { count: number; x: Float32Array; y: Float32Array };
+  drops(): { count: number; x: Float32Array; y: Float32Array; vx: Float32Array; vy: Float32Array };
   /** How warm it is at a point, in degrees Fahrenheit: the page's temperature and any heaters near. */
   warmth(x: number, y: number): number;
   /** What the special parts did since this was last asked; asking clears it. */

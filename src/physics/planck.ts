@@ -967,6 +967,11 @@ class PlanckWorld implements PhysicsWorld {
     // Water goes through sensors and ropes, and through pools, which swallow it below.
     this.fluid.step(dt, this.world, this.gravity.x, this.gravity.y, pulls, (f) => !f.isSensor() && !f.getUserData());
     for (const [body, n] of this.fluid.touched) {
+      // A thing arriving fast in loose water it was not already in makes a splash, as it does in a pool.
+      if (n >= 3 && body.isDynamic() && this.time - (this.damp.get(body) ?? -9) > 0.5) {
+        const def = this.info.get(body);
+        if (def && body.getLinearVelocity().length() > SPLASH_SPEED) this.events.push({ kind: 'splash', body: def.id, other: def.id });
+      }
       if (n >= 2) this.damp.set(body, this.time);
       if (n >= 3 && body.isDynamic()) this.floatLoose(body);
     }
@@ -1010,8 +1015,8 @@ class PlanckWorld implements PhysicsWorld {
     body.applyTorque(-body.getAngularVelocity() * drag * body.getInertia(), true);
   }
 
-  drops(): { count: number; x: Float32Array; y: Float32Array } {
-    return { count: this.fluid.count, x: this.fluid.x, y: this.fluid.y };
+  drops(): { count: number; x: Float32Array; y: Float32Array; vx: Float32Array; vy: Float32Array } {
+    return { count: this.fluid.count, x: this.fluid.x, y: this.fluid.y, vx: this.fluid.vx, vy: this.fluid.vy };
   }
 
   /** A wet floor is slippery: where two things touch with water round the place, there is hardly any grip. */

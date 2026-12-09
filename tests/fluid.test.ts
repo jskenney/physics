@@ -192,3 +192,32 @@ describe('how much water costs', () => {
     expect(each).toBeLessThan(12);
   });
 });
+
+describe('splashing into loose water', () => {
+  it('a stone dropped into a tank of loose water reports one splash; one lowered in gently reports none', async () => {
+    const { createPlanckWorld } = await import('../src/physics/planck');
+    const { emptyScene, validateScene } = await import('../src/scene/schema');
+    const { Simulation, STEP } = await import('../src/sim/simulation');
+    type B = import('../src/scene/schema').BodyDef;
+    const fx = (id: string, x: number, y: number, hw: number, hh: number, props?: B['props']): B => ({ id, kind: 'fixed', material: 'stone', shapes: [{ type: 'box', hw, hh }], pose: { x, y, angle: 0 }, ...(props ? { props } : {}) });
+    const tank = [fx('floor', 0, -0.25, 6, 0.25), fx('l', -2, 1.5, 0.15, 1.5), fx('r', 2, 1.5, 0.15, 1.5), fx('w', 0, 0.6, 1.8, 0.55, { role: 'liquid' })];
+    const count = (y: number) => {
+      const doc = validateScene({ ...emptyScene(), bodies: [...tank, { id: 'rock', kind: 'dynamic', material: 'stone', shapes: [{ type: 'box', hw: 0.3, hh: 0.3 }], pose: { x: 0, y, angle: 0 } }] });
+      const sim = new Simulation(doc, createPlanckWorld);
+      let splashes = 0;
+      for (let i = 0; i < Math.round(4 / STEP); i++) {
+        sim.stepOnce();
+        splashes += sim.events.filter((e) => e.kind === 'splash' && e.other === 'rock').length;
+      }
+      return splashes;
+    };
+    expect(count(6)).toBe(1);
+    expect(count(1.6)).toBe(0);
+    // Drops also carry their speed, which is what foam is drawn from.
+    const sim = new Simulation(validateScene({ ...emptyScene(), bodies: tank }), createPlanckWorld);
+    for (let i = 0; i < 30; i++) sim.stepOnce();
+    const d = sim.drops()!;
+    expect(d.vx.length).toBe(d.x.length);
+    expect(Number.isFinite(d.vy[0]!)).toBe(true);
+  });
+});

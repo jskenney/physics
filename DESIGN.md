@@ -1328,8 +1328,19 @@ Known departures from nature, kept on purpose:
 - **Still water** has the same colours: a gradient with depth, two slow ripples on the
   surface, a dark surface line with a glint, and faint bands of light under it. It is drawn
   over the objects, so sunken things are seen through it.
-- This is looks only: the physics of water is unchanged. No reflections, refraction, foam,
-  spray or wetting of things are drawn.
+- **Splashes.** A thing arriving faster than 1.5 m/s throws up spray: six to twenty droplets
+  from both its edges, more and higher the faster it came, each flying as a thrown thing does
+  under the page's gravity and fading in under a second. In a pool it also sends ripples out
+  both ways along the surface. They run on the simulation's clock, so they freeze on Pause.
+  Landing in loose water now reports a splash too (it used to be pools only), so it makes the
+  sound and counts as a happening in a chain reaction.
+- **Foam.** Loose water moving faster than 3 m/s is drawn whiter, fully so at 7 m/s: where it
+  rushes in behind something, pours, or breaks.
+- **At rest it is flat.** Where loose water's outline is within three cells of its own
+  evened-out level, the dips are filled and the bumps shaved, so still water lies level; real
+  waves and splashes are further off than that and are left alone.
+- Apart from the new splash report, this is looks only. No reflections, refraction or wetting
+  of things are drawn, and with Reduce motion on there is no spray or ripple.
 
 ## 13. Risks
 

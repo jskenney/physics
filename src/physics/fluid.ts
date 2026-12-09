@@ -66,8 +66,8 @@ export class Fluid {
   count = 0;
   readonly x = new Float32Array(MAX_DROPS);
   readonly y = new Float32Array(MAX_DROPS);
-  private vx = new Float32Array(MAX_DROPS);
-  private vy = new Float32Array(MAX_DROPS);
+  readonly vx = new Float32Array(MAX_DROPS);
+  readonly vy = new Float32Array(MAX_DROPS);
   private px = new Float32Array(MAX_DROPS);
   private py = new Float32Array(MAX_DROPS);
   private head = new Int32Array(CELLS);

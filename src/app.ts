@@ -27,7 +27,7 @@ import { ChainLog, HAPPENINGS } from './objectives/chain';
 import { Evaluator } from './objectives/evaluator';
 import { createPlanckWorld } from './physics/planck';
 import { drawGraph } from './render/graph';
-import { previewColorFor, Renderer, type Poof } from './render/renderer';
+import { previewColorFor, Renderer, type Poof, type Ripple, type Spray } from './render/renderer';
 import { getTheme } from './render/theme';
 import { award, emptyProgress, isUnlocked, parsePrefs, parseProgress, recordSolve, type Prefs } from './save/progress';
 import { freshName, loadMachines, machineFrom, MAX_MACHINES, saveMachines } from './save/machines';
@@ -83,6 +83,31 @@ export function startApp(root: HTMLElement) {
   const systemReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let reducedMotion = systemReducedMotion;
   let poofs: Poof[] = [];
+  /** Spray thrown up where something lands in water, and the ripples it sends along a pool. Looks only. */
+  let sprays: Spray[] = [];
+  let ripples: Ripple[] = [];
+  function splashAt(waterId: string, thingId: string) {
+    if (reducedMotion) return;
+    const st = sim.state(thingId);
+    const thing = store.doc.bodies.find((b) => b.id === thingId);
+    if (!st || !thing) return;
+    const speed = Math.hypot(st.vx, st.vy);
+    const box = bodyBounds(thing, { x: st.x, y: st.y, angle: st.angle });
+    const pool = waterId === thingId ? null : store.doc.bodies.find((b) => b.id === waterId);
+    // In a pool the spray starts at the pool's surface; in loose water, at the underside of the thing.
+    const y = pool ? bodyBounds(pool, pool.pose).maxY : box.minY + 0.05;
+    const wide = Math.max(0.2, box.maxX - box.minX);
+    // Timed by the simulation's own clock, so that spray stops in mid-air when the run is paused.
+    const born = sim.time;
+    const n = Math.round(Math.min(20, 6 + speed * 2.5));
+    for (let i = 0; i < n; i++) {
+      // Thrown up and outwards from both edges of what landed, harder the faster it came.
+      const side = i % 2 ? 1 : -1;
+      const out = Math.random();
+      sprays.push({ x: st.cx + side * wide * (0.3 + 0.25 * out), y, vx: side * (0.4 + out * (0.8 + 0.3 * speed)), vy: (0.5 + Math.random() * 0.7) * (1.4 + 0.38 * speed), born, size: 0.03 + Math.random() * 0.035 });
+    }
+    if (pool) ripples.push({ water: pool.id, x: st.cx, born, size: Math.min(0.12, 0.03 + speed * 0.012) });
+  }
   let saveTimer = 0;
   let progress = parseProgress(storage.get('progress'));
   let prefs = parsePrefs(storage.get('prefs'));
@@ -704,6 +729,7 @@ export function startApp(root: HTMLElement) {
       if (e.kind === 'launch' || e.kind === 'bounce') sound.boing();
       else if (e.kind === 'switch' || e.kind === 'sensor' || e.kind === 'timer') sound.click();
       else if (e.kind === 'splash' || e.kind === 'melt' || e.kind === 'douse') sound.splash();
+      if (e.kind === 'splash' && e.other) splashAt(e.body, e.other);
       else if (e.kind === 'burn') sound.crackle();
     }
     if (fresh.length) refresh();
@@ -1361,6 +1387,8 @@ export function startApp(root: HTMLElement) {
     sim.advance((now - last) / 1000);
     last = now;
     poofs = poofs.filter((p) => now - p.born < 450);
+    sprays = sim.live ? sprays.filter((p) => sim.time - p.born < 0.9 && sim.time >= p.born) : [];
+    ripples = sim.live ? ripples.filter((p) => sim.time - p.born < 3 && sim.time >= p.born) : [];
     const back = viewAt !== null && viewAt < rec.length ? viewAt : null;
     const followed = measure.trace || measure.graph ? following() : null;
     // Explaining: the forces on one object, as words in the card and arrows on the page.
@@ -1433,6 +1461,8 @@ export function startApp(root: HTMLElement) {
       showGrid: settings.snap,
       showHandles: settings.tool === 'select' && !sim.live,
       poofs,
+      sprays: sim.live && back === null ? sprays : [],
+      ripples: sim.live && back === null ? ripples : [],
       now,
       goals: store.doc.goals.map((goal) => ({ goal, done: judge.progress.get(goal.id)?.done ?? false, fraction: judge.progress.get(goal.id)?.fraction ?? 0 })),
       ghost: session?.ghost ?? [],
