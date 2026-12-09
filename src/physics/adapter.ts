@@ -12,6 +12,8 @@ export interface BodyState extends Pose {
   mass: number;
   cx: number;
   cy: number;
+  /** How hard it is to set spinning, about its centre of mass (kg·m²). */
+  inertia: number;
 }
 
 /** Something a special part did, or had done to it, during a step. */
@@ -34,6 +36,8 @@ export interface Force {
   fy: number;
   /** The other thing, where there is one. */
   other?: string;
+  /** Its turning effect about the body's centre of mass (N·m, anticlockwise positive): the force times how far off-centre it acts. */
+  torque?: number;
 }
 
 /**

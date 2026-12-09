@@ -324,13 +324,20 @@ class PlanckWorld implements PhysicsWorld {
       if (w && this.dt > 0 && (c.getFixtureA().getBody() === w || c.getFixtureB().getBody() === w)) {
         const first = c.getFixtureA().getBody() === w;
         const side = first ? -1 : 1;
-        const n = c.getWorldManifold(null)?.normal;
-        if (n) {
+        const wm = c.getWorldManifold(null);
+        const n = wm?.normal;
+        if (n && wm) {
+          const count = Math.max(1, c.getManifold().pointCount);
+          const at = { x: 0, y: 0 };
+          for (let i = 0; i < count; i++) {
+            at.x += (wm.points[i]?.x ?? 0) / count;
+            at.y += (wm.points[i]?.y ?? 0) / count;
+          }
           let rub = 0;
           for (const t of impulse.tangentImpulses) rub += t;
           const other = this.info.get(first ? c.getFixtureB().getBody() : c.getFixtureA().getBody())?.id;
-          this.note(w, 'press', (side * n.x * hit) / this.dt, (side * n.y * hit) / this.dt, other);
-          if (rub) this.note(w, 'friction', (side * n.y * rub) / this.dt, (side * -n.x * rub) / this.dt, other);
+          this.note(w, 'press', (side * n.x * hit) / this.dt, (side * n.y * hit) / this.dt, other, at);
+          if (rub) this.note(w, 'friction', (side * n.y * rub) / this.dt, (side * -n.x * rub) / this.dt, other, at);
         }
       }
     });
@@ -991,7 +998,7 @@ class PlanckWorld implements PhysicsWorld {
       if (part.area <= 1e-6) continue;
       wet += part.area;
       body.applyForce(new Vec2(0, -this.gravity.y * WATER_DENSITY * part.area), new Vec2(part.cx, part.cy), true);
-      this.note(body, 'float', 0, -this.gravity.y * WATER_DENSITY * part.area);
+      this.note(body, 'float', 0, -this.gravity.y * WATER_DENSITY * part.area, undefined, { x: part.cx, y: part.cy });
     }
     if (wet <= 0) return;
     const share = Math.min(1, wet / Math.max(total, 1e-6));
@@ -1138,13 +1145,16 @@ class PlanckWorld implements PhysicsWorld {
   }
 
   /** Remember a force on the body being explained. Forces of one kind from one thing are added together. */
-  private note(body: Body, kind: Force['kind'], fx: number, fy: number, other?: string): void {
+  private note(body: Body, kind: Force['kind'], fx: number, fy: number, other?: string, at?: { x: number; y: number }): void {
     if (body !== this.watched) return;
+    const c = body.getWorldCenter();
+    const torque = at ? (at.x - c.x) * fy - (at.y - c.y) * fx : 0;
     const same = this.acting.find((f) => f.kind === kind && f.other === other);
     if (same) {
       same.fx += fx;
       same.fy += fy;
-    } else this.acting.push({ kind, fx, fy, ...(other ? { other } : {}) });
+      same.torque = (same.torque ?? 0) + torque;
+    } else this.acting.push({ kind, fx, fy, torque, ...(other ? { other } : {}) });
   }
 
   watch(id: string | null): void {
@@ -1186,11 +1196,15 @@ class PlanckWorld implements PhysicsWorld {
         const fy = sign * r.y;
         if (Math.hypot(fx, fy) < 1e-6) continue;
         const other = this.info.get(far)?.id;
+        const at = j.getBodyB() === b ? j.getAnchorB() : j.getAnchorA();
+        const c = b.getWorldCenter();
+        const torque = (at.x - c.x) * fy - (at.y - c.y) * fx;
         const same = out.find((f) => f.kind === kind && f.other === other);
         if (same) {
           same.fx += fx;
           same.fy += fy;
-        } else out.push({ kind, fx, fy, ...(other ? { other } : {}) });
+          same.torque = (same.torque ?? 0) + torque;
+        } else out.push({ kind, fx, fy, torque, ...(other ? { other } : {}) });
       }
     }
     return out;
@@ -1369,7 +1383,7 @@ class PlanckWorld implements PhysicsWorld {
         hit = w.id;
         const lift = WATER_DENSITY * wet.area;
         body.applyForce(new Vec2(-this.gravity.x * lift, -this.gravity.y * lift), new Vec2(wet.cx, wet.cy), false);
-        this.note(body, 'float', -this.gravity.x * lift, -this.gravity.y * lift);
+        this.note(body, 'float', -this.gravity.x * lift, -this.gravity.y * lift, undefined, { x: wet.cx, y: wet.cy });
       }
     }
     if (!hit) {
@@ -1448,7 +1462,7 @@ class PlanckWorld implements PhysicsWorld {
     const p = b.getPosition();
     const v = b.getLinearVelocity();
     const c = b.getWorldCenter();
-    return { x: p.x, y: p.y, angle: b.getAngle(), vx: v.x, vy: v.y, omega: b.getAngularVelocity(), awake: b.isAwake(), knock: (this.knocks.get(b) ?? 0) / this.weights.get(b)!, mass: b.getMass(), cx: c.x, cy: c.y };
+    return { x: p.x, y: p.y, angle: b.getAngle(), vx: v.x, vy: v.y, omega: b.getAngularVelocity(), awake: b.isAwake(), knock: (this.knocks.get(b) ?? 0) / this.weights.get(b)!, mass: b.getMass(), cx: c.x, cy: c.y, inertia: Math.max(0, b.getInertia() - b.getMass() * b.getLocalCenter().lengthSquared()) };
   }
 
   ropePath(id: string): [number, number][] | undefined {

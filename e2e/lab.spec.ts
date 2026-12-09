@@ -301,15 +301,27 @@ test.describe('explanations', () => {
     await expect(page.locator('#explain-headline')).toHaveText('Falling, faster and faster');
     await page.locator('[data-explain-level="little"]').click();
     await expect(page.locator('#explain-lines')).toContainText('Gravity is pulling it down.');
-    await expect(page.locator('#explain-lines code')).toHaveCount(0);
+    await expect(page.locator('#explain-lines math')).toHaveCount(0);
     await page.locator('[data-explain-level="explorer"]').click();
     await expect(page.locator('#explain-lines')).toContainText('Gravity pulls it down with 4.1 N');
     await page.locator('[data-explain-level="master"]').click();
-    await expect(page.locator('#explain-lines')).toContainText('W = m × g = 0.42 kg × 9.8 m/s² = 4.1 N');
-    await expect(page.locator('#explain-lines')).toContainText('a = ΣF / m');
+    // Formulas are set as mathematics, with a plain reading for screen readers.
+    await expect(page.locator('#explain-lines .formula').first()).toHaveAttribute('aria-label', 'W = m × g = 0.42 kg × 9.8 m/s² = 4.1 N');
+    expect(await page.locator('#explain-lines math mfrac').count()).toBeGreaterThan(0);
+    await expect(page.locator('#explain-lines')).toContainText('Newton’s second law');
+    await expect(page.locator('#explain-lines')).toContainText('Energy is conserved');
+    // Let it land: the knock is told under "Just happened", with its impulse.
+    await page.locator('#play').click();
+    await expect(page.locator('#explain-moments li').first()).toContainText('collision with the', { timeout: 15000 });
+    await page.locator('#play').click();
+    expect(await page.locator('#explain-moments .formula').first().getAttribute('aria-label')).toMatch(/^J = m × Δv = 0\.42 kg × /);
+    await page.locator('[data-explain-level="little"]').click();
+    await expect(page.locator('#explain-moments li').first()).toContainText(/Thump!|Bump!/);
+    await page.locator('[data-explain-level="master"]').click();
     // Reset: there is nothing to explain until it runs again.
     await page.locator('[data-act="reset"]').click();
     await expect(page.locator('#explain-note')).toContainText('Press Play');
+    await expect(page.locator('#explain-moments li')).toHaveCount(0);
     await page.locator('#explain .btn.small').click();
     await expect(page.locator('#explain')).toBeHidden();
     await expect(page.locator('.rail.right')).toBeVisible();

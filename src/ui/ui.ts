@@ -11,7 +11,7 @@ import type { SavedScene } from '../save/storage';
 import { drawThumb } from '../render/thumb';
 import { makeObject, OBJECTS } from '../scene/objects';
 import { drawObject } from '../render/parts';
-import { FORCE_COLOUR, LEVELS, type Explanation, type Level } from '../explain/explain';
+import { FORCE_COLOUR, LEVELS, type Explanation, type Level, type Line } from '../explain/explain';
 import { AUTO_TIMES, AUTO_WAITS, MAX_RULES, type AutoRule, type AutoTrigger, type BodyKind, type Role } from '../scene/schema';
 import { icon } from './icons';
 
@@ -468,6 +468,8 @@ export function buildUi(root: HTMLElement, act: UiActions) {
         </div>
         <p id="explain-headline"></p>
         <ul id="explain-lines"></ul>
+        <h3 id="explain-moments-title" hidden>Just happened</h3>
+        <ul id="explain-moments"></ul>
         <p class="note" id="explain-note"></p>
         <div class="group"><button type="button" class="opt wide" data-act="follow" title="Select one moving object first, then press this">Explain the selected object instead</button></div>
       </section>
@@ -1132,13 +1134,39 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     if (dialog.open) dialog.close();
     if (rulesDialog.open) rulesDialog.close();
   };
-  /** Fill the explanation card: an explanation, or a sentence saying why there is none yet. */
+  /** One line of an explanation: a coloured dot, the words, and any formulas set as mathematics. */
+  function explainLine(l: Line): HTMLLIElement {
+    const li = document.createElement('li');
+    const colour = l.kind && l.kind in FORCE_COLOUR ? FORCE_COLOUR[l.kind as keyof typeof FORCE_COLOUR] : null;
+    const dot = document.createElement('i');
+    dot.className = 'swatch';
+    if (colour) dot.style.background = dot.style.borderColor = colour;
+    else dot.style.visibility = 'hidden';
+    li.append(dot);
+    const words = document.createElement('span');
+    words.textContent = l.text;
+    li.append(words);
+    if (l.math?.length) {
+      // The formulas are made by this program from numbers, never from anything typed in, so they are safe to set as markup.
+      const box = document.createElement('div');
+      box.className = 'formula';
+      box.setAttribute('role', 'math');
+      box.setAttribute('aria-label', l.formula ?? '');
+      box.innerHTML = l.math.map((m) => `<div><math displaystyle="true">${m}</math></div>`).join('');
+      li.append(box);
+    }
+    return li;
+  }
+
+  /** Fill the explanation card: an explanation and what has just happened, or a sentence saying why there is none yet. */
   let explained = '';
-  function showExplanation(e: Explanation | string) {
-    const key = typeof e === 'string' ? e : JSON.stringify(e);
+  function showExplanation(e: Explanation | string, moments: Line[] = []) {
+    const key = JSON.stringify([e, moments]);
     if (key === explained) return;
     explained = key;
     const lines = $('#explain-lines');
+    $('#explain-moments-title').hidden = moments.length === 0;
+    $('#explain-moments').replaceChildren(...moments.map(explainLine));
     if (typeof e === 'string') {
       $('#explain-name').textContent = 'Explain';
       $('#explain-headline').textContent = '';
@@ -1149,28 +1177,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     $('#explain-name').textContent = e.name.replace(/^the /, '').replace(/^./, (c) => c.toUpperCase());
     $('#explain-headline').textContent = e.headline;
     $('#explain-note').textContent = '';
-    lines.replaceChildren(
-      ...e.lines.map((l) => {
-        const li = document.createElement('li');
-        const colour = l.kind && l.kind in FORCE_COLOUR ? FORCE_COLOUR[l.kind as keyof typeof FORCE_COLOUR] : null;
-        if (colour) {
-          const dot = document.createElement('i');
-          dot.className = 'swatch';
-          dot.style.background = colour;
-          dot.style.borderColor = colour;
-          li.append(dot);
-        }
-        const words = document.createElement('span');
-        words.textContent = l.text;
-        li.append(words);
-        if (l.formula) {
-          const f = document.createElement('code');
-          f.textContent = l.formula;
-          li.append(f);
-        }
-        return li;
-      }),
-    );
+    lines.replaceChildren(...e.lines.map(explainLine));
   }
 
   return { showExplanation, showCoach, hideCoach, anyDialogOpen, closeDialogs, canvas, refresh, toast, graph: $<HTMLCanvasElement>('#graph canvas'), graphSpeed: $('#graph-speed'), graphHeight: $('#graph-height'), clock: $('#clock'), dialog, screen: $('#screen'), showHint, hideHint, showWin, hideWin, showFail, hideFail };

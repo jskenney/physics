@@ -553,7 +553,7 @@ button.bp:hover, .bp-add:hover canvas { outline: 2px solid var(--accent); }
   border-right: 0;
   border-radius: 12px 0 0 12px;
   padding: 8px 10px;
-  width: 300px;
+  width: 350px;
   max-width: calc(100% - 100px);
   max-height: calc(100% - 20px);
   overflow-y: auto;
@@ -566,11 +566,14 @@ button.bp:hover, .bp-add:hover canvas { outline: 2px solid var(--accent); }
 .explain .group { margin: 6px 0; }
 .explain .opt { flex: 1; justify-content: center; }
 #explain-headline { margin: 6px 0; font-weight: 700; }
-#explain-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-#explain-lines li { display: grid; grid-template-columns: 14px 1fr; column-gap: 6px; align-items: start; }
-#explain-lines li > .swatch { margin-top: 3px; width: 12px; height: 12px; border-radius: 50%; }
-#explain-lines li > span:first-child { grid-column: 1 / -1; }
-#explain-lines code { grid-column: 2; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.8rem; background: rgba(0, 0, 0, 0.06); border-radius: 6px; padding: 2px 5px; margin-top: 2px; overflow-wrap: anywhere; }
+#explain-lines, #explain-moments { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.explain li { display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 6px; align-items: start; }
+.explain li > .swatch { margin-top: 3px; width: 12px; height: 12px; border-radius: 50%; }
+.explain h3 { margin: 10px 0 4px; }
+.explain .formula { grid-column: 2; background: rgba(0, 0, 0, 0.06); border-radius: 6px; padding: 4px 6px; margin-top: 3px; overflow-x: auto; display: grid; gap: 5px; }
+.explain .formula math { font-size: 0.95rem; }
+.explain .formula > div { white-space: nowrap; }
+:root[data-dark='on'] .explain .formula { background: rgba(255, 255, 255, 0.1); }
 /* The explanation takes the place of the properties panel while it is open. */
 .stage.explaining .rail.right { display: none; }
 .graph canvas { display: block; width: 100%; height: auto; }

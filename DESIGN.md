@@ -1255,9 +1255,27 @@ Known departures from nature, kept on purpose:
   ΣF and a = ΣF/m, momentum, kinetic and potential energy). The level starts at the game's
   Little / Explorer / Master setting and can be changed in the card.
 - **One object at a time**, the followed one. The card takes the place of the properties panel.
-- **Not yet explained:** moments in time (a collision, a bounce, a splash), turning effects
-  (torque, levers, gears), energy changing form over a run, heat, and whole-scene summaries.
-  A sleeping object keeps the forces it settled with. Looking back in time is not explained.
+- **Turning.** Each force carries its turning effect about the centre of mass (where it acts
+  × how hard). The card says what turns it which way, whether they cancel, and at Formulas
+  Στ, α = Στ/I, ω, and for a rolling ball ω·r against v.
+- **Energy over the run.** The object's energy at the first step is kept; the card compares
+  movement (including spin) and height now with the total then, and says how much has gone
+  to heat and sound or been put in.
+- **Heat.** Ice is told the temperature where it is and why it is or is not melting; a thing
+  that burns is told how hot it is and when it catches; a burning thing that it is alight.
+- **Moments.** After each step a change of velocity of 1 m/s or more is a knock: who it hit,
+  speed before and after, and at Formulas the impulse m·Δv, the share of speed kept and the
+  change in kinetic energy. Launches, trampolines, splashes, switches, sensors, belts, gates,
+  catching fire, melting away and trapdoors are told from the events the parts report. The
+  last four are kept under "Just happened".
+- **Newton's third law** is stated with each touch: it pushes back just as hard.
+- **Formulas are MathML.** `src/explain/math.ts` takes one small notation and gives MathML
+  for the screen (real fractions, roots, powers, subscripts, upright units) and a plain line
+  for screen readers (`aria-label`) and tests.
+- **Still not explained:** gears and pulleys as machines (ratios, mechanical advantage),
+  two objects as a pair beyond the third-law sentence, and whole-scene summaries. A sleeping
+  object keeps the forces it settled with. Looking back in time is not explained. The
+  "speed kept" in a knock is of whole speed, not the bounce along the line of the knock.
 - For moving air, magnets and drag the Formulas level shows the game's own rule, which
   DESIGN.md's realism list says differs from nature.
 

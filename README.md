@@ -90,8 +90,13 @@ pulling it, and why it moves as it does. Each force is drawn as a coloured
 arrow on the object and listed in the same colour. There are three levels:
 Simple (a sentence for each push, no numbers), Numbers (how big each push is
 and what they add up to) and Formulas (W = m × g and the rest, with the
-measured numbers put in). It explains the first thing that moves, or the
-object you select and choose with "Explain the selected object instead".
+measured numbers put in, set as proper mathematics with MathML). Beyond the
+forces it explains turning effects (what is twisting it and whether they
+balance), where its energy has gone since Play, heat (melting, getting hot,
+catching fire), and under "Just happened" the last few moments: a knock with
+its impulse, a launch, a splash and so on. It explains the first thing that
+moves, or the object you select and choose with "Explain the selected object
+instead".
 
 **How real the physics is.** `tests/realism.test.ts` measures the simulation
 against the textbook formula for falling, throwing, Newton's laws, collisions,

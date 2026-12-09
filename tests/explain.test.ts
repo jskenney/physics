@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { explain, nameOf, way, type Level } from '../src/explain/explain';
+import { explain, nameOf, tell, way, type Level, type Moment } from '../src/explain/explain';
 import { createPlanckWorld } from '../src/physics/planck';
 import { emptyScene, validateScene, type BodyDef, type JointDef, type SceneDoc } from '../src/scene/schema';
 import { Simulation, STEP } from '../src/sim/simulation';
@@ -53,9 +53,9 @@ describe('explaining a falling stone', () => {
   it('with formulas: W = m·g, a = ΣF/m close to g, momentum and energy', () => {
     const e = told(doc, 0.5, 'master');
     expect(e.all).toContain('W = m × g = 0.42 kg × 9.8 m/s² = 4.1 N');
-    expect(e.all).toMatch(/a = ΣF \/ m = 4\.\d N \/ 0\.42 kg = 9\.[78] m\/s² down/);
+    expect(e.all).toMatch(/a = ΣF \/ m = 4\.\d N \/ 0\.42 kg = 9\.[78] m\/s², down/);
     expect(e.all).toContain('p = m × v');
-    expect(e.all).toContain('KE = ½ × m × v²');
+    expect(e.all).toContain('KE = ½ m v²');
     expect(e.all).toContain('PE = m × g × h');
   });
 });
@@ -76,7 +76,7 @@ describe('explaining other situations', () => {
     const slope: BodyDef = { id: 's', kind: 'fixed', material: 'rubber', shapes: [{ type: 'box', hw: 10, hh: 0.2 }], pose: { x: 0, y: 0, angle: -th } };
     const b: BodyDef = { id: 'b', kind: 'dynamic', material: 'rubber', shapes: [{ type: 'box', hw: 0.2, hh: 0.2 }], pose: { x: Math.sin(th) * 0.4, y: Math.cos(th) * 0.4, angle: -th } };
     expect(told(scene([slope, b]), 2, 'little').all).toContain('It is gripping the rubber ramp, so it does not slip.');
-    expect(told(scene([slope, b]), 2, 'master').all).toMatch(/limit μ × N = 0\.90 × 1\.6 N = 1\.5 N/);
+    expect(told(scene([slope, b]), 2, 'master').all).toMatch(/f ≤ μ × N = 0\.90 × 1\.6 N = 1\.5 N {3}μ = √\(μ₁ × μ₂\) = 0\.90/);
   });
 
   it('a ball rolling on the flat, a ball in the wind, steel by a magnet, wood afloat, a weight on a spring, a drifter in space', () => {
@@ -96,5 +96,84 @@ describe('explaining other situations', () => {
     const space = told(scene([ball('b', 'wood', 0, 0)], [], { gravity: [0, 0] }), 1, 'little');
     expect(space.headline).toBe('Floating in space, quite still');
     expect(space.all).toContain('Nothing is pushing or pulling it.');
+  });
+});
+
+describe('turning, energy, heat and moments', () => {
+  const pin: JointDef = { id: 'j', type: 'revolute', a: 'b', b: null, anchor: [0, 1] };
+  const beam = box('b', 'wood', 0, 1, 3, 0.05);
+
+  it('a balanced lever: the turning effects on each side cancel, so it does not tip', () => {
+    const doc = scene([beam, box('l', 'stone', -1, 1.25, 0.2, 0.2), box('r', 'stone', 2, 1.15, 0.2, 0.1)], [pin]);
+    expect(told(doc, 3, 'little').all).toContain('The pushes on each side balance, so it does not tip.');
+    const numbers = told(doc, 3, 'explorer').all;
+    expect(numbers).toMatch(/the stone block turns it (anti)?clockwise \(4\.\d+ N·m\); the stone block turns it (anti)?clockwise \(4\.\d+ N·m\)/);
+    expect(numbers).toContain('The turning effects cancel, so it does not tip.');
+    const formulas = told(doc, 3, 'master').all;
+    expect(formulas).toContain('τ = r × F');
+    expect(formulas).toContain('Στ ≈ 0 → α = 0');
+  });
+
+  it('an unbalanced lever is being turned, with α = Στ / I', () => {
+    const doc = scene([beam, box('r', 'stone', 2, 1.25, 0.2, 0.2)], [pin]);
+    expect(told(doc, 0.3, 'little').all).toMatch(/turn it clockwise|spinning it faster, clockwise/);
+    expect(told(doc, 0.3, 'master').all).toMatch(/α = Στ \/ I = −\d/);
+  });
+
+  it('a ball rolling down a slope: it rolls, and ω × r is set against v', () => {
+    const slope: BodyDef = { id: 's', kind: 'fixed', material: 'wood', shapes: [{ type: 'box', hw: 6, hh: 0.1 }], pose: { x: 0, y: 2, angle: -0.3 } };
+    const doc = scene([slope, ball('b', 'wood', -4, 3.55)]);
+    expect(told(doc, 1.5, 'little').headline).toBe('Rolling, and speeding up');
+    expect(told(doc, 1.5, 'master').all).toMatch(/ω × r = \d+\.\d × 0\.20 m = (\d+\.\d) m\/s, against v = \1 m\/s/);
+  });
+
+  function withStart(doc: SceneDoc, seconds: number, level: Level, show = false) {
+    const sim = new Simulation(doc, createPlanckWorld);
+    sim.watch('b');
+    sim.stepOnce();
+    const s0 = sim.state('b')!;
+    const start = { ke: 0.5 * s0.mass * (s0.vx ** 2 + s0.vy ** 2), pe: s0.mass * 9.8 * s0.cy };
+    for (let i = 0; i < Math.round(seconds / STEP); i++) sim.stepOnce();
+    const st = sim.state('b')!;
+    const e = explain({ body: doc.bodies.find((b) => b.id === 'b')!, state: st, forces: sim.forces(), gravity: [0, -9.8], other: (o) => doc.bodies.find((b) => b.id === o), start, warmth: sim.warmth(st.cx, st.cy), burning: sim.burning().includes('b') }, level);
+    const all = e.lines.map((l) => `${l.text} ${l.formula ?? ''}`).join('\n');
+    if (show) console.log('SHOW>>', all);
+    return all;
+  }
+
+  it('energy over a run: a fall turns height into speed with none missing; a slide down a rough slope loses some to heat', () => {
+    const fall = scene([box('b', 'stone', 0, 20, 0.2, 0.2)]);
+    expect(withStart(fall, 1, 'little')).toContain('Coming down is turning its height into speed.');
+    expect(withStart(fall, 1, 'explorer')).toMatch(/It started with 81\.\d+ J in all\. None has gone missing/);
+    expect(withStart(fall, 1, 'master')).toMatch(/E = KE \+ PE = \d+\.\d J {3}E₀ = 81\.\d J {3}ΔE = E − E₀ = −0\.\d+ J/);
+    const slope: BodyDef = { id: 's', kind: 'fixed', material: 'wood', shapes: [{ type: 'box', hw: 8, hh: 0.1 }], pose: { x: 0, y: 3, angle: -0.6 } };
+    const b: BodyDef = { id: 'b', kind: 'dynamic', material: 'wood', shapes: [{ type: 'box', hw: 0.3, hh: 0.2 }], pose: { x: -5 + Math.sin(0.6) * 0.3, y: 3 + 5 * Math.tan(0.6) * Math.cos(0.6) * 0 + Math.sin(0.6) * 5 + Math.cos(0.6) * 0.3, angle: -0.6 } };
+    expect(withStart(scene([slope, b]), 1.5, 'explorer')).toMatch(/\d J has turned into heat and sound/);
+  });
+
+  it('heat: ice is told it is melting and why; wood by a heater is told how hot it is and when it catches; a burning thing that it is alight', () => {
+    const ice = scene([ground, box('b', 'ice', 0, 0.3, 0.3, 0.3)]);
+    expect(withStart(ice, 1, 'little')).toContain('It is melting, because it is warmer than freezing here.');
+    expect(withStart(ice, 1, 'explorer')).toContain('It is 66.0 °F here. Ice melts above 32 °F');
+    expect(withStart(ice, 1, 'master')).toContain('T − 32 °F = 34.0 °F');
+    const heater = box('h', 'steel', 0, 0.5, 0.3, 0.5, { kind: 'fixed', props: { role: 'heater' } });
+    const wood = scene([ground, heater, box('b', 'wood', 1.2, 0.3, 0.3, 0.3)]);
+    expect(withStart(wood, 0.5, 'explorer')).toMatch(/It is 1\d\d °F here\. Wood catches fire at 170 °F/);
+    const close = scene([ground, heater, box('b', 'wood', 0.62, 0.3, 0.3, 0.3)]);
+    expect(withStart(close, 4, 'little')).toContain('It is on fire! Water would put it out.');
+  });
+
+  it('moments are told at each level: a bounce, a dead stop, a launch, a splash', () => {
+    const hit: Moment = { kind: 'hit', time: 1.24, who: 'the ground', before: 6, after: 3, mass: 0.5, change: 9, back: true };
+    expect(tell(hit, 'little').text).toBe('Bump! It bounced off the ground.');
+    expect(tell(hit, 'explorer').text).toBe('At 1.2 s: it hit the ground at 6.0 m/s and came away at 3.0 m/s, bouncing back. 75% of its movement energy went into the bump, as heat and sound.');
+    const full = tell(hit, 'master');
+    expect(full.formula).toContain('J = m × Δv = 0.50 kg × 9.0 m/s = 4.50 N·s');
+    expect(full.formula).toContain('v_after / v_before = 3.0 / 6.0 = 0.50');
+    expect(full.formula).toContain('ΔKE = ½ m (v_after² − v_before²) = −6.75 J');
+    expect(full.math).toHaveLength(3);
+    expect(tell({ ...hit, after: 0, back: false }, 'little').text).toBe('Thump! It hit the ground and stopped.');
+    expect(tell({ kind: 'launch', time: 2, who: 'the launcher', after: 11, mass: 1 }, 'explorer').text).toBe('At 2.0 s: the launcher kicked it. It left at 11.0 m/s.');
+    expect(tell({ kind: 'splash', time: 2, who: 'the water', after: 1, mass: 1 }, 'little').text).toBe('Splash! It went into the water.');
   });
 });
