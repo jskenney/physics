@@ -1412,8 +1412,16 @@ Only water was over. What was changed:
   frame on average it is left out for four seconds, then tried again.
 
 What is left in a water scene is mostly the water physics itself (about 4 ms) and the
-browser painting the page. Not yet done: measuring on a real machine with a graphics card;
-long scenes for slow leaks; start-up time and the size of the download.
+browser painting the page.
+
+Also checked, and fine as they are:
+
+- **Download:** 617 kB of script, 179 kB as sent (compressed), plus 22 kB of styles.
+- **Start-up:** ready 0.17 s after the page is asked for, served from the same machine.
+- **Memory over time:** a scene with 900 drops, a pool, smoke, forty objects and Explain open
+  used 13.4 MB after three seconds and 13.4 MB after two more minutes of simulation.
+
+Not yet done: measuring on a real machine with a graphics card.
 
 ## 13. Risks
 
