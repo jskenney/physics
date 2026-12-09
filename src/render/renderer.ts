@@ -1,6 +1,8 @@
 import { bodyBounds } from '../scene/edit';
 import { roleInfo, SIGNAL_COLORS, SIGNAL_NAMES } from '../core/settings';
 import { drawLook } from './looks';
+import { FORCE_COLOUR } from '../explain/explain';
+import type { Force } from '../physics/adapter';
 import { drawObject, drawPart, PART_COLOUR } from './parts';
 import { isObject } from '../scene/objects';
 import { CRAYON_COLORS, GRID } from '../core/settings';
@@ -58,6 +60,8 @@ export interface Frame {
   /** Ice that has begun to melt in this run (null once it has melted away), for the drips under it. */
   melting?: Map<string, BodyDef | null> | null;
   /** What is on fire. */
+  /** The forces on one object, to draw as arrows from its centre of mass. */
+  forces?: { at: [number, number]; weight: number; list: Force[] } | null;
   burning?: string[];
   /** Drawn fires that water has put out. */
   doused?: string[];
@@ -311,6 +315,7 @@ export class Renderer {
     this.drawAiry(f);
     this.drawAir(f);
     if (f.measure) this.drawMeasure(f, f.measure);
+    if (f.forces) this.drawForces(f.forces);
     this.drawOverlays(f);
     ctx.restore();
 
@@ -654,6 +659,45 @@ export class Renderer {
   }
 
   /** Speed arrows, balance points, and the trail and ring of the followed object. In world coordinates. */
+  /** An arrow for each force on the explained object, as long as the force is big; its weight is always 1.2 m long. */
+  private drawForces(v: { at: [number, number]; weight: number; list: Force[] }): void {
+    const { ctx } = this;
+    const px = 1 / this.camera.zoom;
+    const unit = 1.2 / Math.max(v.weight, 1e-3, ...(v.weight > 0 ? [] : v.list.map((f) => Math.hypot(f.fx, f.fy))));
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const arrow = (fx: number, fy: number, colour: string, width: number) => {
+      const size = Math.hypot(fx, fy);
+      const len = Math.min(4, size * unit);
+      if (len < 10 * px) return;
+      const ux = fx / size;
+      const uy = fy / size;
+      const [x0, y0] = v.at;
+      const x1 = x0 + ux * len;
+      const y1 = y0 + uy * len;
+      const head = Math.min(len * 0.45, 11 * px);
+      // A pale edge under the arrow keeps it readable over anything.
+      for (const [c, w] of [[this.theme.dark ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.85)', width + 3], [colour, width]] as const) {
+        ctx.strokeStyle = c;
+        ctx.lineWidth = w * px * this.bold;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.moveTo(x1 - ux * head - uy * head * 0.6, y1 - uy * head + ux * head * 0.6);
+        ctx.lineTo(x1, y1);
+        ctx.lineTo(x1 - ux * head + uy * head * 0.6, y1 - uy * head - ux * head * 0.6);
+        ctx.stroke();
+      }
+    };
+    for (const f of v.list) arrow(f.fx, f.fy, FORCE_COLOUR[f.kind], 3.5);
+    ctx.fillStyle = FORCE_COLOUR.net;
+    ctx.beginPath();
+    ctx.arc(v.at[0], v.at[1], 3.5 * px, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   private drawMeasure(f: Frame, m: MeasureView): void {
     const { ctx } = this;
     const px = 1 / this.camera.zoom;

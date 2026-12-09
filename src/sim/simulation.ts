@@ -1,4 +1,4 @@
-import type { PartEvent, PhysicsFactory, PhysicsWorld } from '../physics/adapter';
+import type { Force, PartEvent, PhysicsFactory, PhysicsWorld } from '../physics/adapter';
 import type { BodyDef, Pose, SceneDoc } from '../scene/schema';
 
 export const STEP = 1 / 60;
@@ -15,6 +15,7 @@ export class Simulation {
   speed = 1;
   steps = 0;
   private world: PhysicsWorld;
+  private watching: string | null = null;
   private accumulator = 0;
   private prev = new Map<string, Pose>();
   private dirty = false;
@@ -80,6 +81,7 @@ export class Simulation {
     this.melted.clear();
     this.world.destroy();
     this.world = this.factory(this.doc);
+    this.world.watch(this.watching);
   }
 
   reset(): void {
@@ -132,6 +134,17 @@ export class Simulation {
   ids(): string[] {
     this.rebuildIfNeeded();
     return this.world.ids();
+  }
+
+  /** Choose the body whose forces are listed (null for none). */
+  watch(id: string | null): void {
+    this.watching = id;
+    this.world.watch(id);
+  }
+
+  /** Every force on the watched body in the latest step. */
+  forces(): Force[] {
+    return this.live ? this.world.forces() : [];
   }
 
   /** What is on fire now. */

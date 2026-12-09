@@ -84,6 +84,15 @@ in a wind or in front of a fan, and less far upwind. Smoke and fog are not
 solid, hide what is inside them, and drift with the wind and in front of
 fans. All of them fill the box around the drawing.
 
+**Explain.** The Explain button in the bottom bar says what is happening to
+one object while the simulation runs or is paused: what is pushing and
+pulling it, and why it moves as it does. Each force is drawn as a coloured
+arrow on the object and listed in the same colour. There are three levels:
+Simple (a sentence for each push, no numbers), Numbers (how big each push is
+and what they add up to) and Formulas (W = m × g and the rest, with the
+measured numbers put in). It explains the first thing that moves, or the
+object you select and choose with "Explain the selected object instead".
+
 **How real the physics is.** `tests/realism.test.ts` measures the simulation
 against the textbook formula for falling, throwing, Newton's laws, collisions,
 bouncing, sliding and rolling down slopes, pendulums, springs, levers,

@@ -278,6 +278,57 @@ test.describe('measuring', () => {
   });
 });
 
+test.describe('explanations', () => {
+  test('Explain says what is happening to a falling block, more fully at each level, and gives way to the properties panel when closed', async ({ page }) => {
+    await open(page, '#/sandbox');
+    if (await page.locator('[data-act="clear"]').isEnabled()) await page.locator('[data-act="clear"]').click();
+    await page.evaluate(() => {
+      const g = (window as unknown as { __workshop: { store: { doc: { bodies: unknown[] }; commit(d: unknown): void } } }).__workshop;
+      const d = structuredClone(g.store.doc) as { bodies: unknown[] };
+      d.bodies.push({ id: 'blk', kind: 'dynamic', material: 'stone', shapes: [{ type: 'box', hw: 0.2, hh: 0.2 }], pose: { x: 0, y: 30, angle: 0 } });
+      g.store.commit(d);
+    });
+    await expect(page.locator('#explain')).toBeHidden();
+    await page.locator('#explain-button').click();
+    await expect(page.locator('#explain')).toBeVisible();
+    await expect(page.locator('#explain-button')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.rail.right')).toBeHidden();
+    await expect(page.locator('#explain-note')).toContainText('Press Play');
+    await page.locator('#play').click();
+    await page.waitForTimeout(500);
+    await page.locator('#play').click();
+    await expect(page.locator('#explain-name')).toHaveText('Stone block');
+    await expect(page.locator('#explain-headline')).toHaveText('Falling, faster and faster');
+    await page.locator('[data-explain-level="little"]').click();
+    await expect(page.locator('#explain-lines')).toContainText('Gravity is pulling it down.');
+    await expect(page.locator('#explain-lines code')).toHaveCount(0);
+    await page.locator('[data-explain-level="explorer"]').click();
+    await expect(page.locator('#explain-lines')).toContainText('Gravity pulls it down with 4.1 N');
+    await page.locator('[data-explain-level="master"]').click();
+    await expect(page.locator('#explain-lines')).toContainText('W = m × g = 0.42 kg × 9.8 m/s² = 4.1 N');
+    await expect(page.locator('#explain-lines')).toContainText('a = ΣF / m');
+    // Reset: there is nothing to explain until it runs again.
+    await page.locator('[data-act="reset"]').click();
+    await expect(page.locator('#explain-note')).toContainText('Press Play');
+    await page.locator('#explain .btn.small').click();
+    await expect(page.locator('#explain')).toBeHidden();
+    await expect(page.locator('.rail.right')).toBeVisible();
+  });
+
+  test('Explain is there for Little Inventors and in a puzzle', async ({ page }) => {
+    await page.goto('./');
+    await page.evaluate(() => localStorage.setItem('physics-workshop:v1:prefs', JSON.stringify({ guide: false, complexity: 'little' })));
+    await page.reload();
+    await open(page, '#/level/w1-01');
+    await page.locator('#explain-button').click();
+    await expect(page.locator('#explain')).toBeVisible();
+    // It starts at the level chosen for the whole game.
+    await expect(page.locator('[data-explain-level="little"]')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('#play').click();
+    await expect(page.locator('#explain-headline')).not.toHaveText('', { timeout: 5000 });
+  });
+});
+
 test.describe('forces as special parts', () => {
   test('fan, thruster and magnet are objects on the toolbar, each with its options; water is still given to a drawing', async ({ page }) => {
     await open(page, '#/sandbox');

@@ -11,6 +11,7 @@ import type { SavedScene } from '../save/storage';
 import { drawThumb } from '../render/thumb';
 import { makeObject, OBJECTS } from '../scene/objects';
 import { drawObject } from '../render/parts';
+import { FORCE_COLOUR, LEVELS, type Explanation, type Level } from '../explain/explain';
 import { AUTO_TIMES, AUTO_WAITS, MAX_RULES, type AutoRule, type AutoTrigger, type BodyKind, type Role } from '../scene/schema';
 import { icon } from './icons';
 
@@ -70,6 +71,9 @@ export interface UiActions {
   /** Science Lab: put an experiment on the page as it was first set up. */
   setExperiment(id: string): void;
   toggleMeasure(which: keyof Measure): void;
+  /** Explanations of what is happening to one object. */
+  toggleExplain(): void;
+  setExplainLevel(level: Level): void;
   /** Make the trail and the graph about the selected object. */
   follow(): void;
   setWorld(change: { gravity?: number; wind?: number; temperature?: number }): void;
@@ -124,6 +128,7 @@ export interface UiState {
   };
   rules: AutoRule[];
   measure: Measure;
+  explain: { on: boolean; level: Level };
   /** What the trail and graph are about, in words; null when there is nothing to follow. */
   following: string | null;
   world: { gravity: number; wind: number; temperature: number };
@@ -453,6 +458,19 @@ export function buildUi(root: HTMLElement, act: UiActions) {
           </div>
         </div>
       </aside>
+      <section class="explain" id="explain" aria-label="Explanation" aria-live="off" hidden>
+        <div class="explain-head">
+          <h2 id="explain-name">Explain</h2>
+          <button type="button" class="btn small" data-act="explain" title="Close the explanation" aria-label="Close the explanation">×</button>
+        </div>
+        <div class="group" role="group" aria-label="How much to explain">
+          ${LEVELS.map((l) => `<button type="button" class="opt" data-explain-level="${l.id}" title="${l.about}" aria-pressed="false">${l.label}</button>`).join('')}
+        </div>
+        <p id="explain-headline"></p>
+        <ul id="explain-lines"></ul>
+        <p class="note" id="explain-note"></p>
+        <div class="group"><button type="button" class="opt wide" data-act="follow" title="Select one moving object first, then press this">Explain the selected object instead</button></div>
+      </section>
       <section class="graph" id="graph" aria-label="Graph of the followed object" hidden>
         <canvas width="300" height="130" role="img" aria-label="Speed and height against time"></canvas>
         <p><span class="key speed">▬ Speed <b id="graph-speed">0.0</b> m/s</span><span class="key height">▬ Height <b id="graph-height">0.0</b> m</span></p>
@@ -500,6 +518,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
           <option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option>
         </select>
       </label>
+      <button type="button" class="btn" data-act="explain" id="explain-button" title="Explain what is pushing and pulling one object, and why it moves as it does" aria-pressed="false">? <span>Explain</span></button>
       <span class="spacer"></span>
       <span id="chain" class="chip" role="status" hidden></span>
       <span id="pieces" class="chip" role="status" title="A drawing counts as one piece, and so does each part" hidden></span>
@@ -726,6 +745,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     winClose: () => hideWin(),
     failClose: () => hideFail(),
     failReset: act.reset,
+    explain: act.toggleExplain,
     rules: () => {
       renderRules(shownRules);
       rulesDialog.showModal();
@@ -766,6 +786,7 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     else if (d.seconds) act.setRole({ seconds: Number(d.seconds) });
     else if (d.goalRemove !== undefined) act.removeGoal(Number(d.goalRemove));
     else if (d.measure) act.toggleMeasure(d.measure as keyof Measure);
+    else if (d.explainLevel) act.setExplainLevel(d.explainLevel as Level);
     else if (d.gravity) act.setWorld({ gravity: Number(d.gravity) });
     else if (d.wind) act.setWorld({ wind: Number(d.wind) });
     else if (d.temp) act.setWorld({ temperature: Number(d.temp) });
@@ -1047,6 +1068,10 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     }
     $('#world-only').hidden = !page.world;
     press('[data-measure]', (el) => s.measure[el.dataset.measure as keyof Measure]);
+    $('#explain').hidden = !s.explain.on;
+    root.querySelector('.stage')!.classList.toggle('explaining', s.explain.on);
+    $('#explain-button').setAttribute('aria-pressed', String(s.explain.on));
+    press('[data-explain-level]', (el) => el.dataset.explainLevel === s.explain.level);
     press('[data-gravity]', (el) => Number(el.dataset.gravity) === s.world.gravity);
     press('[data-wind]', (el) => Number(el.dataset.wind) === s.world.wind);
     press('[data-temp]', (el) => Number(el.dataset.temp) === s.world.temperature);
@@ -1107,5 +1132,46 @@ export function buildUi(root: HTMLElement, act: UiActions) {
     if (dialog.open) dialog.close();
     if (rulesDialog.open) rulesDialog.close();
   };
-  return { showCoach, hideCoach, anyDialogOpen, closeDialogs, canvas, refresh, toast, graph: $<HTMLCanvasElement>('#graph canvas'), graphSpeed: $('#graph-speed'), graphHeight: $('#graph-height'), clock: $('#clock'), dialog, screen: $('#screen'), showHint, hideHint, showWin, hideWin, showFail, hideFail };
+  /** Fill the explanation card: an explanation, or a sentence saying why there is none yet. */
+  let explained = '';
+  function showExplanation(e: Explanation | string) {
+    const key = typeof e === 'string' ? e : JSON.stringify(e);
+    if (key === explained) return;
+    explained = key;
+    const lines = $('#explain-lines');
+    if (typeof e === 'string') {
+      $('#explain-name').textContent = 'Explain';
+      $('#explain-headline').textContent = '';
+      lines.replaceChildren();
+      $('#explain-note').textContent = e;
+      return;
+    }
+    $('#explain-name').textContent = e.name.replace(/^the /, '').replace(/^./, (c) => c.toUpperCase());
+    $('#explain-headline').textContent = e.headline;
+    $('#explain-note').textContent = '';
+    lines.replaceChildren(
+      ...e.lines.map((l) => {
+        const li = document.createElement('li');
+        const colour = l.kind && l.kind in FORCE_COLOUR ? FORCE_COLOUR[l.kind as keyof typeof FORCE_COLOUR] : null;
+        if (colour) {
+          const dot = document.createElement('i');
+          dot.className = 'swatch';
+          dot.style.background = colour;
+          dot.style.borderColor = colour;
+          li.append(dot);
+        }
+        const words = document.createElement('span');
+        words.textContent = l.text;
+        li.append(words);
+        if (l.formula) {
+          const f = document.createElement('code');
+          f.textContent = l.formula;
+          li.append(f);
+        }
+        return li;
+      }),
+    );
+  }
+
+  return { showExplanation, showCoach, hideCoach, anyDialogOpen, closeDialogs, canvas, refresh, toast, graph: $<HTMLCanvasElement>('#graph canvas'), graphSpeed: $('#graph-speed'), graphHeight: $('#graph-height'), clock: $('#clock'), dialog, screen: $('#screen'), showHint, hideHint, showWin, hideWin, showFail, hideFail };
 }

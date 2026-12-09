@@ -1241,6 +1241,26 @@ Known departures from nature, kept on purpose:
 - **Planets** pull as 1/distance², which is right, but only out to where the pull is faint.
 - **Time** moves in steps of 1/60 s, which costs a fast throw a few per cent of its height.
 
+### Explanations
+
+- **Measured, not scripted.** The physics keeps a list of every force on one watched body in
+  each step (`forces()` in the adapter): weight, each touch as a press and a rub, joints, and
+  every push from afar. `tests/forces-list.test.ts` checks the list against m·g, the slope
+  formulas, Hooke's law and Newton's second law.
+- **Words follow the numbers.** `src/explain/explain.ts` turns that list and the body's state
+  into a headline and a line per force, then what they add up to. Nothing is written per
+  scene or per puzzle.
+- **Three levels of the same truth:** Simple (no numbers), Numbers (newtons, speed, mass,
+  Newton's first law by name), Formulas (the formula for each force with values substituted,
+  ΣF and a = ΣF/m, momentum, kinetic and potential energy). The level starts at the game's
+  Little / Explorer / Master setting and can be changed in the card.
+- **One object at a time**, the followed one. The card takes the place of the properties panel.
+- **Not yet explained:** moments in time (a collision, a bounce, a splash), turning effects
+  (torque, levers, gears), energy changing form over a run, heat, and whole-scene summaries.
+  A sleeping object keeps the forces it settled with. Looking back in time is not explained.
+- For moving air, magnets and drag the Formulas level shows the game's own rule, which
+  DESIGN.md's realism list says differs from nature.
+
 ## 13. Risks
 
 | Risk | Mitigation |

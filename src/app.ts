@@ -34,6 +34,7 @@ import { freshName, loadMachines, machineFrom, MAX_MACHINES, saveMachines } from
 import { exportScene, importScene, Storage } from './save/storage';
 import { bodyBounds, duplicateBodies, removeBodies, removeJoints, unionBounds, updateBodies } from './scene/edit';
 import { isObject, OBJECTS } from './scene/objects';
+import { explain, nameOf, type Level } from './explain/explain';
 import { emptyScene, MAX_RULES, validateScene, type AutoRule, type BodyDef, type BodyKind, type Role, type SceneDoc, type Vec } from './scene/schema';
 import { Recorder } from './sim/recorder';
 import { Simulation, STEP } from './sim/simulation';
@@ -92,6 +93,10 @@ export function startApp(root: HTMLElement) {
   let measure: Measure = noMeasure();
   /** The object the trail and the graph are about, if the player has chosen one. */
   let followId: string | null = null;
+  /** Whether one object is being explained, and how fully. It starts at the level the player chose for the whole game. */
+  let explaining = false;
+  let explainLevel: Level | null = null;
+  let watchedId: string | null = null;
   const rec = new Recorder();
   /** The remembered step being looked at, or null when the page shows where the run has got to. */
   let viewAt: number | null = null;
@@ -454,6 +459,18 @@ export function startApp(root: HTMLElement) {
       refresh();
       narrator.say(ex.question);
     },
+    toggleExplain() {
+      explaining = !explaining;
+      if (!explaining) {
+        watchedId = null;
+        sim.watch(null);
+      }
+      refresh();
+    },
+    setExplainLevel(level) {
+      explainLevel = level;
+      refresh();
+    },
     toggleMeasure(which) {
       measure = { ...measure, [which]: !measure[which] };
       refresh();
@@ -812,6 +829,7 @@ export function startApp(root: HTMLElement) {
           : { title: 'Sandbox', back: { href: '#/', label: 'Menu' }, goal: null, pieces: null, chain: chainView(), kinds: true, puzzle: false, scenes: true, machines: true, marbles: null, hints: false, creator: null, lab: null, world: true, auto: prefs.complexity !== 'little' },
       rules: store.doc.automation ?? [],
       measure,
+      explain: { on: explaining, level: explainLevel ?? prefs.complexity },
       following: describe(following()),
       world: { gravity: Math.abs(store.doc.world.gravity[1]), wind: store.doc.world.wind ?? 0, temperature: store.doc.world.temperature ?? ROOM },
       rewind: sim.live && !sim.playing && rec.length > 1 ? { frames: rec.length, at: viewAt ?? rec.length - 1, time: rec.time(viewAt ?? rec.length - 1), back: viewAt !== null } : null,
@@ -1215,6 +1233,28 @@ export function startApp(root: HTMLElement) {
     poofs = poofs.filter((p) => now - p.born < 450);
     const back = viewAt !== null && viewAt < rec.length ? viewAt : null;
     const followed = measure.trace || measure.graph ? following() : null;
+    // Explaining: the forces on one object, as words in the card and arrows on the page.
+    const subject = explaining ? following() : null;
+    if (explaining && (subject?.id ?? null) !== watchedId) {
+      watchedId = subject?.id ?? null;
+      sim.watch(watchedId);
+    }
+    const subjectState = subject && sim.live && back === null ? sim.state(subject.id) : undefined;
+    const subjectForces = subjectState ? sim.forces() : [];
+    if (explaining && frames % 10 === 0) {
+      const doc = store.doc;
+      ui.showExplanation(
+        !subject
+          ? 'There is nothing here that moves yet. Draw something, then press Play.'
+          : !sim.live
+            ? `Press Play, and this will say what is happening to ${nameOf(subject)}. Pause at any moment to read it.`
+            : back !== null
+              ? 'Press Now to come back to the present: only the present can be explained.'
+              : !subjectState
+                ? `${nameOf(subject).replace(/^./, (c) => c.toUpperCase())} is gone.`
+                : explain({ body: subject, state: subjectState, forces: subjectForces, gravity: [doc.world.gravity[0], doc.world.gravity[1]], other: (id) => doc.bodies.find((b) => b.id === id) }, explainLevel ?? prefs.complexity),
+      );
+    }
     const measuring = prefs.complexity !== 'little' && (measure.velocity || measure.centre || followed);
     renderer.draw({
       // Marbles in flight are part of the run, not of the construction.
@@ -1244,6 +1284,7 @@ export function startApp(root: HTMLElement) {
       time: sim.live ? (back !== null ? rec.time(back) : sim.time) : null,
       drops: back === null ? sim.drops() : null,
       melting: sim.live && back === null ? sim.melted : null,
+      forces: subjectState ? { at: [subjectState.cx, subjectState.cy], weight: subjectState.mass * Math.hypot(store.doc.world.gravity[0], store.doc.world.gravity[1]), list: subjectForces } : null,
       burning: back === null ? sim.burning() : [],
       doused: back === null ? sim.doused() : [],
       scorches: back === null ? sim.scorches() : [],

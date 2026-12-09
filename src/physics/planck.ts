@@ -4,7 +4,7 @@ import { bodyContains } from '../scene/edit';
 import { getMaterial } from '../materials/registry';
 import { bodyBounds } from '../scene/edit';
 import { SIGNALS, type AutoRule, type AutoTrigger, type BodyDef, type SceneDoc, type ShapeDef } from '../scene/schema';
-import type { BodyState, PartEvent, PhysicsWorld } from './adapter';
+import type { BodyState, Force, PartEvent, PhysicsWorld } from './adapter';
 import { polylineOutline } from './outline';
 import { DROP_AREA, DROP_SPACING, Fluid } from './fluid';
 import { burnable, flameWarmth, heaterWarmth, IGNITE_SECONDS, MELT_IN_WATER, MELT_RATE, meltedShape, melts, meltSpeed, ROOM, WET_FRICTION } from './melt';
@@ -247,6 +247,11 @@ class PlanckWorld implements PhysicsWorld {
   private melted: { id: string; now: BodyDef | null }[] = [];
   /** Things to do once the engine has finished its step: it must not be changed from inside its own callbacks. */
   private toFire: { signal: number; kind: 'switch' | 'sensor'; id: string; other: string }[] = [];
+  /** The body being explained, the forces noted on it during the step in hand, and those of the last whole step. */
+  private watched: Body | null = null;
+  private acting: Force[] = [];
+  private felt: Force[] = [];
+  private dt = 0;
   private toLaunch: { launcher: Body; other: Body }[] = [];
   private launched = new Map<string, number>();
   /** One-way gates: whether each touch is being let through. */
@@ -313,6 +318,20 @@ class PlanckWorld implements PhysicsWorld {
       for (const n of impulse.normalImpulses) hit += n;
       for (const body of [c.getFixtureA().getBody(), c.getFixtureB().getBody()]) {
         if (hit > (this.knocks.get(body) ?? 0)) this.knocks.set(body, hit);
+      }
+      // For the thing being explained: how hard this touch pressed on it and how hard it rubbed, as forces.
+      const w = this.watched;
+      if (w && this.dt > 0 && (c.getFixtureA().getBody() === w || c.getFixtureB().getBody() === w)) {
+        const first = c.getFixtureA().getBody() === w;
+        const side = first ? -1 : 1;
+        const n = c.getWorldManifold(null)?.normal;
+        if (n) {
+          let rub = 0;
+          for (const t of impulse.tangentImpulses) rub += t;
+          const other = this.info.get(first ? c.getFixtureB().getBody() : c.getFixtureA().getBody())?.id;
+          this.note(w, 'press', (side * n.x * hit) / this.dt, (side * n.y * hit) / this.dt, other);
+          if (rub) this.note(w, 'friction', (side * n.y * rub) / this.dt, (side * -n.x * rub) / this.dt, other);
+        }
       }
     });
     const ground = this.world.createBody();
@@ -972,12 +991,14 @@ class PlanckWorld implements PhysicsWorld {
       if (part.area <= 1e-6) continue;
       wet += part.area;
       body.applyForce(new Vec2(0, -this.gravity.y * WATER_DENSITY * part.area), new Vec2(part.cx, part.cy), true);
+      this.note(body, 'float', 0, -this.gravity.y * WATER_DENSITY * part.area);
     }
     if (wet <= 0) return;
     const share = Math.min(1, wet / Math.max(total, 1e-6));
     const v = body.getLinearVelocity();
     const drag = WATER_DRAG * share;
     body.applyForceToCenter(new Vec2(-v.x * drag * body.getMass() * 0.3, -v.y * drag * body.getMass()), true);
+    this.note(body, 'drag', -v.x * drag * body.getMass() * 0.3, -v.y * drag * body.getMass());
     body.applyTorque(-body.getAngularVelocity() * drag * body.getInertia(), true);
   }
 
@@ -1116,7 +1137,68 @@ class PlanckWorld implements PhysicsWorld {
     this.defs.delete(id);
   }
 
+  /** Remember a force on the body being explained. Forces of one kind from one thing are added together. */
+  private note(body: Body, kind: Force['kind'], fx: number, fy: number, other?: string): void {
+    if (body !== this.watched) return;
+    const same = this.acting.find((f) => f.kind === kind && f.other === other);
+    if (same) {
+      same.fx += fx;
+      same.fy += fy;
+    } else this.acting.push({ kind, fx, fy, ...(other ? { other } : {}) });
+  }
+
+  watch(id: string | null): void {
+    this.watched = id ? (this.bodies.get(id) ?? null) : null;
+    this.acting = [];
+    this.felt = [];
+  }
+
+  /** Every force on the watched body in the latest step: its weight, what touches it, what holds it and what pushes from afar. */
+  forces(): Force[] {
+    const b = this.watched;
+    if (!b || !b.isDynamic()) return [];
+    const out: Force[] = [];
+    const m = b.getMass();
+    if (this.gravity.length() > 0) out.push({ kind: 'gravity', fx: m * this.gravity.x, fy: m * this.gravity.y });
+    out.push(...this.felt.map((f) => ({ ...f })));
+    // The air: a small slowing that goes with speed.
+    const air = b.getLinearDamping();
+    const v = b.getLinearVelocity();
+    if (air > 0 && v.length() > 1e-3) {
+      const same = out.find((f) => f.kind === 'drag');
+      if (same) {
+        same.fx -= air * m * v.x;
+        same.fy -= air * m * v.y;
+      } else out.push({ kind: 'drag', fx: -air * m * v.x, fy: -air * m * v.y });
+    }
+    if (this.dt > 0) {
+      for (let e = b.getJointList(); e; e = e.next ?? null) {
+        const j = e.joint;
+        if (!j) continue;
+        const type = j.getType();
+        if (type === 'gear-joint') continue;
+        const r = j.getReactionForce(1 / this.dt);
+        const sign = j.getBodyB() === b ? 1 : -1;
+        const far = j.getBodyB() === b ? j.getBodyA() : j.getBodyB();
+        // A rope is a chain of little links: a pin to something that is not part of the scene is the rope's end.
+        const kind: Force['kind'] = type === 'revolute-joint' ? (this.info.has(far) || far.isStatic() ? 'pin' : 'rope') : type === 'weld-joint' ? 'glue' : type === 'distance-joint' ? 'spring' : type === 'rope-joint' ? 'rope' : type === 'pulley-joint' ? 'pulley' : 'slider';
+        const fx = sign * r.x;
+        const fy = sign * r.y;
+        if (Math.hypot(fx, fy) < 1e-6) continue;
+        const other = this.info.get(far)?.id;
+        const same = out.find((f) => f.kind === kind && f.other === other);
+        if (same) {
+          same.fx += fx;
+          same.fy += fy;
+        } else out.push({ kind, fx, fy, ...(other ? { other } : {}) });
+      }
+    }
+    return out;
+  }
+
   step(dt: number): void {
+    this.dt = dt;
+    this.acting = [];
     // Rolling resistance comes from weight pressing on the ground: less on the Moon, none with no gravity.
     const resistance = (ROLLING_RESISTANCE * this.gravity.length()) / 9.8;
     for (const b of this.bodies.values()) {
@@ -1132,6 +1214,8 @@ class PlanckWorld implements PhysicsWorld {
     this.applyForces();
     this.runWater(dt);
     this.world.step(dt, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
+    // A thing that has gone to sleep is still held by whatever held it as it settled.
+    if (!this.watched || this.watched.isAwake()) this.felt = this.acting;
     this.afterStep(dt);
     this.melt(dt);
     this.burn(dt);
@@ -1185,6 +1269,7 @@ class PlanckWorld implements PhysicsWorld {
       if (!t.body.isDynamic() || !t.body.isActive() || off(t.def)) continue;
       const d = this.arrow(t.body, t.def);
       t.body.applyForceToCenter(new Vec2(d.x * t.force, d.y * t.force), true);
+      this.note(t.body, 'thrust', d.x * t.force, d.y * t.force);
     }
     // Smoke and fog go where the air goes, a little slower than it.
     for (const c of this.clouds) {
@@ -1211,6 +1296,7 @@ class PlanckWorld implements PhysicsWorld {
       const v = body.getLinearVelocity();
       let fx = this.wind ? AIR_PUSH * size * (this.wind * WIND_SPEED - v.x) : 0;
       let fy = 0;
+      if (fx) this.note(body, 'wind', fx, 0);
       for (const f of fans) {
         if (f.body === body) continue;
         const rx = c.x - f.from.x;
@@ -1220,6 +1306,7 @@ class PlanckWorld implements PhysicsWorld {
         const push = AIR_PUSH * size * (FAN_SPEED * (1 - along / FAN_RANGE) - (v.x * f.d.x + v.y * f.d.y));
         fx += f.d.x * push;
         fy += f.d.y * push;
+        this.note(body, 'fan', f.d.x * push, f.d.y * push, this.info.get(f.body)?.id);
       }
       if (steel) {
         for (const m of magnets) {
@@ -1231,8 +1318,12 @@ class PlanckWorld implements PhysicsWorld {
           const pull = (body.getMass() * MAGNET_PULL) / Math.max(dist, MAGNET_NEAR) ** 2 / dist;
           fx += rx * pull;
           fy += ry * pull;
+          this.note(body, 'magnet', rx * pull, ry * pull, this.info.get(m.body)?.id);
           // The magnet is pulled towards the steel just as hard.
-          if (m.body.isDynamic()) m.body.applyForce(new Vec2(-rx * pull, -ry * pull), m.from, true);
+          if (m.body.isDynamic()) {
+            m.body.applyForce(new Vec2(-rx * pull, -ry * pull), m.from, true);
+            this.note(m.body, 'magnet', -rx * pull, -ry * pull, this.info.get(body)?.id);
+          }
         }
       }
       for (const pl of planets) {
@@ -1244,6 +1335,7 @@ class PlanckWorld implements PhysicsWorld {
         const pull = (body.getMass() * pl.mu) / Math.max(dist, pl.near) ** 2 / dist;
         fx += rx * pull;
         fy += ry * pull;
+        this.note(body, 'planet', rx * pull, ry * pull, this.info.get(pl.body)?.id);
         // A planet that is free to move is pulled back just as hard.
         if (pl.body.isDynamic()) pl.body.applyForce(new Vec2(-rx * pull, -ry * pull), pl.from, true);
       }
@@ -1277,6 +1369,7 @@ class PlanckWorld implements PhysicsWorld {
         hit = w.id;
         const lift = WATER_DENSITY * wet.area;
         body.applyForce(new Vec2(-this.gravity.x * lift, -this.gravity.y * lift), new Vec2(wet.cx, wet.cy), false);
+        this.note(body, 'float', -this.gravity.x * lift, -this.gravity.y * lift);
       }
     }
     if (!hit) {
@@ -1294,6 +1387,7 @@ class PlanckWorld implements PhysicsWorld {
     this.under.set(body, share);
     const drag = WATER_DRAG * share;
     body.applyForceToCenter(new Vec2(-v.x * drag * body.getMass(), -v.y * drag * body.getMass()), false);
+    this.note(body, 'drag', -v.x * drag * body.getMass(), -v.y * drag * body.getMass());
     body.applyTorque(-body.getAngularVelocity() * drag * body.getInertia(), false);
   }
 

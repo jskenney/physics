@@ -24,6 +24,19 @@ export interface PartEvent {
 }
 
 /**
+ * One force on a body (newtons), for explaining what is going on. `press` is a thing it touches
+ * pushing back on it (the ground holding it up, a wall stopping it, another thing knocking it);
+ * `friction` is the same touch rubbing along it.
+ */
+export interface Force {
+  kind: 'gravity' | 'press' | 'friction' | 'wind' | 'fan' | 'magnet' | 'planet' | 'float' | 'drag' | 'thrust' | 'pin' | 'glue' | 'spring' | 'rope' | 'pulley' | 'slider';
+  fx: number;
+  fy: number;
+  /** The other thing, where there is one. */
+  other?: string;
+}
+
+/**
  * Everything the game needs from a physics engine. The rest of the code
  * depends on this interface only, so the engine can be replaced in one place.
  */
@@ -41,6 +54,9 @@ export interface PhysicsWorld {
   takeBreaks(): { id: string; pieces: BodyDef[] }[];
   /** Ice that has melted smaller since this was last asked, as it is now, or null if it has melted away; asking clears it. */
   takeMelts(): { id: string; now: BodyDef | null }[];
+  /** Choose the body to keep a list of forces for (null for none), and read that list for the latest step. */
+  watch(id: string | null): void;
+  forces(): Force[];
   /** What is on fire now. */
   burning(): string[];
   /** Drawn fires that water has put out. */
