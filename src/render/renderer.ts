@@ -58,8 +58,8 @@ export interface Frame {
   showHandles: boolean;
   poofs: Poof[];
   sprays?: Spray[];
-  /** How wet each wet thing is (0..1). */
-  wet?: Map<string, number>;
+  /** How wet each wet thing is (0..1), and for one floating in a pool, the height it is wet up to. */
+  wet?: Map<string, { amount: number; level?: number }>;
   ripples?: Ripple[];
   now: number;
   /** Level goals to show, with how far along each is. */
@@ -113,6 +113,8 @@ const WATER = '74, 143, 199';
 const WATER_LIGHT = '150, 205, 235';
 const WATER_DEEP = '32, 88, 150';
 /** Loose water starts to look churned at this speed (m/s), and is all foam at the second. */
+/** The furthest a fast drop is drawn out each way along its path (m). */
+const STREAM_REACH = 0.26;
 const FOAM_FROM = 3;
 const FOAM_FULL = 7;
 
@@ -164,6 +166,7 @@ export class Renderer {
   private foamSheet: HTMLCanvasElement | null = null;
   /** A copy of part of the page, for bending light through water. */
   private scratch: HTMLCanvasElement | null = null;
+  private scratch2: HTMLCanvasElement | null = null;
   /** Where the drops of a drawing of loose water will start, in its own frame, worked out once per drawing. */
   private fills = new WeakMap<ShapeDef[], Vec[]>();
 
@@ -262,15 +265,26 @@ export class Renderer {
       if (!isObject(body)) {
         ctx.drawImage(sprite.canvas, b.minX, -b.maxY, b.maxX - b.minX, b.maxY - b.minY);
         // Wet things are darker and richer in colour, drying back over a few seconds.
-        // Only things that move: a whole floor does not turn dark because one corner of it is under a puddle.
-        const wet = body.kind === 'dynamic' ? (f.wet?.get(body.id) ?? 0) : 0;
-        if (wet > 0.02) {
-          const alpha = ctx.globalAlpha;
+        // Not a whole floor, which does not turn dark because one corner of it is under a puddle; anything smaller does.
+        const small = body.kind === 'dynamic' || Math.max(b.maxX - b.minX, b.maxY - b.minY) <= 4;
+        const wet = small ? f.wet?.get(body.id) : undefined;
+        if (wet && wet.amount > 0.02) {
+          ctx.save();
+          if (wet.level !== undefined) {
+            // Floating: only the part that is in the water is wet. The line is level with the pool, whichever way the thing is tilted.
+            const local = ctx.getTransform();
+            ctx.scale(1, -1);
+            ctx.rotate(-pose.angle);
+            ctx.translate(-pose.x, -pose.y);
+            ctx.beginPath();
+            ctx.rect(pose.x - 1e3, wet.level + 0.03 - 2e3, 2e3, 2e3);
+            ctx.setTransform(local);
+            ctx.clip();
+          }
           ctx.globalCompositeOperation = 'multiply';
-          ctx.globalAlpha = alpha * 0.6 * wet;
+          ctx.globalAlpha *= 0.6 * wet.amount;
           ctx.drawImage(sprite.canvas, b.minX, -b.maxY, b.maxX - b.minX, b.maxY - b.minY);
-          ctx.globalCompositeOperation = 'source-over';
-          ctx.globalAlpha = alpha;
+          ctx.restore();
         }
       }
       const round = body.shapes[0];
@@ -308,6 +322,18 @@ export class Renderer {
       if (isObject(body)) {
         if (body.kind === 'decor') ctx.globalAlpha = 0.6;
         drawObject(ctx, body, view);
+        // A wet object is dulled a little all over, having no picture of its own to darken.
+        const wet = f.wet?.get(body.id);
+        const sh = body.shapes[0];
+        if (wet && wet.amount > 0.02 && sh && role !== 'sensor') {
+          ctx.globalCompositeOperation = 'multiply';
+          ctx.fillStyle = `rgba(60, 90, 130, ${0.32 * wet.amount})`;
+          ctx.beginPath();
+          if (sh.type === 'circle') ctx.arc(0, 0, sh.r, 0, Math.PI * 2);
+          else if (sh.type === 'box') ctx.rect(-sh.hw, -sh.hh, sh.hw * 2, sh.hh * 2);
+          ctx.fill();
+          ctx.globalCompositeOperation = 'source-over';
+        }
       } else {
         if (role === 'sensor') ctx.globalAlpha = 0.75;
         drawPart(ctx, body, view);
@@ -493,7 +519,7 @@ export class Renderer {
       for (let i = 0; i < parts; i++) {
         const from = R - ((i + 1) * R) / parts;
         const tall = R / parts;
-        ctx.globalAlpha = 0.2 * (1 - i / parts) ** 1.5;
+        ctx.globalAlpha = 0.5 * (1 - i / parts) ** 1.3;
         ctx.setTransform(1, 0, 0, -0.55, X + Math.sin(i * 1.7 + t * 1.6) * 1.2 * dpr, Y);
         ctx.drawImage(scratch, 0, from, W, tall, 0, -(R - from), W, tall);
       }
@@ -656,9 +682,13 @@ export class Renderer {
         const speed = d.vx && d.vy ? Math.hypot(d.vx[i]!, d.vy[i]!) : 0;
         // Water in flight is drawn out along its path, so that a falling stream is a stream and not a string of beads.
         if (speed > 2) {
-          const back = Math.min(DROP_SPACING * 0.55, speed * 0.02) / speed;
-          put(d.x[i]! - d.vx![i]! * back, d.y[i]! - d.vy![i]! * back);
-          put(d.x[i]! - d.vx![i]! * back * 2, d.y[i]! - d.vy![i]! * back * 2);
+          // Falling water gathers into beads as it goes (so does a real stream). Each is drawn out both ways along
+          // its path, further the faster it falls, so that the beads join up into one stream.
+          const step = Math.min(STREAM_REACH, speed * 0.05) / speed / 3;
+          for (let n = 1; n <= 3; n++) {
+            put(d.x[i]! - d.vx![i]! * step * n, d.y[i]! - d.vy![i]! * step * n);
+            put(d.x[i]! + d.vx![i]! * step * n, d.y[i]! + d.vy![i]! * step * n);
+          }
         }
         if (speed > FOAM_FROM) {
           const sx = ox + (d.x[i]! - cam.x) * k;
@@ -692,6 +722,7 @@ export class Renderer {
     const img = g.getImageData(0, 0, fw, fh);
     const px = img.data;
     const foam = churned ? fg.getImageData(0, 0, fw, fh).data : null;
+    const tick = f.still ? 0 : Math.floor(((f.time ?? 0) * 1000) / 120);
     const EDGE = 96;
     const FULL = 132;
     // How many cells down the water reaches its deepest colour (about a metre).
@@ -741,6 +772,8 @@ export class Renderer {
     }
     // A gap this tall in a column (a metre or so) means separate water below, with a surface of its own; less is a thing sitting in the water.
     const apart = Math.max(8, (1.2 * cam.zoom * this.dpr) / cell);
+    /** The lowest water in each column. */
+    const bot = new Int32Array(fw).fill(-1);
     for (let x = 0; x < fw; x++) {
       let from = level[x]!;
       let last = -1;
@@ -758,6 +791,7 @@ export class Renderer {
         const surface = dry && (last < 0 || from === y);
         dry = false;
         last = y;
+        bot[x] = y;
         const depth = Math.max(0, y - from);
         // A soft edge, so that the outline is smooth and not stepped.
         const solid = a >= FULL ? 1 : (a - EDGE) / (FULL - EDGE);
@@ -786,7 +820,9 @@ export class Renderer {
         // Churned water is white with air: the faster it moves, the whiter.
         if (foam) {
           // Only a body of water foams: a thin stream in the air stays clear.
-          const w = Math.min(0.5, foam[o + 3]! / 220) * Math.max(0, Math.min(1, (a - 215) / 35));
+          // Froth is bubbles, not paint: it is broken up, and the pattern shifts a few times a second.
+          const fleck = (((x * 73856093) ^ (y * 19349663) ^ (tick * 83492791)) >>> 0) % 256 / 255;
+          const w = Math.min(0.62, foam[o + 3]! / 200) * Math.max(0, Math.min(1, (a - 215) / 35)) * (0.35 + 0.65 * fleck);
           if (w > 0.02) {
             px[o] = px[o]! + (246 - px[o]!) * w;
             px[o + 1] = px[o + 1]! + (250 - px[o + 1]!) * w;
@@ -799,13 +835,99 @@ export class Renderer {
     // Anything above a column's first water is clear.
     for (let x = 0; x < fw; x++) for (let y = 0, end = top[x]! < 0 ? fh : top[x]!; y < end; y++) px[(y * fw + x) * 4 + 3] = 0;
     g.putImageData(img, 0, 0);
+    const runs: [number, number][] = [];
+    for (let x = 1, from = -1; x <= fw; x++) {
+      const joined = x < fw && top[x]! >= 0 && top[x - 1]! >= 0 && Math.abs(top[x]! - top[x - 1]!) <= 1 && !(foam && foam[(top[x]! * fw + x) * 4 + 3]! > 60);
+      if (joined && from < 0) from = x - 1;
+      if (!joined && from >= 0) {
+        // Short stretches are streams and spray, which have no surface to speak of.
+        if (x - 1 - from >= 8) runs.push([from, x - 1]);
+        from = -1;
+      }
+    }
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
+    // What water does to light, as in a pool. First refraction: the picture of whatever lies under the water is
+    // redrawn in thin bands nudged sideways, and kept only where there is water.
+    let c0 = fw;
+    let c1 = -1;
+    let r0 = fh;
+    let r1 = -1;
+    for (let x = 0; x < fw; x++) {
+      if (top[x]! < 0) continue;
+      c0 = Math.min(c0, x);
+      c1 = Math.max(c1, x);
+      r0 = Math.min(r0, top[x]!);
+      r1 = Math.max(r1, bot[x]!);
+    }
+    const tt = f.still || !f.signals ? 0 : f.now / 1000;
+    if (c1 >= c0 && r1 > r0) {
+      const X = c0 * cell;
+      const Y = r0 * cell;
+      const W = Math.min(this.canvas.width - X, (c1 - c0 + 1) * cell);
+      const H = Math.min(this.canvas.height - Y, (r1 - r0 + 1) * cell);
+      const copy = (this.scratch ??= document.createElement('canvas'));
+      const work = (this.scratch2 ??= document.createElement('canvas'));
+      for (const c of [copy, work]) {
+        if (c.width < W) c.width = W;
+        if (c.height < H) c.height = H;
+      }
+      const cg = copy.getContext('2d')!;
+      cg.clearRect(0, 0, W, H);
+      cg.drawImage(this.canvas, X, Y, W, H, 0, 0, W, H);
+      const wg = work.getContext('2d')!;
+      wg.globalCompositeOperation = 'source-over';
+      wg.clearRect(0, 0, work.width, work.height);
+      const band = Math.max(2, Math.round(2 * this.dpr));
+      for (let y = 0; y < H; y += band) wg.drawImage(copy, 0, y, W, band, Math.sin((Y + y) / (9 * this.dpr) + tt * 2.1) * 2.2 * this.dpr, y, W, band);
+      // Keep it only where the water is. The water sheet is see-through, so it is laid on twice to make a firm edge.
+      wg.globalCompositeOperation = 'destination-in';
+      wg.imageSmoothingEnabled = true;
+      wg.drawImage(sheet, c0, r0, c1 - c0 + 1, r1 - r0 + 1, 0, 0, (c1 - c0 + 1) * cell, (r1 - r0 + 1) * cell);
+      wg.globalCompositeOperation = 'source-over';
+      ctx.drawImage(work, 0, 0, W, H, X, Y, W, H);
+      ctx.drawImage(work, 0, 0, W, H, X, Y, W, H);
+      // Then reflection: along each level stretch of surface, what is above it, upside down and squashed, no deeper than the water is.
+      for (const [a0, a1] of runs) {
+        let hi = fh;
+        let lo = -1;
+        let shallow = fh;
+        for (let x = a0; x <= a1; x++) {
+          hi = Math.min(hi, top[x]!);
+          lo = Math.max(lo, top[x]!);
+          shallow = Math.min(shallow, bot[x]! - top[x]!);
+        }
+        if (lo - hi > 2) continue;
+        const sy = Math.round(((hi + lo) / 2 + 0.5) * cell);
+        const sx = a0 * cell;
+        const sw = (a1 - a0 + 1) * cell;
+        const R = Math.min(sy, Math.round(1.1 * cam.zoom * this.dpr), Math.round((shallow * cell) / 0.55));
+        if (R < 6) continue;
+        cg.clearRect(0, 0, copy.width, copy.height);
+        if (copy.width < sw) copy.width = sw;
+        if (copy.height < R) copy.height = R;
+        cg.drawImage(this.canvas, sx, sy - R, sw, R, 0, 0, sw, R);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(sx, sy, sw, R * 0.55);
+        ctx.clip();
+        const parts = 5;
+        for (let i = 0; i < parts; i++) {
+          const from = R - ((i + 1) * R) / parts;
+          ctx.globalAlpha = 0.5 * (1 - i / parts) ** 1.3;
+          ctx.setTransform(1, 0, 0, -0.55, sx + Math.sin(i * 1.7 + tt * 1.6) * 1.2 * this.dpr, sy);
+          ctx.drawImage(copy, 0, from, sw, R / parts, 0, -(R - from), sw, R / parts);
+        }
+        ctx.restore();
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+    }
     ctx.drawImage(sheet, 0, 0, fw * cell, fh * cell);
     // The surface itself, as on a pool: a darker line with a glint on it, gently rippling, wherever the water lies open and level.
-    const t = f.still || !f.signals ? 0 : f.now / 1000;
+    const t = tt;
     const rings = (f.ripples ?? []).filter((r) => r.water === '').map((r) => ({ x: r.x, age: (f.time ?? 0) - r.born, size: r.size }));
     const unit = cam.zoom * this.dpr;
     const lift = (x: number) => {
@@ -817,16 +939,6 @@ export class Renderer {
       }
       return -y * unit;
     };
-    const runs: [number, number][] = [];
-    for (let x = 1, from = -1; x <= fw; x++) {
-      const joined = x < fw && top[x]! >= 0 && top[x - 1]! >= 0 && Math.abs(top[x]! - top[x - 1]!) <= 1 && !(foam && foam[(top[x]! * fw + x) * 4 + 3]! > 60);
-      if (joined && from < 0) from = x - 1;
-      if (!joined && from >= 0) {
-        // Short stretches are streams and spray, which have no surface to speak of.
-        if (x - 1 - from >= 8) runs.push([from, x - 1]);
-        from = -1;
-      }
-    }
     for (const [colour, width, dy] of [[`rgba(${WATER_DEEP}, 0.75)`, 2.2, 0], ['rgba(255, 255, 255, 0.65)', 1.1, -1.8]] as const) {
       ctx.strokeStyle = colour;
       ctx.lineWidth = width * this.dpr * this.bold;

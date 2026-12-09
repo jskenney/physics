@@ -1339,16 +1339,22 @@ Known departures from nature, kept on purpose:
 - **At rest it is flat.** Where loose water's outline is within three cells of its own
   evened-out level, the dips are filled and the bumps shaved, so still water lies level; real
   waves and splashes are further off than that and are left alone.
-- **Refraction and reflection (pools).** Before a pool's colour is laid on, what has been
-  painted under its surface is redrawn in thin bands nudged sideways by a slow wave, more the
-  deeper they lie, so sunken things waver. The metre of page above the surface is drawn again
-  upside down and squashed just under it, faintly, fading with depth. Loose water has neither.
+- **Refraction and reflection.** Before water's colour is laid on, what has been painted
+  under its surface is redrawn in thin bands nudged sideways by a slow wave, so sunken things
+  waver. The metre of page above a level surface is drawn again upside down and squashed just
+  under it, at up to half strength, fading with depth. Pools do this over their box; loose
+  water does it wherever there is water (the bent picture is masked by the water sheet) and
+  mirrors along each level stretch of surface, no deeper than the water is.
 - **Wet things.** The physics reports how wet each thing is: 1 while in a pool or touched by
-  loose water, fading to 0 over 8 s afterwards. A wet moving thing is drawn darker and richer
-  (its own picture multiplied over itself). Floors and other fixed things are not darkened,
-  and ready-made objects are not either.
-- **Streams.** Drops in flight are drawn out along their path, and a wisp too thin to have a
-  surface is water-coloured, not white. Foam is drawn only inside a body of water.
+  loose water, fading to 0 over 8 s afterwards. A wet thing is drawn darker and richer (its
+  own picture multiplied over itself); a ready-made object is dulled all over. A thing
+  floating in a pool that has not been right under is wet only up to the pool's surface, on a
+  level line however it is tilted. Fixed things up to 4 m across can look wet; floors cannot.
+- **Streams.** Falling water gathers into beads in the physics. Each fast drop is drawn out
+  up to 0.26 m both ways along its path so the beads join, and a wisp too thin to have a
+  surface is water-coloured, not white.
+- **Foam** is drawn only inside a body of water, at up to 62% white, broken into flecks that
+  shift eight times a second.
 - **Loose water's surface** has the same dark line and glint as a pool's wherever it lies open
   and level, gently rippling, and a splash sends ripples along it too.
 - **Reduce motion.** A splash is shown as a still picture of its droplets for half a second,

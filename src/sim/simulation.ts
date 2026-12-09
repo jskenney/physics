@@ -155,7 +155,7 @@ export class Simulation {
   }
 
   /** What is wet, and how wet. */
-  wetness(): { id: string; amount: number }[] {
+  wetness(): { id: string; amount: number; level?: number }[] {
     return this.live ? this.world.wetness() : [];
   }
 

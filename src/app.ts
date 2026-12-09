@@ -1463,7 +1463,7 @@ export function startApp(root: HTMLElement) {
       poofs,
       sprays: sim.live && back === null ? sprays : [],
       ripples: sim.live && back === null ? ripples : [],
-      wet: back === null && sim.live ? new Map(sim.wetness().map((w) => [w.id, w.amount])) : undefined,
+      wet: back === null && sim.live ? new Map(sim.wetness().map((w) => [w.id, w])) : undefined,
       now,
       goals: store.doc.goals.map((goal) => ({ goal, done: judge.progress.get(goal.id)?.done ?? false, fraction: judge.progress.get(goal.id)?.fraction ?? 0 })),
       ghost: session?.ghost ?? [],

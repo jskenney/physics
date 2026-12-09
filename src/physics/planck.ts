@@ -236,6 +236,8 @@ class PlanckWorld implements PhysicsWorld {
   private damp = new Map<Body, number>();
   /** When each thing was last in a pool. */
   private soaked = new Map<Body, number>();
+  /** Things that have been wholly under a pool's surface since they went in. */
+  private dunked = new Set<Body>();
   private seed = 12345;
   /** Things that can catch fire, and how long each has been hot enough to. */
   private tinder: { id: string; body: Body; hot: number }[] = [];
@@ -845,8 +847,8 @@ class PlanckWorld implements PhysicsWorld {
   }
 
   /** What is wet, and how wet (1 just out of the water, fading to 0 as it dries). */
-  wetness(): { id: string; amount: number }[] {
-    const out: { id: string; amount: number }[] = [];
+  wetness(): { id: string; amount: number; level?: number }[] {
+    const out: { id: string; amount: number; level?: number }[] = [];
     const seen = new Set<Body>();
     for (const from of [this.damp, this.soaked]) {
       for (const [body, when] of from) {
@@ -857,7 +859,19 @@ class PlanckWorld implements PhysicsWorld {
         const id = this.info.get(body)?.id;
         if (amount > 0 && id) {
           seen.add(body);
-          out.push({ id, amount: Math.min(1, amount) });
+          // Floating in a pool, and not splashed by loose water lately: wet only up to the pool's surface.
+          let level: number | undefined;
+          if (this.wet.has(body) && this.time - (this.damp.get(body) ?? -99) > DRIES_IN) {
+            const box = this.boxOf(body);
+            const pool = this.waters.find((w) => box.maxX > w.box.minX && box.minX < w.box.maxX && box.minY < w.box.maxY && box.maxY > w.box.minY);
+            // Once it has been right under, all of it is wet.
+            if (pool && !this.dunked.has(body)) {
+              if (box.maxY <= pool.box.maxY) this.dunked.add(body);
+              else level = pool.box.maxY;
+            }
+          }
+          if (!this.wet.has(body)) this.dunked.delete(body);
+          out.push({ id, amount: Math.min(1, amount), ...(level !== undefined ? { level } : {}) });
         }
       }
     }

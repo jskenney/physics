@@ -67,7 +67,8 @@ export interface PhysicsWorld {
   /** Drawn fires that water has put out. */
   doused(): string[];
   /** What is wet, and how wet: 1 just out of the water, fading to 0 as it dries. */
-  wetness(): { id: string; amount: number }[];
+  /** `level`: floating in a pool, it is wet only up to this height (m). */
+  wetness(): { id: string; amount: number; level?: number }[];
   /** Where things have burnt away, leaving a scorch mark. */
   scorches(): { x: number; y: number; angle: number }[];
   /** Loose water: how many drops there are, and where each is (only the first `count` of each list are drops). */
