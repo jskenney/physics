@@ -308,7 +308,7 @@ test.describe('fire, smoke and fog', () => {
     await open(page, '#/sandbox');
     if (await page.locator('[data-act="clear"]').isEnabled()) await page.locator('[data-act="clear"]').click();
     await page.locator('[data-tool="rect"]').click();
-    for (const [role, words, at] of [['smoke', 'drifting cloud', -6], ['fog', 'white mist', -3], ['fire', 'never burn down', 0]] as const) {
+    for (const [role, words, at] of [['smoke', 'hard to see what is inside', -6], ['fog', 'white mist', -3], ['fire', 'never burn down', 0]] as const) {
       await page.locator('#role').selectOption(role);
       await expect(page.locator('#role-about')).toContainText(words);
       await dragWorld(page, [[at, 0.02], [at + 1, 0.8]]);
@@ -340,6 +340,49 @@ test.describe('fire, smoke and fog', () => {
     await page.locator('#play').click();
     await page.locator('#play').click();
     expect((await after(240)).doused).toEqual([made[2]!.id]);
+    // A breeze carries the smoke and the fog along; Reset puts them back.
+    await page.locator('[data-act="reset"]').click();
+    const xs = () => g.evaluate((w, ids) => ids.map((id) => (w.sim.state(id) as unknown as { x: number }).x), [made[0]!.id, made[1]!.id]);
+    const before = await xs();
+    await page.locator('[data-wind="1"]').click();
+    await page.locator('#play').click();
+    await page.locator('#play').click();
+    await after(180);
+    const blown = await xs();
+    expect(blown[0]!).toBeGreaterThan(before[0]! + 1);
+    expect(blown[1]!).toBeGreaterThan(before[1]! + 1);
+    await page.locator('[data-act="reset"]').click();
+    expect(await xs()).toEqual(before);
+  });
+
+  test('an electromagnet is an object with a signal: off until the signal comes on', async ({ page }) => {
+    desktopOnly();
+    await open(page, '#/sandbox');
+    if (await page.locator('[data-act="clear"]').isEnabled()) await page.locator('[data-act="clear"]').click();
+    await pick(page, 'electromagnet');
+    await expect(page.locator('#panel-title')).toHaveText('Electromagnet');
+    await expect(page.locator('#role-about')).toContainText('only while its signal is on');
+    await expect(page.locator('#role-signal')).toBeVisible();
+    await page.locator('[data-signal="1"]').click();
+    await dragWorld(page, [[0, 0.3], [0, 0.3]]);
+    // A timer on the same signal switches it on after a second.
+    await pick(page, 'timer');
+    await page.locator('[data-seconds="1"]').click();
+    await dragWorld(page, [[-5, 3], [-5, 3]]);
+    await page.locator('[data-tool-tab="draw"]').click();
+    await page.locator('[data-tool="circle"]').click();
+    await page.locator('[data-kind="dynamic"]').click();
+    await page.locator('[data-material="steel"]').click();
+    await dragWorld(page, [[2, 0.2], [2.18, 0.2]]);
+    type G = { store: { doc: { bodies: { id: string; locked?: boolean; props?: { role?: string; signal?: number } }[] } }; sim: { stepOnce(): void; state(id: string): { x: number } | undefined } };
+    const g = await page.evaluateHandle(() => (window as unknown as { __workshop: G }).__workshop);
+    const made = await g.evaluate((w) => w.store.doc.bodies.filter((b) => !b.locked).map((b) => ({ id: b.id, role: b.props?.role, signal: b.props?.signal })));
+    expect(made.map((m) => [m.role, m.signal])).toEqual([['electromagnet', 1], ['timer', 1], [undefined, undefined]]);
+    await page.locator('#play').click();
+    await page.locator('#play').click();
+    const ballAfter = (steps: number) => g.evaluate((w, [n, id]) => { for (let i = 0; i < (n as number); i++) w.sim.stepOnce(); return w.sim.state(id as string)!.x; }, [steps, made[2]!.id] as const);
+    expect(await ballAfter(45)).toBeGreaterThan(1.8);
+    expect(await ballAfter(200)).toBeLessThan(1.2);
   });
 });
 

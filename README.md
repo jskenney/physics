@@ -65,7 +65,8 @@ own scenery stays frozen.
 
 **Ready-made objects.** The toolbar on the left has two pages, Tools and
 Objects. Objects holds a fan, thruster, launcher, tap, one-way gate,
-trampoline, conveyor belt, trapdoor, sensor, switch, timer, magnet, heater and
+trampoline, conveyor belt, trapdoor, sensor, switch, timer, magnet,
+electromagnet (a magnet that pulls only while its signal is on), heater and
 planet (and spikes, in the Level Creator). Choose one and click the page to
 put it down; press and drag to aim it (fan, thruster, launcher, tap, gate),
 stretch it from end to end (trampoline, belt, trapdoor, sensor, spikes) or
@@ -77,9 +78,11 @@ when you select it afterwards.
 **Special drawings.** The Special list turns a drawing into something that
 takes its shape: still water, loose water, fire, smoke or fog. Fire never
 burns down; it sets light to what burns, melts ice, fails a puzzle if the
-thing that must reach the goal touches it, and is put out for good by loose
-water. Smoke and fog are not solid and hide what is inside them. All of them
-fill the box around the drawing.
+thing that must reach the goal touches it, and is put out for good by water,
+loose or still. Its heat reaches up to two and a half times further downwind
+in a wind or in front of a fan, and less far upwind. Smoke and fog are not
+solid, hide what is inside them, and drift with the wind and in front of
+fans. All of them fill the box around the drawing.
 
 **Flowing water.** Loose water is made of drops that pour, slosh, run
 downhill, fall off edges, gather in dips and find their own level. It comes

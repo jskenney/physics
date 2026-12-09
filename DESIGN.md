@@ -1176,6 +1176,19 @@ Profiles, turn-taking, install / offline and performance are the second.
   so that they hide what is inside. Wind and fans do not move them.
 - Like still water, all three fill the box around the drawing, not its outline.
 
+### Electromagnet, and air that carries smoke, fog and fire
+
+- `electromagnet` is its own behaviour and object: a magnet that always has a signal and pulls
+  only while it is on. The plain magnet keeps its optional "works while" signal.
+- Smoke and fog are kinematic bodies moved at 0.4 of the air speed where their middle is: the
+  page's wind plus any fan that is on and pointing at them. They move as one block; they do not
+  spread, thin out or go round things.
+- A flame's reach is stretched by the air at the flame: up to 2.5 times further straight
+  downwind and 2.5 times less far straight upwind, in air of 3 m/s or more. This applies to
+  drawn fires and to burning things alike, and to melting as well as catching.
+- A drawn fire with more than a quarter of its box in still water is out from the first moment.
+- Drawn flames lean with the page's wind only; they do not lean in front of a fan.
+
 ## 13. Risks
 
 | Risk | Mitigation |

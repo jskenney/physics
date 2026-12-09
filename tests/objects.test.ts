@@ -98,3 +98,41 @@ describe('ready-made objects', () => {
     expect(sim.melted.size).toBe(0);
   });
 });
+
+describe('electromagnet', () => {
+  const bolt = (x: number, material = 'steel'): BodyDef => ({ id: 'bolt', kind: 'dynamic', material, shapes: [{ type: 'circle', r: 0.15 }], pose: { x, y: 0.15, angle: 0 } });
+  // A timer, off to one side, that turns signal B on a second after Play.
+  const timer = makeObject('t', 'timer', [-8, 4], [-8, 4], { props: { signal: 1, seconds: 1 } });
+
+  it('pulls steel only while its signal is on', () => {
+    const em = makeObject('m', 'electromagnet', [0, 0.3], [0, 0.3], { props: { signal: 1 } });
+    expect(em.props).toEqual({ role: 'electromagnet', signal: 1 });
+    // Nothing turns the signal on: the bolt stays where it is.
+    expect(run(scene([ground(), em, bolt(2)]), 3).state('bolt')!.x).toBeCloseTo(2, 1);
+    // Switched on after a second: the bolt is drawn in.
+    const sim = new Simulation(validateScene(scene([ground(), em, timer, bolt(2)])), createPlanckWorld);
+    for (let i = 0; i < 50; i++) sim.stepOnce();
+    expect(sim.state('bolt')!.x).toBeCloseTo(2, 1);
+    for (let i = 0; i < 180; i++) sim.stepOnce();
+    expect(sim.state('bolt')!.x).toBeLessThan(1.2);
+    // Wood feels nothing either way.
+    expect(run(scene([ground(), em, timer, bolt(2, 'wood')]), 4).state('bolt')!.x).toBeCloseTo(2, 1);
+  });
+
+  it('holds a bolt up while it is on and drops it when a rule switches it off', () => {
+    const em = makeObject('m', 'electromagnet', [0, 2], [0, 2], { props: { signal: 1 } });
+    // The bolt starts just under the magnet, inside a sensor that turns the magnet on as soon as it stirs.
+    const eye = makeObject('e', 'sensor', [-0.75, 1.5], [0.75, 1.5], { props: { signal: 1 } });
+    const hung: BodyDef = { ...bolt(0), pose: { x: 0, y: 1.53, angle: 0 } };
+    const doc = { ...scene([ground(), em, eye, hung]), automation: [{ id: 'r1', when: { on: 1 }, wait: 2, then: 'off' as const, signal: 1 }] };
+    const sim = new Simulation(validateScene(doc), createPlanckWorld);
+    for (let i = 0; i < 90; i++) sim.stepOnce();
+    expect(sim.signals()[1]).toBe(true);
+    expect(sim.state('bolt')!.y).toBeGreaterThan(1.4);
+    for (let i = 0; i < 120; i++) sim.stepOnce();
+    expect(sim.signals()[1]).toBe(false);
+    expect(sim.state('bolt')!.y).toBeLessThan(0.3);
+    // With no magnet it would simply have fallen.
+    expect(run(scene([ground(), eye, hung]), 1.5).state('bolt')!.y).toBeLessThan(0.3);
+  });
+});

@@ -3,8 +3,8 @@ import type { BodyKind, BodyProps, Role } from '../scene/schema';
 export type ToolId = 'crayon' | 'line' | 'rect' | 'circle' | 'polygon' | 'select' | 'eraser' | 'wheel' | 'pin' | 'weld' | 'motor' | 'spring' | 'rope' | 'gear' | 'pulley' | 'slider' | 'star' | 'zone' | 'area' | ObjectId;
 
 /** Ready-made objects, each with its own tool: choose one and click the page to put it there. */
-export type ObjectId = 'fan' | 'thruster' | 'launcher' | 'tap' | 'oneway' | 'trampoline' | 'conveyor' | 'trapdoor' | 'hazard' | 'sensor' | 'switch' | 'timer' | 'magnet' | 'heater' | 'planet';
-export const OBJECT_TOOLS: ObjectId[] = ['fan', 'thruster', 'launcher', 'tap', 'oneway', 'trampoline', 'conveyor', 'trapdoor', 'hazard', 'sensor', 'switch', 'timer', 'magnet', 'heater', 'planet'];
+export type ObjectId = 'fan' | 'thruster' | 'launcher' | 'tap' | 'oneway' | 'trampoline' | 'conveyor' | 'trapdoor' | 'hazard' | 'sensor' | 'switch' | 'timer' | 'magnet' | 'electromagnet' | 'heater' | 'planet';
+export const OBJECT_TOOLS: ObjectId[] = ['fan', 'thruster', 'launcher', 'tap', 'oneway', 'trampoline', 'conveyor', 'trapdoor', 'hazard', 'sensor', 'switch', 'timer', 'magnet', 'electromagnet', 'heater', 'planet'];
 export const isObjectTool = (t: string): t is ObjectId => (OBJECT_TOOLS as string[]).includes(t);
 
 export const DRAW_TOOLS: ToolId[] = ['crayon', 'line', 'rect', 'circle', 'polygon', 'select', 'eraser'];
@@ -59,12 +59,13 @@ export const ROLE_INFO: RoleInfo[] = [
   { id: 'fan', label: 'Fan', about: 'Blows whatever is in front of it along the arrow. Light things go furthest. It blows through walls.', arrow: 4, power: true },
   { id: 'thruster', label: 'Thruster', about: 'Pushes itself along the arrow, and whatever it is joined to. Make it a moving object.', arrow: 4, power: true },
   { id: 'magnet', label: 'Magnet', about: 'Pulls steel towards it. Nothing else feels it.', power: true },
+  { id: 'electromagnet', label: 'Electromagnet', about: 'A magnet with a switch: it pulls steel only while its signal is on, and lets go when the signal goes off.', signal: true },
   { id: 'gear', label: 'Gear', about: 'A round wheel with teeth. Gears that touch, each on its own pin, turn each other. The Gear tool makes one.' },
   { id: 'water', label: 'Still water', about: 'A calm pool: it fills the box around the drawing and stays there. Light materials float in it, heavy ones sink. Loose water that reaches it joins it.' },
   { id: 'liquid', label: 'Loose water', about: 'When you press Play the drawing turns into drops of water that pour, slosh and find their own level. Things float in it or sink.' },
-  { id: 'fire', label: 'Fire', about: 'Flames that fill the drawing and never burn down. Not solid. They set light to what burns, melt ice, and are put out for good by loose water.' },
-  { id: 'smoke', label: 'Smoke', about: 'A drifting cloud the shape of the drawing. Not solid: things pass straight through, but it is hard to see what is inside.' },
-  { id: 'fog', label: 'Fog', about: 'A thick white mist the shape of the drawing. Not solid: things pass straight through, hidden while they are inside.' },
+  { id: 'fire', label: 'Fire', about: 'Flames that fill the drawing and never burn down. Not solid. They set light to what burns nearby, further downwind, and melt ice. Water puts them out for good.' },
+  { id: 'smoke', label: 'Smoke', about: 'A cloud the shape of the drawing. Not solid: things pass straight through, but it is hard to see what is inside. Wind and fans blow it along.' },
+  { id: 'fog', label: 'Fog', about: 'A thick white mist the shape of the drawing. Not solid: things pass straight through, hidden while they are inside. Wind and fans blow it along.' },
   { id: 'tap', label: 'Tap', about: 'Pours loose water along its arrow.', arrow: 4, power: true },
   { id: 'planet', label: 'Planet', about: 'Pulls everything towards its middle, harder the closer it is. A bigger one pulls further. Best on a page with gravity set to None.' },
   { id: 'heater', label: 'Heater', about: 'Warms what is near it. Ice close by melts much faster, even on a freezing page.', power: true },

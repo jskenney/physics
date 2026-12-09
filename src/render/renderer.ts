@@ -553,7 +553,8 @@ export class Renderer {
             const flick = f.still ? 0.9 : 0.78 + 0.22 * Math.sin(t * 11 + i * 2.1 + pose.x);
             const tall = h * (0.8 + 0.25 * Math.sin((Math.PI * (i + 0.5)) / n)) * flick * scale;
             const wide = (w / n) * 0.62 * scale;
-            const lean = f.still ? 0 : Math.sin(t * 7 + i) * 0.05;
+            // The flames lean with the page's wind.
+            const lean = (f.still ? 0 : Math.sin(t * 7 + i) * 0.05) + Math.max(-0.5, Math.min(0.5, (f.doc.world.wind ?? 0) * 0.12)) * tall;
             ctx.beginPath();
             ctx.moveTo(x - wide, bb.minY);
             ctx.quadraticCurveTo(x - wide, bb.minY + tall * 0.5, x + lean, bb.minY + tall);

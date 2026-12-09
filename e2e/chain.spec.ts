@@ -91,7 +91,7 @@ test.describe('Chain Reaction Workshop', () => {
       await expect(page.locator('#special')).toBeVisible();
       expect(await page.locator('#role option:not([hidden])').allTextContents()).toEqual(['Ordinary object', 'Still water', 'Loose water', 'Fire', 'Smoke', 'Fog']);
       await page.locator('[data-tool-tab="objects"]').click();
-      expect(await page.locator('#tools-objects [data-tool]:visible').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.tool))).toEqual(['fan', 'thruster', 'launcher', 'tap', 'oneway', 'trampoline', 'conveyor', 'trapdoor', 'sensor', 'switch', 'timer', 'magnet', 'heater', 'planet']);
+      expect(await page.locator('#tools-objects [data-tool]:visible').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.tool))).toEqual(['fan', 'thruster', 'launcher', 'tap', 'oneway', 'trampoline', 'conveyor', 'trapdoor', 'sensor', 'switch', 'timer', 'magnet', 'electromagnet', 'heater', 'planet']);
       await page.locator('[data-tool-tab="draw"]').click();
       await play(page, 10);
       await expect(page.locator('#win')).toBeHidden();

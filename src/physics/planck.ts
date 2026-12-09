@@ -52,6 +52,11 @@ const LAUNCH_REST = 0.4;
 const AIRY = new Set<string>(['water', 'fire', 'smoke', 'fog']);
 /** How many drops of loose water in a drawn fire put it out. */
 const DOUSE_DROPS = 4;
+/** How fast smoke and fog drift, as a share of the air's speed. */
+export const CLOUD_DRIFT = 0.4;
+/** In air moving at least this fast (m/s), a flame's heat reaches this many times further downwind, and that many times less far upwind. */
+const FLAME_WIND = 3;
+export const FLAME_BLOWN = 2.5;
 
 export const FAN_RANGE = 7;
 export const FAN_SPEED = 10;
@@ -225,6 +230,8 @@ class PlanckWorld implements PhysicsWorld {
   private tinder: { id: string; body: Body; hot: number }[] = [];
   /** Drawn fires: flames that never burn down, until water puts them out. */
   private blazes: { id: string; body: Body; out: boolean }[] = [];
+  /** Smoke and fog, which the air carries along. */
+  private clouds: Body[] = [];
   /** Things on fire: what each was when it caught, and how far it has burnt back. */
   private fires: { id: string; body: Body; whole: BodyDef; lost: number; shown: number; rate: number }[] = [];
   private marks: { host: Body; at: Vec2 }[] = [];
@@ -650,8 +657,8 @@ class PlanckWorld implements PhysicsWorld {
       // Measured from the heater's edge, so a long heater warms all along itself.
       t += heaterWarmth(this.gap(this.boxOf(h.body), { minX: x, minY: y, maxX: x, maxY: y }));
     }
-    for (const f of this.fires) t += flameWarmth(this.gap(this.boxOf(f.body), { minX: x, minY: y, maxX: x, maxY: y }));
-    for (const f of this.blazes) if (!f.out) t += flameWarmth(this.gap(this.boxOf(f.body), { minX: x, minY: y, maxX: x, maxY: y }));
+    for (const f of this.fires) t += flameWarmth(this.flameGap(this.boxOf(f.body), { minX: x, minY: y, maxX: x, maxY: y }));
+    for (const f of this.blazes) if (!f.out) t += flameWarmth(this.flameGap(this.boxOf(f.body), { minX: x, minY: y, maxX: x, maxY: y }));
     return t;
   }
 
@@ -695,7 +702,10 @@ class PlanckWorld implements PhysicsWorld {
         // A few drops of loose water in the flames and they are out, until Reset.
         let wet = 0;
         for (let i = 0; i < this.fluid.count && wet < DOUSE_DROPS; i++) if (this.fluid.x[i]! >= box.minX && this.fluid.x[i]! <= box.maxX && this.fluid.y[i]! >= box.minY && this.fluid.y[i]! <= box.maxY) wet++;
-        if (wet >= DOUSE_DROPS) {
+        // So does still water, wherever a fair part of the fire is under it.
+        const area = Math.max(1e-6, (box.maxX - box.minX) * (box.maxY - box.minY));
+        const sunk = this.waters.some((w) => (Math.max(0, Math.min(box.maxX, w.box.maxX) - Math.max(box.minX, w.box.minX)) * Math.max(0, Math.min(box.maxY, w.box.maxY) - Math.max(box.minY, w.box.minY))) / area > 0.25);
+        if (wet >= DOUSE_DROPS || sunk) {
           b.out = true;
           this.events.push({ kind: 'douse', body: b.id });
         } else flames.push(box);
@@ -708,7 +718,7 @@ class PlanckWorld implements PhysicsWorld {
         let warm = this.temperature;
         // Heat is felt at the nearest point of the thing, so a long plank catches at the end by the heater.
         for (const s of sources) warm += heaterWarmth(this.gap(box, s));
-        for (const f of flames) warm += flameWarmth(this.gap(box, f));
+        for (const f of flames) warm += flameWarmth(this.flameGap(f, box));
         const damp = (this.under.get(t.body) ?? 0) > 0.3 || this.isDamp(t.body);
         t.hot = damp ? 0 : warm >= need ? t.hot + 6 * dt : Math.max(0, t.hot - 6 * dt);
         if (t.hot >= IGNITE_SECONDS) caught.push(t);
@@ -985,7 +995,7 @@ class PlanckWorld implements PhysicsWorld {
     const heldStill = role === 'trapdoor' && def.kind === 'dynamic';
     const body = this.world.createBody({
       // Water, fire, smoke and fog stay where they are drawn.
-      type: def.kind === 'dynamic' && !heldStill && !(role && AIRY.has(role)) ? 'dynamic' : 'static',
+      type: (role === 'smoke' || role === 'fog') && def.kind !== 'decor' ? 'kinematic' : def.kind === 'dynamic' && !heldStill && !(role && AIRY.has(role)) ? 'dynamic' : 'static',
       position: new Vec2(def.pose.x, def.pose.y),
       angle: def.pose.angle,
       bullet: def.props?.bullet ?? false,
@@ -999,13 +1009,14 @@ class PlanckWorld implements PhysicsWorld {
     if (def.shapes.every((sh) => sh.type === 'circle')) this.round.add(body);
     if (role === 'gear' && def.shapes[0]?.type === 'circle') this.gears.add(body);
     if (role === 'fire' && def.kind !== 'decor') this.blazes.push({ id: def.id, body, out: false });
-    if (role === 'fan' || role === 'magnet' || role === 'water' || role === 'planet' || role === 'heater' || role === 'tap') {
+    if ((role === 'smoke' || role === 'fog') && def.kind !== 'decor') this.clouds.push(body);
+    if (role === 'fan' || role === 'magnet' || role === 'electromagnet' || role === 'water' || role === 'planet' || role === 'heater' || role === 'tap') {
       const bb = bodyBounds(def);
       const at = new Vec2((bb.minX + bb.maxX) / 2, (bb.minY + bb.maxY) / 2);
       // A fan's stream is as wide as the fan is across its arrow.
       const across = (def.props?.dir ?? 0) % 2 === 0 ? bb.maxY - bb.minY : bb.maxX - bb.minX;
       if (role === 'fan') this.fans.push({ body, def, at, half: Math.max(0.4, across / 2) });
-      else if (role === 'magnet') this.magnets.push({ body, at });
+      else if (role === 'magnet' || role === 'electromagnet') this.magnets.push({ body, at });
       else if (role === 'heater') this.heaters.push({ body, def, at });
       else if (role === 'tap') this.taps.push({ body, def, at, owed: 0, poured: false });
       else if (role === 'planet') this.planets.push({ body, at, mu: PLANET_PULL * Math.max(area, 0.01) });
@@ -1119,6 +1130,42 @@ class PlanckWorld implements PhysicsWorld {
     }
   }
 
+  /** How fast the air is moving at a point: the page's wind, and any fan that is on and pointing this way. */
+  private airAt(x: number, y: number): { x: number; y: number } {
+    let ax = this.wind * WIND_SPEED;
+    let ay = 0;
+    for (const f of this.fans) {
+      const signal = f.def.props?.signal;
+      if (signal !== undefined && !this.on[signal]) continue;
+      const from = f.body.getWorldPoint(f.at);
+      const d = this.arrow(f.body, f.def);
+      const rx = x - from.x;
+      const ry = y - from.y;
+      const along = rx * d.x + ry * d.y;
+      if (along <= 0 || along >= FAN_RANGE || Math.abs(rx * d.y - ry * d.x) > f.half + 0.3) continue;
+      const speed = FAN_SPEED * (1 - along / FAN_RANGE);
+      ax += d.x * speed;
+      ay += d.y * speed;
+    }
+    return { x: ax, y: ay };
+  }
+
+  /**
+   * How far a flame's heat has to travel to reach something, for working out how warm it gets.
+   * Moving air carries the heat: what is downwind is as good as nearer, what is upwind further off.
+   */
+  private flameGap(flame: Box2, to: Box2): number {
+    const dx = Math.max(0, to.minX - flame.maxX) - Math.max(0, flame.minX - to.maxX);
+    const dy = Math.max(0, to.minY - flame.maxY) - Math.max(0, flame.minY - to.maxY);
+    const d = Math.hypot(dx, dy);
+    if (d < 1e-6) return 0;
+    const air = this.airAt((flame.minX + flame.maxX) / 2, (flame.minY + flame.maxY) / 2);
+    const speed = Math.hypot(air.x, air.y);
+    if (speed < 1e-6) return d;
+    const along = (dx * air.x + dy * air.y) / (d * speed);
+    return d / Math.max(1 / FLAME_BLOWN, 1 + (FLAME_BLOWN - 1) * Math.min(1, speed / FLAME_WIND) * along);
+  }
+
   /** Wind, fans, thrusters, magnets and water: pushes and pulls worked out afresh for every step. */
   private applyForces(): void {
     const off = (def: BodyDef | undefined) => def?.props?.signal !== undefined && !this.on[def.props.signal];
@@ -1126,6 +1173,12 @@ class PlanckWorld implements PhysicsWorld {
       if (!t.body.isDynamic() || !t.body.isActive() || off(t.def)) continue;
       const d = this.arrow(t.body, t.def);
       t.body.applyForceToCenter(new Vec2(d.x * t.force, d.y * t.force), true);
+    }
+    // Smoke and fog go where the air goes, a little slower than it.
+    for (const c of this.clouds) {
+      const p = c.getPosition();
+      const air = this.airAt(p.x, p.y);
+      c.setLinearVelocity(new Vec2(air.x * CLOUD_DRIFT, air.y * CLOUD_DRIFT));
     }
     if (!this.wind && !this.fans.length && !this.magnets.length && !this.waters.length && !this.planets.length) return;
     const planets = this.planets.map((pl) => ({ body: pl.body, from: pl.body.getWorldPoint(pl.at), mu: pl.mu, near: 0.6 * Math.sqrt(pl.mu / PLANET_PULL / Math.PI), reach: Math.sqrt(pl.mu / PLANET_FAINT) }));

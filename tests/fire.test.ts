@@ -253,3 +253,65 @@ describe('fire, smoke and fog as drawings', () => {
     expect(chain.kinds).toContain('douse');
   });
 });
+
+describe('air carries smoke, fog and fire', () => {
+  const drawn = (id: string, role: 'fire' | 'smoke' | 'fog' | 'water', x: number, y: number, hw: number, hh: number): BodyDef => box(id, 'wood', x, y, hw, hh, { kind: 'fixed', props: { role } });
+  const fan = (x: number, y: number, dir = 0): BodyDef => box('fan', 'steel', x, y, 0.3, 0.6, { kind: 'fixed', props: { role: 'fan', dir } });
+
+  it('smoke and fog stay put in still air, drift with the wind, and are blown along by a fan', () => {
+    const still = run(scene([ground, drawn('s', 'smoke', 0, 2, 1, 1), drawn('g', 'fog', 5, 2, 1, 1)]), 3).sim;
+    expect(still.state('s')!.x).toBeCloseTo(0, 6);
+    expect(still.state('g')!.x).toBeCloseTo(5, 6);
+    const windy = run(scene([ground, drawn('s', 'smoke', 0, 2, 1, 1), drawn('g', 'fog', 5, 2, 1, 1)], [], { wind: 1 }), 3).sim;
+    expect(windy.state('s')!.x).toBeGreaterThan(1);
+    expect(windy.state('g')!.x).toBeGreaterThan(6);
+    expect(windy.state('s')!.y).toBeCloseTo(2, 6);
+    expect(run(scene([ground, drawn('s', 'smoke', 0, 2, 1, 1)], [], { wind: -1 }), 3).sim.state('s')!.x).toBeLessThan(-1);
+    // A fan pushes what is in front of it, not what is behind or off to one side.
+    const blown = run(scene([ground, fan(0, 2), drawn('s', 'smoke', 2, 2, 0.5, 0.5), drawn('g', 'fog', -3, 2, 0.5, 0.5), drawn('h', 'fog', 2, 6, 0.5, 0.5)]), 2).sim;
+    expect(blown.state('s')!.x).toBeGreaterThan(4);
+    expect(blown.state('g')!.x).toBeCloseTo(-3, 6);
+    expect(blown.state('h')!.x).toBeCloseTo(2, 6);
+    // Things still pass through a cloud that is moving.
+    const through = run(scene([ground, drawn('s', 'smoke', 0, 1, 3, 1), box('b', 'stone', 0, 4, 0.2, 0.2)], [], { wind: 1 }), 3).sim;
+    expect(through.state('b')!.y).toBeLessThan(0.3);
+  });
+
+  it('a fire lights wood that is close, not wood that is a little further off', () => {
+    const lit = (gap: number) => run(scene([ground, drawn('f', 'fire', 0, 0.4, 0.4, 0.4), box('w', 'wood', 0.4 + gap + 0.3, 0.3, 0.3, 0.3)]), 5).sim.burning();
+    expect(lit(0.2)).toEqual(['w']);
+    expect(lit(0.6)).toEqual([]);
+  });
+
+  it('wind carries fire: it reaches further downwind and less far upwind', () => {
+    const lit = (side: 1 | -1, gap: number, wind: number) => run(scene([ground, drawn('f', 'fire', 0, 0.4, 0.4, 0.4), box('w', 'wood', side * (0.4 + gap + 0.3), 0.3, 0.3, 0.3)], [], { wind }), 5).sim.burning();
+    // Out of reach in still air, but downwind of the fire it catches.
+    expect(lit(1, 0.6, 0)).toEqual([]);
+    expect(lit(1, 0.6, 2)).toEqual(['w']);
+    expect(lit(-1, 0.6, -2)).toEqual(['w']);
+    // Upwind, even wood that would have caught in still air is safe.
+    expect(lit(-1, 0.2, 0)).toEqual(['w']);
+    expect(lit(-1, 0.2, 2)).toEqual([]);
+  });
+
+  it('a fan carries fire the way it blows, and from one burning thing to the next', () => {
+    // Fixed in place, so that the fan cannot simply slide them along.
+    const row = [box('a', 'wood', 1.2, 0.3, 0.3, 0.3, { kind: 'fixed' }), box('b', 'wood', 2.3, 0.3, 0.3, 0.3, { kind: 'fixed' })];
+    // The planks are too far apart for fire to cross in still air: only the first, beside the fire, burns.
+    const calm = run(scene([ground, drawn('f', 'fire', 0.3, 0.4, 0.4, 0.4), ...row]), 8).sim.burning();
+    expect(calm).toEqual(['a']);
+    const fanned = run(scene([ground, fan(-2, 0.6), drawn('f', 'fire', 0.3, 0.4, 0.4, 0.4), ...row]), 8).sim.burning();
+    expect(fanned.sort()).toEqual(['a', 'b']);
+  });
+
+  it('a fire drawn in still water is out from the start: it warms nothing and lights nothing', () => {
+    const { sim, events } = run(scene([ground, drawn('pool', 'water', 0, 1, 3, 1), drawn('f', 'fire', 0, 0.4, 0.4, 0.4), box('w', 'wood', 0.9, 2.3, 0.3, 0.3)]), 4);
+    expect(sim.doused()).toEqual(['f']);
+    expect(sim.burning()).toEqual([]);
+    expect(sim.warmth(0, 0.4)).toBeCloseTo(66, 3);
+    expect(events.some((e) => e.kind === 'fire')).toBe(false);
+    // One that only dips a corner in keeps burning.
+    const edge = run(scene([ground, drawn('pool', 'water', 0, 0.1, 3, 0.1), drawn('f', 'fire', 0, 1, 0.4, 1)]), 2).sim;
+    expect(edge.doused()).toEqual([]);
+  });
+});

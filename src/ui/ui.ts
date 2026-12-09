@@ -199,7 +199,7 @@ const KINDS: { id: BodyKind; label: string; icon: string; tip: string }[] = [
 ];
 
 /** Short names that fit under a toolbar button. */
-const OBJECT_LABELS: Record<ObjectId, string> = { fan: 'Fan', thruster: 'Thruster', launcher: 'Launcher', tap: 'Tap', oneway: 'Gate', trampoline: 'Trampoline', conveyor: 'Belt', trapdoor: 'Trapdoor', hazard: 'Spikes', sensor: 'Sensor', switch: 'Switch', timer: 'Timer', magnet: 'Magnet', heater: 'Heater', planet: 'Planet' };
+const OBJECT_LABELS: Record<ObjectId, string> = { fan: 'Fan', thruster: 'Thruster', launcher: 'Launcher', tap: 'Tap', oneway: 'Gate', trampoline: 'Trampoline', conveyor: 'Belt', trapdoor: 'Trapdoor', hazard: 'Spikes', sensor: 'Sensor', switch: 'Switch', timer: 'Timer', magnet: 'Magnet', electromagnet: 'E-magnet', heater: 'Heater', planet: 'Planet' };
 const HOW: Record<string, string> = {
   aim: 'Click to put one down, or press and drag to point it the way you drag.',
   long: 'Click to put one down, or press and drag to stretch it from end to end.',

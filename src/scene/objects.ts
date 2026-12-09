@@ -39,6 +39,7 @@ export const OBJECTS: Record<ObjectId, ObjectSpec> = {
   switch: { material: 'steel', kind: 'fixed', hw: 0.4, hh: 0.15, how: 'put' },
   timer: { material: 'steel', kind: 'fixed', hw: 0.4, hh: 0.4, round: true, how: 'put' },
   magnet: { material: 'steel', kind: 'fixed', hw: 0.4, hh: 0.4, how: 'put' },
+  electromagnet: { material: 'steel', kind: 'fixed', hw: 0.5, hh: 0.3, how: 'put' },
   heater: { material: 'steel', kind: 'fixed', hw: 0.5, hh: 0.35, how: 'put' },
   planet: { material: 'stone', kind: 'fixed', hw: 0.6, hh: 0.6, round: true, how: 'grow', span: [0.3, 2.5] },
 };

@@ -659,6 +659,43 @@ export function drawObject(g: CanvasRenderingContext2D, body: BodyDef, v: PartVi
       g.lineTo(x + t / 2, -m * 0.22);
     }
     g.stroke();
+  } else if (role === 'electromagnet') {
+    // An iron bar wound with copper wire, and two leads. It crackles blue while the current is on.
+    block(-l, -a * 0.55, l, a * 0.55, '#8d979f', 0.05);
+    const turns = Math.max(4, Math.round(L / 0.11));
+    g.save();
+    g.strokeStyle = v.on ? '#f2a33a' : '#b8733a';
+    g.lineWidth = Math.max(line, (L * 0.7) / turns / 1.6);
+    g.lineCap = 'butt';
+    g.beginPath();
+    for (let i = 0; i < turns; i++) {
+      const x = -l * 0.7 + ((i + 0.5) * L * 0.7) / turns;
+      g.moveTo(x - A * 0.05, -a * 0.78);
+      g.lineTo(x + A * 0.05, a * 0.78);
+    }
+    g.stroke();
+    g.restore();
+    g.beginPath();
+    g.moveTo(-l * 0.7, -a * 0.78);
+    g.lineTo(-l * 0.7, -a);
+    g.moveTo(l * 0.7, -a * 0.78);
+    g.lineTo(l * 0.7, -a);
+    g.stroke();
+    if (v.on) {
+      g.save();
+      g.strokeStyle = '#3f9be0';
+      g.lineWidth = line * 1.4;
+      const wob = v.still ? 0 : Math.sin(v.now / 70) * 0.03;
+      for (const side of [-1, 1]) {
+        g.beginPath();
+        g.arc(side * l, 0, a * 0.5 + wob, side > 0 ? -1.1 : Math.PI - 1.1, side > 0 ? 1.1 : Math.PI + 1.1);
+        g.stroke();
+        g.beginPath();
+        g.arc(side * l, 0, a * 0.85 - wob, side > 0 ? -0.9 : Math.PI - 0.9, side > 0 ? 0.9 : Math.PI + 0.9);
+        g.stroke();
+      }
+      g.restore();
+    }
   } else if (role === 'heater') {
     // A radiator: a case on feet, with bars that glow.
     block(-l, -a + A * 0.12, l, a, '#4b4540', 0.06);

@@ -53,8 +53,8 @@ export interface StrokeDef {
  * - tap: pours loose water along its arrow.
  * - gear: a wheel with teeth. Two gears that touch, each turning on its own pin, turn each other.
  */
-export type Role = 'trampoline' | 'conveyor' | 'oneway' | 'launcher' | 'trapdoor' | 'switch' | 'sensor' | 'timer' | 'hazard' | 'fan' | 'thruster' | 'magnet' | 'water' | 'gear' | 'planet' | 'heater' | 'liquid' | 'tap' | 'fire' | 'smoke' | 'fog';
-export const ROLES: Role[] = ['trampoline', 'conveyor', 'oneway', 'launcher', 'trapdoor', 'switch', 'sensor', 'timer', 'hazard', 'fan', 'thruster', 'magnet', 'water', 'gear', 'planet', 'heater', 'liquid', 'tap', 'fire', 'smoke', 'fog'];
+export type Role = 'trampoline' | 'conveyor' | 'oneway' | 'launcher' | 'trapdoor' | 'switch' | 'sensor' | 'timer' | 'hazard' | 'fan' | 'thruster' | 'magnet' | 'water' | 'gear' | 'planet' | 'heater' | 'liquid' | 'tap' | 'fire' | 'smoke' | 'fog' | 'electromagnet';
+export const ROLES: Role[] = ['trampoline', 'conveyor', 'oneway', 'launcher', 'trapdoor', 'switch', 'sensor', 'timer', 'hazard', 'fan', 'thruster', 'magnet', 'water', 'gear', 'planet', 'heater', 'liquid', 'tap', 'fire', 'smoke', 'fog', 'electromagnet'];
 /** How many separate signals there are. A signal, once on, stays on until Reset. */
 export const SIGNALS = 4;
 
