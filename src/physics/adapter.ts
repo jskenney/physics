@@ -59,6 +59,8 @@ export interface PhysicsWorld {
    * takes, so it pushes what is in its way and cannot itself be pushed. The body should be `fixed`.
    */
   steer(id: string, x: number, y: number, dt: number): void;
+  /** Put a body somewhere else, at rest, keeping whatever it is joined to (as loading a saved game does). */
+  move(id: string, x: number, y: number, angle: number): void;
   /** Press on a body with a force (N) at a point in the world for the coming step, or at its centre. */
   push(id: string, fx: number, fy: number, at?: { x: number; y: number }): void;
   /** Hardest knock (closing speed, m/s) since this was last asked; asking clears it. */

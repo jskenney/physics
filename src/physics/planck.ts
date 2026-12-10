@@ -1224,6 +1224,15 @@ class PlanckWorld implements PhysicsWorld {
     b.setAwake(true);
   }
 
+  move(id: string, x: number, y: number, angle: number): void {
+    const b = this.bodies.get(id);
+    if (!b) return;
+    b.setTransform(new Vec2(x, y), angle);
+    b.setLinearVelocity(new Vec2(0, 0));
+    b.setAngularVelocity(0);
+    b.setAwake(true);
+  }
+
   push(id: string, fx: number, fy: number, at?: { x: number; y: number }): void {
     const b = this.bodies.get(id);
     if (!b || !b.isDynamic()) return;

@@ -251,6 +251,25 @@ describe('fire and water from outside, for a game with spells', () => {
     expect(pulled(6)).toBeGreaterThan(1);
   });
 
+  it('a body can be put somewhere else and keeps its rope', async () => {
+    const { createPlanckWorld } = await import('../src/physics/planck');
+    const { emptyScene } = await import('../src/scene/schema');
+    const doc = emptyScene();
+    doc.bodies.push(floor, { ...block('weight', 'stone', 0), pose: { x: 0, y: 3, angle: 0 } });
+    doc.joints.push({ id: 'rope', type: 'rope', a: 'weight', b: null, anchor: [0, 3.3], anchorB: [0, 5] });
+    const world = createPlanckWorld(doc);
+    for (let i = 0; i < 60; i++) world.step(1 / 60);
+    world.move('weight', 1, 3.6, 0.4);
+    const at = world.get('weight')!;
+    expect(at.x).toBeCloseTo(1, 5);
+    expect(at.angle).toBeCloseTo(0.4, 5);
+    expect(Math.hypot(at.vx, at.vy)).toBe(0);
+    for (let i = 0; i < 600; i++) world.step(1 / 60);
+    // Still on its rope: hanging under the hook, well clear of the floor.
+    expect(world.get('weight')!.y).toBeGreaterThan(2);
+    expect(Math.abs(world.get('weight')!.x)).toBeLessThan(1.7);
+  });
+
   it('spray stops when the world is full of water', async () => {
     const { createPlanckWorld } = await import('../src/physics/planck');
     const { emptyScene } = await import('../src/scene/schema');
