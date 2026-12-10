@@ -1334,6 +1334,10 @@ class PlanckWorld implements PhysicsWorld {
   }
 
   /** How fast the air is moving at a point: the page's wind, and any fan that is on and pointing this way. */
+  air(x: number, y: number): { x: number; y: number } {
+    return this.airAt(x, y);
+  }
+
   private airAt(x: number, y: number): { x: number; y: number } {
     let ax = this.wind * WIND_SPEED;
     let ay = 0;

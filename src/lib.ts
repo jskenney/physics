@@ -11,3 +11,5 @@ export type { BodyDef, JointDef, SceneDoc, ShapeDef } from './scene/schema';
 export { getMaterial, allMaterials } from './materials/registry';
 /** The length of one step of the simulation (s). */
 export { STEP } from './sim/simulation';
+/** Loose water: how far apart drops sit at rest and how much water one drop is (m, m²), and the most drops a world holds. */
+export { DROP_SPACING, DROP_AREA, MAX_DROPS } from './physics/fluid';

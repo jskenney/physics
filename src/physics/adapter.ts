@@ -81,6 +81,8 @@ export interface PhysicsWorld {
   scorches(): { x: number; y: number; angle: number }[];
   /** Loose water: how many drops there are, and where each is (only the first `count` of each list are drops). */
   drops(): { count: number; x: Float32Array; y: Float32Array; vx: Float32Array; vy: Float32Array };
+  /** How the air is moving at a point (m/s): the page's wind and any fans blowing there. */
+  air(x: number, y: number): { x: number; y: number };
   /** How warm it is at a point, in degrees Fahrenheit: the page's temperature and any heaters near. */
   warmth(x: number, y: number): number;
   /** What the special parts did since this was last asked; asking clears it. */

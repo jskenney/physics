@@ -143,3 +143,20 @@ describe('steering and pressing from outside (for games built on the engine)', (
     world.push('nobody', 1, 1);
   });
 });
+
+describe('the air, for a game that moves its own characters', () => {
+  it('reports the wind, and a fan only in front of it', async () => {
+    const { createPlanckWorld } = await import('../src/physics/planck');
+    const { emptyScene } = await import('../src/scene/schema');
+    const doc = emptyScene();
+    doc.world.wind = 2;
+    doc.bodies.push({ id: 'fan', kind: 'fixed', material: 'steel', shapes: [{ type: 'box', hw: 0.3, hh: 0.5 }], pose: { x: 0, y: 1, angle: 0 }, props: { role: 'fan', dir: 0 } });
+    const world = createPlanckWorld(doc);
+    world.step(1 / 60);
+    const far = world.air(0, 20), front = world.air(2, 1), behind = world.air(-2, 1);
+    expect(far.x).toBeCloseTo(3, 5);
+    expect(far.y).toBe(0);
+    expect(front.x).toBeGreaterThan(far.x + 4);
+    expect(behind.x).toBeCloseTo(far.x, 5);
+  });
+});
