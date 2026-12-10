@@ -1345,6 +1345,27 @@ class PlanckWorld implements PhysicsWorld {
     return true;
   }
 
+  relight(id: string): boolean {
+    const b = this.blazes.find((x) => x.id === id);
+    if (!b) return false;
+    b.out = false;
+    return true;
+  }
+
+  blow(x: number, y: number, radius: number, vx: number, vy: number): number {
+    const f = this.fluid;
+    let felt = 0;
+    for (let i = 0; i < f.count; i++) {
+      const d = Math.hypot(f.x[i]! - x, f.y[i]! - y);
+      if (d >= radius) continue;
+      const k = 1 - d / radius;
+      f.vx[i] = f.vx[i]! + (vx - f.vx[i]!) * k;
+      f.vy[i] = f.vy[i]! + (vy - f.vy[i]!) * k;
+      felt++;
+    }
+    return felt;
+  }
+
   spray(x: number, y: number, vx: number, vy: number, n: number, life = 0): number {
     let added = 0;
     // No more than there is room for, counting the passing water it may push out: a splash never pushes out its own drops.

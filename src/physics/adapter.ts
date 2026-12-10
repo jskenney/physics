@@ -86,6 +86,13 @@ export interface PhysicsWorld {
    * catches, and not while it is wet. True if it has caught or was already burning.
    */
   kindle(id: string): boolean;
+  /** Light again a drawn fire that water has put out. It goes straight out again if it is still wet. True if it is alight afterwards. */
+  relight(id: string): boolean;
+  /**
+   * A gust: hurry the loose water within `radius` of a point towards moving at (vx, vy), most at the
+   * middle. Returns how many drops felt it.
+   */
+  blow(x: number, y: number, radius: number, vx: number, vy: number): number;
   /**
    * Throw some loose water into the world at a point: up to `n` drops in a small cluster, moving at
    * (vx, vy). Returns how many were added, which is fewer when the world is full of water. With

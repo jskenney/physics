@@ -186,6 +186,31 @@ describe('fire and water from outside, for a game with spells', () => {
     expect(world.kindle('wood')).toBe(false);
   });
 
+  it('a doused fire can be lit again, and a gust moves loose water', async () => {
+    const { createPlanckWorld } = await import('../src/physics/planck');
+    const { emptyScene } = await import('../src/scene/schema');
+    const doc = emptyScene();
+    doc.bodies.push(floor, { id: 'fire', kind: 'fixed', material: 'stone', shapes: [{ type: 'box', hw: 0.5, hh: 0.5 }], pose: { x: 0, y: 0.5, angle: 0 }, props: { role: 'fire' } });
+    const world = createPlanckWorld(doc);
+    world.spray(-0.8, 0.4, 3, 0, 8, 2);
+    for (let i = 0; i < 30 && !world.doused().length; i++) world.step(1 / 60);
+    expect(world.doused()).toEqual(['fire']);
+    // Once the water has dried up it can be lit again, and stays lit.
+    for (let i = 0; i < 150; i++) world.step(1 / 60);
+    expect(world.drops().count).toBe(0);
+    expect(world.relight('fire')).toBe(true);
+    for (let i = 0; i < 30; i++) world.step(1 / 60);
+    expect(world.doused()).toEqual([]);
+    expect(world.relight('nothing')).toBe(false);
+    // A gust: drops near it are sent the way it blows, drops far away are not.
+    world.spray(4, 0.3, 0, 0, 5);
+    world.spray(-6, 0.3, 0, 0, 5);
+    for (let i = 0; i < 60; i++) world.step(1 / 60);
+    expect(world.blow(4, 0.3, 1, 6, 0)).toBe(5);
+    const d = world.drops();
+    for (let i = 0; i < d.count; i++) expect(d.vx[i]! > 1).toBe(d.x[i]! > 0);
+  });
+
   it('spray stops when the world is full of water', async () => {
     const { createPlanckWorld } = await import('../src/physics/planck');
     const { emptyScene } = await import('../src/scene/schema');
