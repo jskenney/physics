@@ -86,6 +86,15 @@ export interface PhysicsWorld {
    * catches, and not while it is wet. True if it has caught or was already burning.
    */
   kindle(id: string): boolean;
+  /**
+   * Turn a signal on or off from outside, as a game's own lever or pressure plate would. (The engine's
+   * own switches only ever turn one on.) Fans, taps, magnets, heaters and motors that wait for it follow.
+   */
+  signal(signal: number, on: boolean): void;
+  /** Make every magnet this many times as strong as usual (1 is usual). For a game whose scale makes the usual pull feel weak. */
+  magnetism(times: number): void;
+  /** Keep room for this many drops of loose water: taps stop pouring before the world is quite full. */
+  reserve(drops: number): void;
   /** Light again a drawn fire that water has put out. It goes straight out again if it is still wet. True if it is alight afterwards. */
   relight(id: string): boolean;
   /**

@@ -211,6 +211,46 @@ describe('fire and water from outside, for a game with spells', () => {
     for (let i = 0; i < d.count; i++) expect(d.vx[i]! > 1).toBe(d.x[i]! > 0);
   });
 
+  it('a signal set from outside turns a tap on and off, and a tap leaves the room it is told to', async () => {
+    const { createPlanckWorld } = await import('../src/physics/planck');
+    const { emptyScene } = await import('../src/scene/schema');
+    const { MAX_DROPS } = await import('../src/physics/fluid');
+    const doc = emptyScene();
+    doc.bodies.push({ id: 'basin', kind: 'fixed', material: 'stone', shapes: [{ type: 'box', hw: 3, hh: 0.2 }, { type: 'box', hw: 0.2, hh: 3, offset: [-3, 3] } as never, { type: 'box', hw: 0.2, hh: 3, offset: [3, 3] } as never], pose: { x: 0, y: -0.2, angle: 0 } },
+      { id: 'tap', kind: 'fixed', material: 'steel', shapes: [{ type: 'box', hw: 0.2, hh: 0.2 }], pose: { x: 0, y: 4, angle: 0 }, props: { role: 'tap', dir: 3, signal: 1 } });
+    const world = createPlanckWorld(doc);
+    for (let i = 0; i < 60; i++) world.step(1 / 60);
+    expect(world.drops().count).toBe(0);
+    world.signal(1, true);
+    expect(world.signals()[1]).toBe(true);
+    for (let i = 0; i < 60; i++) world.step(1 / 60);
+    const poured = world.drops().count;
+    expect(poured).toBeGreaterThan(20);
+    world.signal(1, false);
+    for (let i = 0; i < 60; i++) world.step(1 / 60);
+    expect(world.drops().count).toBe(poured);
+    world.reserve(MAX_DROPS - poured - 10);
+    world.signal(1, true);
+    for (let i = 0; i < 120; i++) world.step(1 / 60);
+    expect(world.drops().count).toBeLessThanOrEqual(poured + 10);
+    expect(world.drops().count).toBeGreaterThanOrEqual(poured + 8);
+  });
+
+  it('magnets can be made stronger: a steel block out of the usual pull\'s reach is drawn in', async () => {
+    const { createPlanckWorld } = await import('../src/physics/planck');
+    const { emptyScene } = await import('../src/scene/schema');
+    const pulled = (times: number): number => {
+      const doc = emptyScene();
+      doc.bodies.push(floor, block('steel', 'steel', 2.5), { id: 'magnet', kind: 'fixed', material: 'steel', shapes: [{ type: 'box', hw: 0.3, hh: 0.3 }], pose: { x: 0, y: 0.3, angle: 0 }, props: { role: 'magnet' } });
+      const world = createPlanckWorld(doc);
+      world.magnetism(times);
+      for (let i = 0; i < 180; i++) world.step(1 / 60);
+      return 2.5 - world.get('steel')!.x;
+    };
+    expect(pulled(1)).toBeLessThan(0.05);
+    expect(pulled(6)).toBeGreaterThan(1);
+  });
+
   it('spray stops when the world is full of water', async () => {
     const { createPlanckWorld } = await import('../src/physics/planck');
     const { emptyScene } = await import('../src/scene/schema');

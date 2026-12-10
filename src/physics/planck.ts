@@ -984,6 +984,7 @@ class PlanckWorld implements PhysicsWorld {
       // of one another would push apart and leave in spurts; these leave as one even stream.
       while (t.owed >= 2) {
         t.owed -= 2;
+        if (this.fluid.count + 2 > MAX_DROPS - this.spare) { t.owed = 0; break; }
         let full = false;
         for (const side of [-TAP_HALF, TAP_HALF]) {
           const out = along + 0.08;
@@ -1345,6 +1346,21 @@ class PlanckWorld implements PhysicsWorld {
     return true;
   }
 
+  signal(signal: number, on: boolean): void {
+    if (signal >= 0 && signal < this.on.length) this.setSignal(signal, on);
+  }
+
+  private spare = 0;
+  private magnetic = 1;
+
+  magnetism(times: number): void {
+    this.magnetic = Math.max(0, times);
+  }
+
+  reserve(drops: number): void {
+    this.spare = Math.max(0, drops);
+  }
+
   relight(id: string): boolean {
     const b = this.blazes.find((x) => x.id === id);
     if (!b) return false;
@@ -1472,7 +1488,7 @@ class PlanckWorld implements PhysicsWorld {
           const ry = m.from.y - c.y;
           const dist = Math.hypot(rx, ry);
           if (dist >= MAGNET_RANGE || dist < 1e-6) continue;
-          const pull = (body.getMass() * MAGNET_PULL) / Math.max(dist, MAGNET_NEAR) ** 2 / dist;
+          const pull = (body.getMass() * MAGNET_PULL * this.magnetic) / Math.max(dist, MAGNET_NEAR) ** 2 / dist;
           fx += rx * pull;
           fy += ry * pull;
           this.note(body, 'magnet', rx * pull, ry * pull, this.info.get(m.body)?.id);
