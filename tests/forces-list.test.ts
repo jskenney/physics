@@ -160,3 +160,70 @@ describe('the air, for a game that moves its own characters', () => {
     expect(behind.x).toBeCloseTo(far.x, 5);
   });
 });
+
+describe('fire and water from outside, for a game with spells', () => {
+  const block = (id: string, material: string, x: number) => ({ id, kind: 'dynamic' as const, material, shapes: [{ type: 'box' as const, hw: 0.3, hh: 0.3 }], pose: { x, y: 0.3, angle: 0 } });
+  const floor = { id: 'floor', kind: 'fixed' as const, material: 'stone', shapes: [{ type: 'box' as const, hw: 10, hh: 0.5 }], pose: { x: 0, y: -0.5, angle: 0 } };
+
+  it('kindle sets wood alight and not stone, and spray puts it out again', async () => {
+    const { createPlanckWorld } = await import('../src/physics/planck');
+    const { emptyScene } = await import('../src/scene/schema');
+    const doc = emptyScene();
+    doc.bodies.push(floor, block('wood', 'wood', 0), block('stone', 'stone', 3));
+    const world = createPlanckWorld(doc);
+    for (let i = 0; i < 30; i++) world.step(1 / 60);
+    expect(world.kindle('stone')).toBe(false);
+    expect(world.kindle('nothing')).toBe(false);
+    expect(world.kindle('wood')).toBe(true);
+    expect(world.kindle('wood')).toBe(true);
+    world.step(1 / 60);
+    expect(world.burning()).toEqual(['wood']);
+    expect(world.spray(0, 1.2, 0, -1, 12)).toBe(12);
+    expect(world.drops().count).toBe(12);
+    for (let i = 0; i < 90 && world.burning().length; i++) world.step(1 / 60);
+    expect(world.burning()).toEqual([]);
+    // Wet wood will not catch.
+    expect(world.kindle('wood')).toBe(false);
+  });
+
+  it('spray stops when the world is full of water', async () => {
+    const { createPlanckWorld } = await import('../src/physics/planck');
+    const { emptyScene } = await import('../src/scene/schema');
+    const { MAX_DROPS } = await import('../src/physics/fluid');
+    const doc = emptyScene();
+    doc.bodies.push(floor);
+    const world = createPlanckWorld(doc);
+    expect(world.spray(0, 3, 0, 0, MAX_DROPS - 5)).toBe(MAX_DROPS - 5);
+    expect(world.spray(0, 5, 0, 0, 20)).toBe(5);
+    expect(world.spray(0, 5, 0, 0, 20)).toBe(0);
+  });
+
+  it('passing water dries up, and gives way to newer water when the world is full', async () => {
+    const { createPlanckWorld } = await import('../src/physics/planck');
+    const { emptyScene } = await import('../src/scene/schema');
+    const { MAX_DROPS } = await import('../src/physics/fluid');
+    const doc = emptyScene();
+    doc.bodies.push(floor);
+    const world = createPlanckWorld(doc);
+    expect(world.spray(-5, 1, 0, 0, 10)).toBe(10);
+    expect(world.spray(5, 1, 0, 0, 8, 1)).toBe(8);
+    for (let i = 0; i < 50; i++) world.step(1 / 60);
+    expect(world.drops().count).toBe(18);
+    for (let i = 0; i < 20; i++) world.step(1 / 60);
+    // The 8 with a second to live have gone; the 10 that stay are still there, on the left.
+    const d = world.drops();
+    expect(d.count).toBe(10);
+    for (let i = 0; i < d.count; i++) expect(d.x[i]).toBeLessThan(0);
+    // Full of lasting water but for 5 passing drops: a new splash takes their place, and the lasting water is not touched.
+    expect(world.spray(0, 6, 0, 0, MAX_DROPS - 15)).toBe(MAX_DROPS - 15);
+    expect(world.spray(3, 3, 0, 0, 5, 30)).toBe(5);
+    expect(world.spray(8, 4, 0, 0, 12, 30)).toBeGreaterThanOrEqual(5);
+    const full = world.drops();
+    expect(full.count).toBe(MAX_DROPS);
+    let fresh = 0;
+    for (let i = 0; i < full.count; i++) if (full.x[i]! > 7) fresh++;
+    expect(fresh).toBe(5);
+    // Lasting water cannot be pushed out: the 5 passing drops are all a new splash can take the place of.
+    expect(world.spray(0, 9, 0, 0, 9)).toBe(5);
+  });
+});

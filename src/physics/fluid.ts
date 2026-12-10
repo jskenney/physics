@@ -68,6 +68,9 @@ export class Fluid {
   readonly y = new Float32Array(MAX_DROPS);
   readonly vx = new Float32Array(MAX_DROPS);
   readonly vy = new Float32Array(MAX_DROPS);
+  /** How long each drop has left, in seconds, for water that does not stay (a splash thrown in from outside); 0 for water that does. */
+  private life = new Float32Array(MAX_DROPS);
+  private timed = 0;
   private px = new Float32Array(MAX_DROPS);
   private py = new Float32Array(MAX_DROPS);
   private head = new Int32Array(CELLS).fill(-1);
@@ -86,9 +89,11 @@ export class Fluid {
   mass = DROP_AREA;
 
   /** Add a drop. False if there is no room for more. */
-  add(x: number, y: number, vx = 0, vy = 0): boolean {
+  add(x: number, y: number, vx = 0, vy = 0, life = 0): boolean {
     if (this.count >= MAX_DROPS) return false;
     const i = this.count++;
+    this.life[i] = life;
+    if (life > 0) this.timed++;
     this.x[i] = x;
     this.y[i] = y;
     this.vx[i] = vx;
@@ -96,8 +101,39 @@ export class Fluid {
     return true;
   }
 
+  /** Make room for `n` more drops, as far as passing water can give way: the oldest of it goes first. */
+  makeRoom(n: number): void {
+    while (MAX_DROPS - this.count < n && this.drain());
+  }
+
+  /** Take away the drop of passing water with the least time left. False if there is none. */
+  private drain(): boolean {
+    let oldest = -1;
+    for (let i = 0; i < this.count; i++) if (this.life[i]! > 0 && (oldest < 0 || this.life[i]! < this.life[oldest]!)) oldest = i;
+    if (oldest < 0) return false;
+    this.remove(oldest);
+    return true;
+  }
+
+  /** Passing water dries up when its time is over. */
+  private dry(dt: number): void {
+    for (let i = this.count - 1; i >= 0; i--) {
+      if (this.life[i]! <= 0) continue;
+      this.life[i] = this.life[i]! - dt;
+      if (this.life[i]! <= 0) { this.life[i] = 1e-6; this.remove(i); }
+    }
+  }
+
+  /** How many drops are passing water, which newer water may take the place of. */
+  get passing(): number {
+    return this.timed;
+  }
+
   private remove(i: number): void {
+    if (this.life[i]! > 0) this.timed--;
     const last = --this.count;
+    this.life[i] = this.life[last]!;
+    this.life[last] = 0;
     this.x[i] = this.x[last]!;
     this.y[i] = this.y[last]!;
     this.vx[i] = this.vx[last]!;
@@ -200,6 +236,7 @@ export class Fluid {
    */
   step(dt: number, world: World, gx: number, gy: number, pulls: Pull[], solid: (f: Fixture) => boolean): void {
     this.touched.clear();
+    if (this.timed > 0) this.dry(dt);
     if (this.count === 0) return;
     const h = dt / SUBSTEPS;
     for (let s = 0; s < SUBSTEPS; s++) {

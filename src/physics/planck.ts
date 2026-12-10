@@ -6,7 +6,7 @@ import { bodyBounds } from '../scene/edit';
 import { SIGNALS, type AutoRule, type AutoTrigger, type BodyDef, type SceneDoc, type ShapeDef } from '../scene/schema';
 import type { BodyState, Force, PartEvent, PhysicsWorld } from './adapter';
 import { polylineOutline } from './outline';
-import { DROP_AREA, DROP_SPACING, Fluid } from './fluid';
+import { DROP_AREA, DROP_SPACING, Fluid, MAX_DROPS } from './fluid';
 import { burnable, flameWarmth, heaterWarmth, IGNITE_SECONDS, MELT_IN_WATER, MELT_RATE, meltedShape, melts, meltSpeed, ROOM, WET_FRICTION } from './melt';
 import { shatter } from './shatter';
 
@@ -1334,6 +1334,31 @@ class PlanckWorld implements PhysicsWorld {
   }
 
   /** How fast the air is moving at a point: the page's wind, and any fan that is on and pointing this way. */
+  kindle(id: string): boolean {
+    if (this.fires.some((f) => f.id === id)) return true;
+    const t = this.tinder.find((x) => x.id === id);
+    if (!t || (this.under.get(t.body) ?? 0) > 0.3 || this.isDamp(t.body)) return false;
+    const def = this.info.get(t.body)!;
+    this.tinder = this.tinder.filter((x) => x !== t);
+    this.fires.push({ id: t.id, body: t.body, whole: def, lost: 0, shown: 0, rate: getMaterial(def.material).burns ?? 0.01 });
+    this.events.push({ kind: 'burn', body: t.id });
+    return true;
+  }
+
+  spray(x: number, y: number, vx: number, vy: number, n: number, life = 0): number {
+    let added = 0;
+    // No more than there is room for, counting the passing water it may push out: a splash never pushes out its own drops.
+    n = Math.min(n, MAX_DROPS - this.fluid.count + this.fluid.passing);
+    this.fluid.makeRoom(n);
+    // A tight cluster, a drop's width apart, so that it arrives as a splash and not a jet.
+    for (let i = 0; i < n; i++) {
+      const a = i * 2.399963, r = DROP_SPACING * 0.75 * Math.sqrt(i);
+      if (!this.fluid.add(x + Math.cos(a) * r, y + Math.sin(a) * r, vx, vy, life)) break;
+      added++;
+    }
+    return added;
+  }
+
   air(x: number, y: number): { x: number; y: number } {
     return this.airAt(x, y);
   }

@@ -81,6 +81,17 @@ export interface PhysicsWorld {
   scorches(): { x: number; y: number; angle: number }[];
   /** Loose water: how many drops there are, and where each is (only the first `count` of each list are drops). */
   drops(): { count: number; x: Float32Array; y: Float32Array; vx: Float32Array; vy: Float32Array };
+  /**
+   * Set a thing alight from outside, as a spark or a fire spell would. Only something that can burn
+   * catches, and not while it is wet. True if it has caught or was already burning.
+   */
+  kindle(id: string): boolean;
+  /**
+   * Throw some loose water into the world at a point: up to `n` drops in a small cluster, moving at
+   * (vx, vy). Returns how many were added, which is fewer when the world is full of water. With
+   * `life`, the water dries up after that many seconds, and gives way to newer water when the world is full.
+   */
+  spray(x: number, y: number, vx: number, vy: number, n: number, life?: number): number;
   /** How the air is moving at a point (m/s): the page's wind and any fans blowing there. */
   air(x: number, y: number): { x: number; y: number };
   /** How warm it is at a point, in degrees Fahrenheit: the page's temperature and any heaters near. */
