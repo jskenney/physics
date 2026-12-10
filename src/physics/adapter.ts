@@ -53,6 +53,14 @@ export interface PhysicsWorld {
   /** Add a body to the running world (Live Draw). */
   add(def: BodyDef): void;
   remove(id: string): void;
+  /**
+   * Move a body from outside the simulation: something a game steers by its own rules, such as
+   * a character. It is carried to the given place over the coming step at whatever speed that
+   * takes, so it pushes what is in its way and cannot itself be pushed. The body should be `fixed`.
+   */
+  steer(id: string, x: number, y: number, dt: number): void;
+  /** Press on a body with a force (N) at a point in the world for the coming step, or at its centre. */
+  push(id: string, fx: number, fy: number, at?: { x: number; y: number }): void;
   /** Hardest knock (closing speed, m/s) since this was last asked; asking clears it. */
   takeImpact(): number;
   /** Bodies that broke since this was last asked, with the pieces that replaced them; asking clears it. */

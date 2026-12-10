@@ -104,3 +104,42 @@ describe('the forces on a thing', () => {
     expect(sim.forces()).toEqual([]);
   });
 });
+
+describe('steering and pressing from outside (for games built on the engine)', () => {
+  const walker = (x: number): BodyDef => ({ id: 'w', kind: 'fixed', material: 'stone', shapes: [{ type: 'box', hw: 0.2, hh: 0.5 }], pose: { x, y: 0.5, angle: 0 } });
+  it('a steered body goes where it is told, pushes what is in its way, and is not pushed back', () => {
+    const world = createPlanckWorld(scene([ground, walker(0), box('b', 'wood', 1, 0.3, 0.3, 0.3)]));
+    for (let i = 0; i < 120; i++) {
+      world.steer('w', 0 + ((i + 1) * 2) / 120, 0.5, STEP);
+      world.step(STEP);
+    }
+    // It walked two metres; the crate that started a metre ahead has been pushed along in front of it.
+    expect(world.get('w')!.x).toBeCloseTo(2, 2);
+    expect(world.get('b')!.x).toBeGreaterThan(2.45);
+    expect(world.get('b')!.x).toBeLessThan(2.7);
+    // Standing still, it stays exactly where it is, whatever leans on it.
+    for (let i = 0; i < 60; i++) {
+      world.steer('w', 2, 0.5, STEP);
+      world.step(STEP);
+    }
+    expect(world.get('w')!.x).toBeCloseTo(2, 4);
+    // Told to be somewhere far off, it is simply put there, and flings nothing.
+    world.steer('w', 20, 0.5, STEP);
+    world.step(STEP);
+    expect(world.get('w')!.x).toBeCloseTo(20, 4);
+    expect(Math.abs(world.get('b')!.vx)).toBeLessThan(0.5);
+  });
+
+  it('a press on a body is a force for one step: it speeds a free body up by F/m and then stops', () => {
+    const world = createPlanckWorld(scene([box('b', 'stone', 0, 0, 0.2, 0.2)], [], { gravity: [0, 0] }));
+    for (let i = 0; i < 60; i++) {
+      world.push('b', STONE * 3, 0);
+      world.step(STEP);
+    }
+    expect(world.get('b')!.vx).toBeCloseTo(3, 1);
+    for (let i = 0; i < 60; i++) world.step(STEP);
+    expect(world.get('b')!.vx).toBeCloseTo(3, 1);
+    // Nothing happens to a fixed thing, or to one that is not there.
+    world.push('nobody', 1, 1);
+  });
+});

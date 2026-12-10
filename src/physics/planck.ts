@@ -1207,6 +1207,28 @@ class PlanckWorld implements PhysicsWorld {
     } else this.acting.push({ kind, fx, fy, torque, ...(other ? { other } : {}) });
   }
 
+  steer(id: string, x: number, y: number, dt: number): void {
+    const b = this.bodies.get(id);
+    if (!b || b.isDynamic() || dt <= 0) return;
+    // A thing that is moved by velocity pushes what it meets; one that is simply put somewhere would pass through.
+    if (!b.isKinematic()) b.setKinematic();
+    const p = b.getPosition();
+    const dx = x - p.x;
+    const dy = y - p.y;
+    // A jump of more than a couple of metres is being placed, not moved: go straight there and push nothing.
+    if (Math.hypot(dx, dy) > 2) {
+      b.setTransform(new Vec2(x, y), b.getAngle());
+      b.setLinearVelocity(new Vec2(0, 0));
+    } else b.setLinearVelocity(new Vec2(dx / dt, dy / dt));
+    b.setAwake(true);
+  }
+
+  push(id: string, fx: number, fy: number, at?: { x: number; y: number }): void {
+    const b = this.bodies.get(id);
+    if (!b || !b.isDynamic()) return;
+    b.applyForce(new Vec2(fx, fy), at ? new Vec2(at.x, at.y) : b.getWorldCenter(), true);
+  }
+
   watch(id: string | null, awake = false): void {
     // While it is being explained a thing is kept awake, so that what holds it is measured afresh every step.
     if (this.watched && this.kept) this.watched.setSleepingAllowed(true);
